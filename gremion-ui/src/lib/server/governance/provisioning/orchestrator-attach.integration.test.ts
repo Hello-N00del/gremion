@@ -1,7 +1,10 @@
 // FLOW-MSG-001 (TASK-009 lane B): T1-T5 for attachSubsystem / releaseSubsystem.
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeAll, beforeEach } from 'vitest'
 import { getDb } from '../../db'
 import { createOrgUnit } from '../org-units-db'
+import {
+  endKernelMembership, prepareKernel, seedKernelMembership, seedKernelOffice, seedKernelPerson, seedKernelUnit, setRosterMode,
+} from '../testing/kernel-mode'
 import { getResource, listDueOrgUnitIds } from './ledger'
 import {
   attachSubsystem, releaseSubsystem, provisionOrgUnit, deprovisionOrgUnit, addMember, removeMember
@@ -151,5 +154,49 @@ describe('orchestrator.attachSubsystem / releaseSubsystem', () => {
     const rows = await getDb()<Array<{ wants_nextcloud_folder: boolean }>>`
       SELECT wants_nextcloud_folder FROM org_units WHERE id = ${u.id}`
     expect(rows[0]?.wants_nextcloud_folder).toBe(true)
+  })
+})
+
+describe('orchestrator.attachSubsystem: who a folder added later holds (kernel roster)', () => {
+  let customerId: string
+
+  beforeAll(async () => {
+    await setRosterMode('app')
+    customerId = await prepareKernel()
+  }, 120_000)
+
+  it('T7: live members and later starts; not an ended member, and not a person with an office only, who may stay', async () => {
+    const u = await seedKernelUnit(customerId)
+    const [live, later, gone, holder] = await Promise.all([1, 2, 3, 4].map(() => seedKernelPerson(customerId)))
+    await seedKernelMembership(customerId, u, live!)
+    await seedKernelMembership(customerId, u, later!, { validFrom: 'current_date + 10' })
+    await endKernelMembership(customerId, await seedKernelMembership(customerId, u, gone!))
+    await seedKernelOffice(customerId, u, holder!)
+
+    const given: Record<string, string[]> = {}
+    let people: unknown
+    const recording = (name: ProvisioningSubsystem['name'], id: string): ProvisioningSubsystem => ({
+      ...okAdapter(name, id),
+      async ensureResource(_unit, ctx) {
+        if (name === 'nextcloud') people = await ctx.unitPeople!()
+        return { externalId: id }
+      },
+      async reconcileMembers(_externalId, ids) { given[name] = [...ids].sort() }
+    })
+    try {
+      await setRosterMode('kernel')
+      await attachSubsystem(u.anchor.id, 'nextcloud', {
+        keycloak: recording('keycloak', `kc-${u.anchor.id}`), matrix: recording('matrix', '!r:s'), nextcloud: recording('nextcloud', `7:ou-${u.anchor.id}`)
+      })
+    } finally {
+      await setRosterMode('app')
+    }
+
+    const both = [live!.subject, later!.subject].sort()
+    expect(given.nextcloud).toEqual(both)
+    expect(given.keycloak).toEqual([live!.subject])
+    const { add, keep } = people as { add: string[]; keep: string[] }
+    expect([...add].sort()).toEqual(both)
+    expect([...keep].sort()).toEqual([...both, holder!.subject].sort())
   })
 })

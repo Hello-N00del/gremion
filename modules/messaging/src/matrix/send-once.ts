@@ -1,11 +1,11 @@
 // Whether a message was sent before. The chat server remembers a transaction id for one token or device only and
 // partly in memory, so a repeat after a new token would be a second message. The key therefore stands in the
-// message itself, and the caller's own newest messages of the room are read before a send. The same read tells
-// whether a message holds an upload, before the upload is removed.
+// message itself, and the caller's own newest messages of the room are read before a send, except before the first
+// try of a new send id. The same read tells whether a message holds an upload, before the upload is removed.
 export const SEND_ID = 'org.gremion.send_id'
 
-// A repeat needs a receipt, which is valid for 60 minutes; five more for clocks that differ. A message that holds
-// an upload with a valid receipt is as new.
+// A message that holds an upload with a valid receipt is at most 60 minutes old; five more for clocks that
+// differ. A repeat of a text or a poll has no receipt: it is found while the read gets that far.
 const WINDOW_MS = 65 * 60 * 1000
 const MAX_PAGES = 10
 
@@ -14,15 +14,19 @@ interface Page {
   end?: string
 }
 
-/** The event id of the newest message of this person in that time whose content is wanted, or null. A failed read
- *  is thrown, so that nothing is done without having looked. */
+// The log gets the name of an error and not its words, so each way of giving up has a name of its own.
+const gaveUp = (name: string, message: string) => Object.assign(new Error(message), { name })
+
+/** The event id of the newest event of this type and person in that time whose content is wanted, or null. A failed
+ *  read is thrown, so that nothing is done without having looked. */
 export async function findOwn(
   read: (query: string) => Promise<unknown>,
   userId: string,
-  wanted: (content: Record<string, unknown> | undefined) => unknown
+  wanted: (content: Record<string, unknown> | undefined) => unknown,
+  type = 'm.room.message'
 ): Promise<string | null> {
-  if (!userId) throw new Error('No chat id to look through the messages of')
-  const filter = JSON.stringify({ types: ['m.room.message'], senders: [userId] })
+  if (!userId) throw gaveUp('NoChatIdForLookup', 'No chat id to look through the messages of')
+  const filter = JSON.stringify({ types: [type], senders: [userId] })
   let from: string | undefined
   for (let page = 0; page < MAX_PAGES; page++) {
     const query = new URLSearchParams({ dir: 'b', limit: '100', filter })
@@ -34,10 +38,15 @@ export async function findOwn(
     if (!end || (oldest && oldest.origin_server_ts < Date.now() - WINDOW_MS)) return null
     from = end
   }
-  throw new Error('Too many messages to look through')
+  throw gaveUp('TooManyToLookThrough', 'Too many messages to look through')
 }
 
-/** The event id of the message of this person that carries the key, or null. */
-export function findSent(read: (query: string) => Promise<unknown>, userId: string, key: string): Promise<string | null> {
-  return findOwn(read, userId, (content) => content?.[SEND_ID] === key)
+/** The event id of the message (or poll, by its type) of this person that carries the key, or null. */
+export function findSent(
+  read: (query: string) => Promise<unknown>,
+  userId: string,
+  key: string,
+  type?: string
+): Promise<string | null> {
+  return findOwn(read, userId, (content) => content?.[SEND_ID] === key, type)
 }

@@ -20,3 +20,5 @@ test fixture vertical lives in `packages/member-import/test/fixtures/`.
 
 Container verbs (the engine of the executor's `import_members` and `seed_vertical` requests):
 `tenant-create import-validate|import-apply|seed-vertical <slug> --vertical <id>`.
+`tenant-create apply-structure <slug> --structure-json <file>` takes the units and offices a creation request
+names, with the kinds and wording of the starting point it names; nothing calls it yet.

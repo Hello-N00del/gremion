@@ -854,7 +854,10 @@ class FakeGroupFolders {
     if (method === 'POST' && addGroup) {
       const f = this.folders.get(Number(addGroup[1]))
       if (!f) return new Response('not found', { status: 404 })
-      f.groups[body.get('group') ?? ''] = 0
+      const group = body.get('group') ?? ''
+      // like the real server: adding a group the folder already carries is refused
+      if (group in f.groups) return new Response('{"message":"Group already assigned to this Groupfolder"}', { status: 400 })
+      f.groups[group] = 0
       return ok({ success: true })
     }
     const setPerm = /^\/index\.php\/apps\/groupfolders\/folders\/(\d+)\/groups\/([^/]+)$/.exec(path)

@@ -86,6 +86,13 @@ vi.mock('$lib/server/modules/runtime-registry', () => ({
       : {}),
   }),
 }))
+// who the folder is for: the kernel model also knows a person who starts later (the reads themselves are tested beside placed.ts)
+vi.mock('$lib/server/governance/provisioning/placed', () => ({
+  folderPeople: vi.fn(async () => {
+    const add = h.source === 'kernel' ? [...h.members, 'later'] : h.members
+    return { add, keep: add }
+  }),
+}))
 vi.mock('$lib/server/governance/org-units-db', () => ({
   getOrgUnit: vi.fn(async () => h.unit),
   listOrgUnitMembers: vi.fn(async () => h.members.map((user_keycloak_id) => ({ user_keycloak_id }))),
@@ -188,6 +195,7 @@ describe('who may', () => {
 
   it.each([
     ['another origin', { cookie: 'session=s', origin: 'https://other.example.test' }],
+    ['another origin, with a Bearer header added', { cookie: 'session=s', origin: 'https://other.example.test', authorization: 'Bearer x' }],
     ['no origin at all', { cookie: 'session=s' }],
     ['a neighbouring site', { cookie: 'session=s', 'sec-fetch-site': 'same-site' }],
   ])('refuses a sign-in cookie that comes from %s, and makes nothing', async (_from, headers) => {
@@ -346,8 +354,9 @@ describe('refused before anything is stored', () => {
     untouched()
   })
 
-  it('an active committee of the kernel roster gets its folder', async () => {
+  it('an active committee of the kernel roster gets its folder, with those who start later', async () => {
     h.source = 'kernel'
     expect((await press()).body.state).toBe('created')
+    expect(h.granted).toEqual(['m1', 'm2', 'later'])
   })
 })

@@ -730,18 +730,34 @@ class MatrixClient {
     )
   }
 
-  // With a send id the message carries it as its key, and the key is looked up first (send-once.ts). It is the
-  // transaction id as well, so that two sends at the same time under one token make one message.
   async sendMessage(
     userToken: string,
     roomId: string,
     content: Record<string, unknown>,
-    txnId?: string
+    txnId?: string,
+    firstTry?: boolean
   ): Promise<string> {
-    if (!txnId) return this.send(userToken, roomId, 'm.room.message', content)
-    const path = `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/messages`
-    const sent = await findSent((query) => this.cs('GET', `${path}?${query}`, userToken), await this.getUserId(userToken), txnId)
-    return sent ?? this.send(userToken, roomId, 'm.room.message', { ...content, [SEND_ID]: txnId }, txnId)
+    return this.sendOnce(userToken, roomId, 'm.room.message', content, txnId, firstTry)
+  }
+
+  // With a send id the event carries it as its key (send-once.ts). The key is looked up first, unless the caller says
+  // that this is the first try: nothing in the room can carry a new id, and the read would only cost time and could
+  // fail. It is the transaction id as well, so that two sends at the same time under one token make one event.
+  private async sendOnce(
+    userToken: string,
+    roomId: string,
+    type: string,
+    content: Record<string, unknown>,
+    txnId?: string,
+    firstTry?: boolean
+  ): Promise<string> {
+    if (!txnId) return this.send(userToken, roomId, type, content)
+    if (!firstTry) {
+      const path = `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/messages`
+      const sent = await findSent((query) => this.cs('GET', `${path}?${query}`, userToken), await this.getUserId(userToken), txnId, type)
+      if (sent) return sent
+    }
+    return this.send(userToken, roomId, type, { ...content, [SEND_ID]: txnId }, txnId)
   }
 
   // Whether one of the newest messages of the person holds one of the files, read with their own token.
@@ -756,9 +772,9 @@ class MatrixClient {
   }
 
   // Send a poll start, vote or end with the USER's own token; no other event type leaves here.
-  async sendPollEvent(userToken: string, roomId: string, type: string, content: Record<string, unknown>): Promise<string> {
+  async sendPollEvent(userToken: string, roomId: string, type: string, content: Record<string, unknown>, txnId?: string, firstTry?: boolean): Promise<string> {
     if (!isPollType(type)) throw new Error('Not a poll event type')
-    return this.send(userToken, roomId, type, content)
+    return this.sendOnce(userToken, roomId, type, content, txnId, firstTry)
   }
 
   private async send(

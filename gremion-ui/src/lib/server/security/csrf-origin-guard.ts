@@ -21,10 +21,11 @@ import { requestPath } from '$lib/server/request-path'
 //   3. neither           -> refuse. Every browser sends one of them on a
 //      non-GET request, so only a non-browser client lacks both.
 //
-// Exempt: Bearer requests (JWT or the internal push secret; a cross-site page
-// cannot attach an Authorization header it does not hold, and the browser never
-// adds one on its own), requests with no Cookie header (there is no session to
-// ride), and the safe methods.
+// Exempt: requests with no Cookie header (there is no session to ride), the safe
+// methods, and, under /api/ only, Bearer requests (JWT or the internal push
+// secret; a cross-site page cannot attach an Authorization header it does not
+// hold, and the browser never adds one on its own). Outside /api/ the sign-in
+// check does not read that header and the cookie counts.
 
 const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
 
@@ -37,10 +38,9 @@ function refuse(reason: string): Response {
 
 /**
  * The refusal of a request that carries a session cookie and does not show that it came from this origin (the three rules above); null: it may go on.
- * The guard below asks it for /api/. A state-changing endpoint outside /api/ asks it itself.
+ * The guard below asks it for /api/. A state-changing endpoint outside /api/ asks it itself. The Bearer exemption is the guard's own, not part of this.
  */
 export function originRefusal({ request, url }: { request: Request; url: URL }): Response | null {
-  if (/^Bearer /i.test(request.headers.get('authorization') ?? '')) return null
   if (!request.headers.get('cookie')) return null
 
   const origin = request.headers.get('origin')
@@ -51,5 +51,6 @@ export function originRefusal({ request, url }: { request: Request; url: URL }):
 export const csrfOriginGuard: Handle = ({ event, resolve }) => {
   if (!MUTATING.has(event.request.method.toUpperCase())) return resolve(event)
   if (!requestPath(event).startsWith('/api/')) return resolve(event)
+  if (/^Bearer /i.test(event.request.headers.get('authorization') ?? '')) return resolve(event)
   return originRefusal(event) ?? resolve(event)
 }

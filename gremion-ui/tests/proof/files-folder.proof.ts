@@ -32,8 +32,10 @@ const unitRow = (id: string, name: string, parentId: string | null) =>
 /** The folder of a committee, as the button makes it: the folder, then its members. */
 async function giveFolder(unit: OrgUnit, members: Person[], existing: string | null = null): Promise<string> {
   const files = subsystem()
-  const { externalId } = await files.ensureResource(unit, { parentKeycloakGroupId: null }, existing)
-  await files.reconcileMembers(externalId, members.map((m) => m.id))
+  const ids = members.map((m) => m.id)
+  const ctx = { parentKeycloakGroupId: null, unitPeople: async () => ({ add: ids, keep: ids }) }
+  const { externalId } = await files.ensureResource(unit, ctx, existing)
+  await files.reconcileMembers(externalId, ids)
   if (!world.units.some((u) => u.id === unit.id)) world.units.push({ id: unit.id, name: unit.name, externalId })
   return externalId
 }
@@ -88,7 +90,7 @@ describe('a folder for an existing committee', () => {
     // a repeat, with the recorded id or without it, makes no second folder
     const count = (await admin.listGroupFolders()).length
     expect(await giveFolder(top, [above], topRef)).toBe(topRef)
-    // a folder taken up without its recorded id: its group holds the current members only
+    // a folder taken up without its recorded id: whoever has no place in the committee is out of its group
     const topGroup = topRef.slice(topRef.indexOf(':') + 1)
     await admin.addUserToGroup(below.id, topGroup)
     expect(await giveFolder(top, [above], null)).toBe(topRef)
