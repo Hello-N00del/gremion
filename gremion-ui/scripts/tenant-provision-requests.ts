@@ -20,6 +20,8 @@
 //     A COUNCIL request (Karenz phase 1: a council admin's module switch) is
 //     verified by council-verify.ts instead: the pair is the council realm's,
 //     the admin is re-read in the customer's own realm.
+//     A create that carries a structure is checked here, before anything exists,
+//     against the kinds of the starting point it names (the image's verticals).
 //     EXIT 0 with a verdict; 1 when it could not decide (the database, the
 //     JWKS or the ops realm unreachable); 2 usage.
 import { existsSync, readFileSync } from 'node:fs'
@@ -32,6 +34,9 @@ import { verifyCouncilRequest } from '../src/lib/server/tenant/provisioner/counc
 import type { KcTransport } from '../src/lib/server/tenant/provisioner/kc-admin-api'
 import { verifyRequestEvidence } from '../src/lib/server/tenant/provisioner/request-verify'
 import { reservedHostCheck } from '../src/lib/server/tenant/reserved-hosts'
+import { structureSource } from '../src/lib/server/tenant/provisioner/apply-structure'
+import { seedModulesFor } from '../src/lib/server/tenant/provisioner/seed-modules'
+import { startOf } from './tenant-provision-structure'
 
 export interface RequestVerbContext {
   /** process.argv after the verb */
@@ -78,6 +83,12 @@ export function disabledModuleIds(modulesDir: string): string[] {
   if (!existsSync(f)) return []
   const doc = JSON.parse(readFileSync(f, 'utf8')) as { disabled?: Array<{ id?: unknown }> }
   return (doc.disabled ?? []).map((d) => d.id).filter((id): id is string => typeof id === 'string')
+}
+
+/** What a create's structure is checked against (verifyRequestArgs), found as apply-structure finds it. */
+function structureContext(request: unknown, enable: readonly string[]) {
+  const start = startOf(request)
+  return start === undefined ? null : { kinds: structureSource(start).kinds, ...seedModulesFor(enable) }
 }
 
 /** The operator, re-read in the ops realm: exists, enabled, holds the operator realm role. */
@@ -152,7 +163,7 @@ async function requestVerify(ctx: RequestVerbContext): Promise<void> {
       { kind: row.kind, customerSlug: row.customer_slug, args: row.args, operatorId: row.operator_id },
       // a create naming the platform's reserved names or the control panel's own host (CONTROL_PANEL_HOST) is refused;
       // read through the context's env seam, like the issuer above
-      { catalogueIds: catalogue.map((m) => m.id), disabledIds: disabledModuleIds(ctx.modulesDir), isReservedHost: reservedHostCheck(panelHostEnv(ctx)) },
+      { catalogueIds: catalogue.map((m) => m.id), disabledIds: disabledModuleIds(ctx.modulesDir), isReservedHost: reservedHostCheck(panelHostEnv(ctx)), structureContext },
     )
     if (verdict.verdict === 'refused') return refuse(verdict.reason)
     const notLoaded = await loadedCheck(verdict.args)
