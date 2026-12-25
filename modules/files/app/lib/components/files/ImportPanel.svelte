@@ -120,7 +120,7 @@
     <div class="py-4 text-sm space-y-2">
       <p>{$t('files.importConflictBody', { count: s.conflicts?.count ?? 0 })}</p>
       <ul class="imp-names">
-        {#each s.conflicts?.names ?? [] as name (name)}<li lang="">{name}</li>{/each}
+        {#each s.conflicts?.names ?? [] as name, i (i)}<li lang="">{name}</li>{/each}
       </ul>
       <p>{$t('files.importConflictNote')}</p>
     </div>

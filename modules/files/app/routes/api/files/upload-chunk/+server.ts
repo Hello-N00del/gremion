@@ -51,21 +51,22 @@ export const POST: RequestHandler = async (event) => {
   if (!UPLOAD_ID_PATTERN.test(uploadId)) throw error(400, 'Invalid uploadId format')
   if (!(chunkIndex >= 0 && chunkIndex < totalChunks && totalChunks <= MAX_CHUNKS)) throw error(400, 'Invalid chunk params')
 
+  // A part always brings bytes: an empty file goes up as one PUT.
+  const body = event.request.body
+  if (!body) throw error(400, 'Empty chunk')
+
+  // The storage limit counts the whole file, and Nextcloud refuses to assemble one whose length differs from the
+  // total named here (OC-Total-Length): the last chunk has to name it.
+  const isLast = chunkIndex === totalChunks - 1
+  const total = totalSize !== null && /^\d+$/.test(totalSize) ? Number(totalSize) : null
+  if (isLast && !total) throw error(400, 'Missing totalSize')
+
   // Apply the same path-traversal guard as `routes/api/files/[...path]`. finalPath is literal: reading it from
   // the query decoded it once.
   // The address names a unit's folder by the unit id; Nextcloud knows it by its mount point.
   const sanitizedPath = sanitizeRelPath(
     (await resolveAddress(finalPath, '[files:upstream]', { op: 'upload-chunk', requestPath: finalPath })).path
   )
-
-  const body = event.request.body
-  if (!body && totalChunks > 1) throw error(400, 'Empty chunk')
-
-  // The storage limit counts the whole file, and Nextcloud refuses to assemble one whose length differs from the
-  // total named here (OC-Total-Length): the last chunk has to name it.
-  const isLast = chunkIndex === totalChunks - 1
-  const total = totalSize !== null && /^\d+$/.test(totalSize) ? Number(totalSize) : null
-  if (isLast && total === null) throw error(400, 'Missing totalSize')
 
   // The upload folder, the chunk PUT and the assemble MOVE go through the files
   // backend seam with the person's own token, as every other file operation
@@ -92,7 +93,7 @@ export const POST: RequestHandler = async (event) => {
       sanitizedPath,
       totalSize,
       overwrite: p.get('overwrite') === 'true',
-      body: body as ReadableStream<Uint8Array> | null,
+      body: body as ReadableStream<Uint8Array>,
       ...(declared !== null && /^\d+$/.test(declared) ? { length: Number(declared) } : {})
     })
     stored = true

@@ -201,19 +201,20 @@ describe('the bytes of a write stay with the write', () => {
 describe('a request that brings no body', () => {
   const declared = 500 * 1024 ** 2
   const writes = [
-    ['an upload', () => inTenant(() => PUT(event('Docs/a.bin', { method: 'PUT', length: declared })))],
+    ['an upload', () => inTenant(() => PUT(event('Docs/a.bin', { method: 'PUT', length: declared }))), 200],
     [
-      'a last chunk',
+      'a last chunk, which is refused',
       () => {
         const query = `?${new URLSearchParams({ uploadId: 'up-1', finalPath: 'Docs/big.bin', chunkIndex: '0', totalChunks: '1', totalSize: '0' })}`
         return inTenant(() => POST(event('upload-chunk', { method: 'POST', length: declared, query })))
       },
+      400,
     ],
   ] as const
 
-  for (const [name, run] of writes) {
+  for (const [name, run, status] of writes) {
     it(`counts nothing for ${name}, whatever length it declares`, async () => {
-      expect(await statusOf(run())).toBe(200)
+      expect(await statusOf(run())).toBe(status)
       expect(await used()).toBe(STORAGE_LIMIT_BYTES - 1024 ** 3)
     })
   }

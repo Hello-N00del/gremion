@@ -73,8 +73,6 @@ interface Entry {
 interface Folder {
   address: string
   entries: Map<string, Entry>
-  /** Names (NFC) this import is already going to write. */
-  reserved: Set<string>
   exists: boolean
   /** False where the listing says nothing can be created: no new file is sent there. */
   writable: boolean
@@ -102,7 +100,6 @@ const childAddress = (folder: string, name: string) => (folder ? `${folder}/` : 
 const newFolder = (address: string, over: Partial<Folder> = {}): Folder => ({
   address,
   entries: new Map(),
-  reserved: new Set(),
   exists: false,
   writable: true,
   failed: null,
@@ -167,6 +164,9 @@ export class ImportRun {
   private uploadIds = new Map<string, string>()
   private pending = new Set<PickedFile>()
   private failedFiles: PickedFile[] = []
+  /** The file of this import that has a name (NFC, from the target folder down): no other one is written under it. It
+   *  holds for a try again too, where that file may not be in the selection any more. */
+  private claimed = new Map<string, PickedFile>()
   private failedFolders: string[][] = []
   private unreadable: string[] = []
   private inARow = 0
@@ -265,6 +265,15 @@ export class ImportRun {
   private skip(item: PickedFile): void {
     this.pending.delete(item)
     this.state.skipped++
+  }
+
+  private taken(item: PickedFile, name: string): boolean {
+    const by = this.claimed.get([...item.dirs, name].map(nfc).join('/'))
+    return by !== undefined && by !== item
+  }
+
+  private claim(item: PickedFile, name: string): void {
+    this.claimed.set([...item.dirs, name].map(nfc).join('/'), item)
   }
 
   private unlessCancelled<T>(value: T | Promise<T>): Promise<T> {
@@ -392,22 +401,49 @@ export class ImportRun {
 
     const jobs: Job[] = []
     const differing: Array<{ item: PickedFile; folder: Folder; existing: Entry }> = []
+    /** Files whose name another file of the selection has. */
+    const seconds: Array<{ item: PickedFile; folder: Folder }> = []
     const add = (item: PickedFile, folder: Folder, address: string, overwrite = false) =>
       jobs.push({ item, folder, address, overwrite, broke: false })
-    for (const item of files) {
+    /** Under the next free numbered name. */
+    const keepBoth = (item: PickedFile, folder: Folder) => {
+      for (let n = 2; ; n++) {
+        const name = numberedName(item.file.name, n)
+        if (this.taken(item, name)) continue
+        const copy = folder.entries.get(nfc(name))
+        // a numbered copy of the same size is this file from an earlier run
+        const earlier = copy !== undefined && !copy.isDir && copy.size === item.file.size
+        if (copy && !earlier) continue
+        this.claim(item, name)
+        if (earlier) this.skip(item)
+        else if (!folder.writable) this.fail(item, 'denied')
+        else add(item, folder, childAddress(folder.address, name))
+        return
+      }
+    }
+    // A file that is there with its size comes first: no other file of its name may then write over it.
+    const open = files.filter((item) => {
+      const existing = at(item.dirs).entries.get(nfc(item.file.name))
+      if (!existing || existing.isDir || existing.size !== item.file.size || this.taken(item, item.file.name)) return true
+      this.claim(item, item.file.name)
+      this.skip(item)
+      return false
+    })
+    for (const item of open) {
       const folder = at(item.dirs)
       if (folder.failed) {
         this.fail(item, folder.failed)
         continue
       }
       const existing = folder.entries.get(nfc(item.file.name))
-      if (!existing && !folder.writable) this.fail(item, 'denied')
-      else if (!existing) {
-        folder.reserved.add(nfc(item.file.name))
+      if (existing?.isDir) this.fail(item, 'blocked')
+      else if (this.taken(item, item.file.name)) seconds.push({ item, folder })
+      else if (existing) differing.push({ item, folder, existing })
+      else if (!folder.writable) this.fail(item, 'denied')
+      else {
+        this.claim(item, item.file.name)
         add(item, folder, childAddress(folder.address, item.file.name))
-      } else if (existing.isDir) this.fail(item, 'blocked')
-      else if (existing.size === item.file.size) this.skip(item)
-      else differing.push({ item, folder, existing })
+      }
     }
 
     const unasked = differing.filter(({ item, existing }) => this.answers.get(item)?.size !== existing.size)
@@ -423,25 +459,14 @@ export class ImportRun {
     }
     for (const { item, folder, existing } of differing) {
       const { choice } = this.answers.get(item)!
-      if (choice === 'replace') add(item, folder, existing.address, true)
-      else if (choice === 'skip') this.skip(item)
-      else {
-        for (let n = 2; ; n++) {
-          const name = numberedName(item.file.name, n)
-          const copy = folder.entries.get(nfc(name))
-          // a numbered copy of the same size is this file from an earlier run
-          if (copy && !copy.isDir && copy.size === item.file.size) {
-            this.skip(item)
-            break
-          }
-          if (!copy && !folder.reserved.has(nfc(name))) {
-            folder.reserved.add(nfc(name))
-            add(item, folder, childAddress(folder.address, name))
-            break
-          }
-        }
-      }
+      if (choice === 'skip') this.skip(item)
+      // one file replaces the one that is there; a second one of the name is kept beside it
+      else if (choice === 'replace' && !this.taken(item, item.file.name)) {
+        this.claim(item, item.file.name)
+        add(item, folder, existing.address, true)
+      } else keepBoth(item, folder)
     }
+    for (const { item, folder } of seconds) keepBoth(item, folder)
 
     this.state.phase = 'uploading'
     this.state.bytesTotal = jobs.reduce((sum, job) => sum + job.item.file.size, 0)

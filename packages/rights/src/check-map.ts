@@ -228,6 +228,9 @@ const kernelApi: CheckSite[] = [
     'the rank loop further down only lets a caller disable a person whose ranked roles the caller also holds; with rights.mode.kernel decide the target rule of lib/rights/standing.ts replaces it'),
   file(`${UI}routes/api/users/+server.ts`)('GET:GET:1', 'kernel', 'idt.person.manage', 'customer', COUNCIL),
 
+  file(`${UI}lib/server/members/address.ts`)('fn:administersMembersOf:1', 'kernel', 'idt.membership.manage', 'unit', COUNCIL,
+    'who is told the e-mail address of a person of a committee: the council and IT admins, and on the kernel roster the administrator of that committee'),
+
   protocols('+server.ts')('POST:POST:1', 'kernel', 'idt.protocol.write', 'unit', COUNCIL),
   protocols('[id]/+server.ts')('PATCH:PATCH:1', 'kernel', 'idt.protocol.write', 'unit', COUNCIL),
   protocols('[id]/+server.ts')('DELETE:DELETE:1', 'kernel', 'idt.protocol.write', 'unit', COUNCIL, 'admins may delete any draft'),

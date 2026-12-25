@@ -5,16 +5,12 @@
 // NOT import gremion-ui/src/lib/server/files/nextcloud-client; the relevant subset
 // is reproduced here (mirror it if the kernel client changes).
 //
-// Auth: browser ops authenticate AS the logged-in user via the OIDC access token
-// the kernel forwards (x-webdav-bearer → `Bearer <token>`, WI-5b). The chunked
-// upload uses the leaf's own Nextcloud admin Basic creds (the kernel's
-// upload-chunk route does the same — admin-credentialed DAV upload session).
+// Auth: every op, the chunked upload included, authenticates AS the logged-in user with the OIDC access token the
+// kernel forwards (x-webdav-bearer → `Bearer <token>`, WI-5b). This service holds no login of its own: an op
+// without the user's bearer throws WebdavAuthError (-> HTTP 401), never the admin's (F1-FIX-03, K5#3 / K5#32).
 //
-// F1-FIX-03 (K5#3 / K5#32): the admin fallback for browser ops is GONE. A browser
-// op without the user's bearer throws WebdavAuthError (-> HTTP 401), the chunked
-// upload included: this service holds no login of its own. Every path, and every
-// move/copy destination, goes through toUpstreamDavPath (validated, and each
-// segment encoded once: K5#2 / S4#24).
+// Every path, and every move/copy destination, is validated and each segment encoded once (K5#2 / S4#24):
+// toUpstreamDavPath, and for the destination of a chunked upload sanitizeRelPath with encodeRelPath.
 import { DOMParser } from '@xmldom/xmldom'
 import { encodeRelPath, sanitizeRelPath, toUpstreamDavPath } from './webdav-path.js'
 import { isOwnHref } from './dav-own-href.js'

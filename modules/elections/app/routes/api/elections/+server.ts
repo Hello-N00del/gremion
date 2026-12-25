@@ -93,7 +93,9 @@ interface CreateWizardBody {
     min: number
     max: number
   }[]
-  removedVoterEmails: string[]
+  /** committee members to leave off the list, by account id (the wizard) or by address */
+  removedVoterIds?: string[]
+  removedVoterEmails?: string[]
   extraVoters?: { email: string; name: string }[]
   createCalendarEvents: boolean
   freeze: boolean
@@ -200,8 +202,10 @@ export const POST: RequestHandler = async (event) => {
     const kc = getKeycloakAdminClient(locals.tenant)
     const orgUnitMembers = await listOrgUnitMembers(body.committeeId)
     const removedSet = new Set(body.removedVoterEmails)
+    const removedIds = new Set(body.removedVoterIds)
     const committeeVoters: { email: string; name: string }[] = []
     for (const member of orgUnitMembers) {
+      if (removedIds.has(member.user_keycloak_id)) continue
       try {
         const kcUser = await kc.getUser(member.user_keycloak_id)
         const email = kcUser.email ?? ''
