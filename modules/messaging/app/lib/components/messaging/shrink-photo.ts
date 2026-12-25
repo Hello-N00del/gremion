@@ -3,6 +3,8 @@
 // camera wrote into the file, which is why small pictures are drawn again too. A video is sent as it is, and so
 // is a GIF, which drawing would stop from moving.
 
+import { isGif } from './is-gif'
+
 const MAX_SIDE = 2560
 const QUALITY = 0.85
 
@@ -11,12 +13,6 @@ export interface PreparedMedia {
   /** The size of the picture in pixels, where it is known. */
   width?: number
   height?: number
-}
-
-/** By its bytes: a file only named like a GIF is drawn like any photo. */
-async function isGif(file: File): Promise<boolean> {
-  const head = String.fromCharCode(...new Uint8Array(await file.slice(0, 6).arrayBuffer()))
-  return head === 'GIF87a' || head === 'GIF89a'
 }
 
 /** The size an img element reports, or none. */

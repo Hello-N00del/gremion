@@ -2801,7 +2801,7 @@
   "messaging.files.progress": "{n} von {total} hochgeladen",
   "messaging.files.tooMany": "Höchstens {max} auf einmal. Die ersten {max} wurden übernommen.",
   "messaging.files.textTooLong": "Der Text ist zu lang: höchstens {max} Zeichen.",
-  "messaging.files.unchanged": "Videos und Dateien werden unverändert gesendet. Sie können den Aufnahmeort enthalten.",
+  "messaging.files.unchanged": "Videos, GIFs und Dateien werden unverändert gesendet. Sie können den Aufnahmeort enthalten.",
   "messaging.files.discardQuestion": "Die Auswahl verwerfen?",
   "messaging.files.discard": "Verwerfen",
   "messaging.files.keepEditing": "Weiter bearbeiten",

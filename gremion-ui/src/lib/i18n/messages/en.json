@@ -2801,7 +2801,7 @@
   "messaging.files.progress": "{n} of {total} uploaded",
   "messaging.files.tooMany": "At most {max} at once. The first {max} were taken.",
   "messaging.files.textTooLong": "The text is too long: at most {max} characters.",
-  "messaging.files.unchanged": "Videos and files are sent unchanged. They can contain the place where they were taken.",
+  "messaging.files.unchanged": "Videos, GIFs and files are sent unchanged. They can contain the place where they were taken.",
   "messaging.files.discardQuestion": "Discard what you chose?",
   "messaging.files.discard": "Discard",
   "messaging.files.keepEditing": "Keep editing",

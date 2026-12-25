@@ -37,8 +37,8 @@
   let tooLong = $derived(queue.text.trim().length > MAX_TEXT)
   let sendOff = $derived(locked || queue.items.length === 0 || queue.failed || tooLong)
   let isVideo = (source: File) => source.type.startsWith('video/')
-  // Videos and files are not drawn again, so what a camera or a program wrote into them goes with them.
-  let unchanged = $derived(kind === 'file' || queue.items.some((item) => isVideo(item.source)))
+  // Videos, GIFs and files are not drawn again, so what a camera or a program wrote into them goes with them.
+  let unchanged = $derived(kind === 'file' || queue.items.some((item) => isVideo(item.source) || item.gif))
 
   /** Moves the focus where it belongs after a control has gone, or to the text. */
   async function focus(selector?: string) {
