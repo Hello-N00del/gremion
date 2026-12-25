@@ -432,6 +432,9 @@ of its own, and no limit per day or per person; what a customer may keep is the 
 - A file that is already there with the same name and size is skipped; the content is not compared. So an import
   that was interrupted is finished by choosing the same selection again. For another size the page asks once:
   replace, keep both, or skip.
+- Two chosen files with the same folder and name are both kept: the second gets a numbered name, such as
+  `minutes (2).pdf`. A file that is there already under that numbered name with the same size counts as this one.
+- A part without content, and an upload in parts of 0 bytes, are refused. An empty file goes up as one request.
 - Leaving the files area or reloading the page ends the import; opening another folder does not. When the sign-in
   ends during an import, the list of what is missing stays, and the person signs in again in a new tab.
 - A folder that the person may only read, an archived one included, offers no upload. Every write is Nextcloud's to
