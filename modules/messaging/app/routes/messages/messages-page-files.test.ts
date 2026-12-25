@@ -138,7 +138,7 @@ describe('/messages with files', () => {
     expect(row.querySelector('.mtime')).not.toBeNull()
     expect(row.querySelector('.mtext')).toBeNull()
     expect(row.querySelector('.files-text')!.textContent).toBe('Vom Sommerfest')
-    expect(row.querySelector('button[aria-label="Nachricht löschen"]')).not.toBeNull()
+    expect(row.querySelector('button[aria-label^="Nachricht löschen: Testperson Zwei, "]')).not.toBeNull()
   })
 
   it('takes the files away when the message is deleted while the large view shows it', async () => {

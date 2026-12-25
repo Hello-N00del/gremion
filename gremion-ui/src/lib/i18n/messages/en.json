@@ -1245,6 +1245,8 @@
   "messages.pleaseSelectCommitteeInitiative": "Please select a committee or an initiative",
   "messages.messageCouldNotBe": "The message could not be sent",
   "messages.deleteMessage": "Delete message",
+  "messages.deleteMessageFrom": "Delete message: {sender}",
+  "messages.deleteMessageOf": "Delete message: {sender}, {time}",
   "messages.messageDeleted": "Message deleted",
   "messages.deleteMessageBody": "The content of the message is deleted for everyone in the room. Sender and time stay visible. This cannot be undone.",
   "messages.deleteReason": "Reason (optional)",

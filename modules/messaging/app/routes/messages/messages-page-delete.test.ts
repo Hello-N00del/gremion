@@ -36,7 +36,7 @@ import Page from './+page.svelte'
 const ROOM = { roomId: '!vorstand:matrix.test', name: 'Vorstand', unreadCount: 0, lastMessageTs: 0, archived: false }
 const OLD_ROOM = { roomId: '!altbau:matrix.test', name: 'Altbau-Initiative', unreadCount: 0, lastMessageTs: 0, archived: true }
 
-const DELETE_ACTION = 'Nachricht löschen'
+const DELETE_ACTION = /^Nachricht löschen: /
 const DELETED_LINE = 'Nachricht gelöscht'
 const CONFIRM = /^(Nachricht löschen|Löschen|Bestätigen)$/
 
@@ -196,6 +196,17 @@ describe('/messages — who can delete a message', () => {
     expect(actionIn(rowOf('Testperson Eins'))).toBeNull()
     // The deleted line shows in an archived room too.
     expectDeletedRow('Testperson Zwei', THEIRS.body)
+  })
+
+  it('names sender and time in each delete button', async () => {
+    await open(Role.ITAdmin)
+
+    const names = rows().map((row) => actionIn(row)!.getAttribute('aria-label'))
+
+    expect(names).toEqual([
+      expect.stringMatching(/^Nachricht löschen: Testperson Eins, 15\.01\., \d\d:00$/),
+      expect.stringMatching(/^Nachricht löschen: Testperson Zwei, 15\.01\., \d\d:05$/),
+    ])
   })
 
   it('lets a room admin delete in an archived room, with a reason', async () => {
@@ -442,7 +453,7 @@ describe('/messages — deleting in English', () => {
     document.documentElement.lang = 'en'
     await open(Role.Member, { events: [MINE, { ...THEIRS, body: '', deleted: true }] })
 
-    expect(within(rowOf('Testperson Eins')).getByRole('button', { name: 'Delete message' })).toBeTruthy()
+    expect(within(rowOf('Testperson Eins')).getByRole('button', { name: /^Delete message: Testperson Eins, / })).toBeTruthy()
     expect(within(rowOf('Testperson Zwei')).getByText('Message deleted')).toBeTruthy()
   })
 })

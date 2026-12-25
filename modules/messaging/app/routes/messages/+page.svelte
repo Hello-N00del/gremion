@@ -120,6 +120,13 @@
   // derive both deterministically from the roomId (hue) and name (abbr) — the
   // same mechanism the calendar/committee surfaces use (committee-color.ts), so
   // a given room keeps a consistent OU-style colour across reloads.
+  // The name of a delete button says which message it deletes: by whom, and when it was sent.
+  function deleteLabel(who: string, ts: number): string {
+    if (!ts) return $t('messages.deleteMessageFrom', { sender: who })
+    const time = new Date(ts).toLocaleString(currentIntlTag(), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+    return $t('messages.deleteMessageOf', { sender: who, time })
+  }
+
   function roomHue(roomId: string): number {
     return deriveHue(roomId)
   }
@@ -995,7 +1002,7 @@
                 type="button"
                 class="msg-delete"
                 onclick={() => askDelete(msg.eventId)}
-                aria-label={$t('messages.deleteMessage')}
+                aria-label={deleteLabel(who, msg.ts)}
                 title={$t('messages.deleteMessage')}
               >
                 <Icon name="trash" size={15} />

@@ -1245,6 +1245,8 @@
   "messages.pleaseSelectCommitteeInitiative": "Bitte ein Gremium oder eine Initiative wählen",
   "messages.messageCouldNotBe": "Nachricht konnte nicht gesendet werden",
   "messages.deleteMessage": "Nachricht löschen",
+  "messages.deleteMessageFrom": "Nachricht löschen: {sender}",
+  "messages.deleteMessageOf": "Nachricht löschen: {sender}, {time}",
   "messages.messageDeleted": "Nachricht gelöscht",
   "messages.deleteMessageBody": "Der Inhalt der Nachricht wird für alle im Raum gelöscht. Absender und Uhrzeit bleiben sichtbar. Das lässt sich nicht rückgängig machen.",
   "messages.deleteReason": "Grund (optional)",
