@@ -35,7 +35,8 @@ exits with a usage error.
 `apply-structure <slug> --structure-json <file>` writes the units and offices of a creation request into a
 customer that is not live yet, with the code of the vertical seed. It writes only when the customer then holds
 exactly that tree: it completes what an interrupted run left, keeps any other tree and writes nothing, and writes
-nothing to a customer that has been live. No step of a creation calls it yet.
+nothing to a customer that has been live. A creation runs it for a request that carries a structure
+([Create a tenant](#create-a-tenant)).
 
 `adopt-kernel-roster <slug>` moves a customer's roster to the kernel model (the roster cutover, run by the
 provisioner as the service principal `provisioner-service`). A **new** customer is moved by its own creation, with no
@@ -168,6 +169,23 @@ customer created earlier sets the two months in the app under Einstellungen,
 Organisation (an IT administrator; `PATCH /api/settings` with
 `brand.term_months`, the same rule).
 
+A create request may also carry the units and offices the customer begins with, as `structure`: `{start, units,
+offices}`. `start` names the vertical whose starting point the tree began with, or is null; the kinds are those of that
+starting point, and the default ones where it brings none. A unit is
+`{name, kind, parent}`, where `parent` is the position in the list (null for the first, the top unit), with the optional
+`visibility`, `room`, `folder`, `childTerm`, `kindLabel` and `authority`; an office is `{unit, title, by}` with `by`
+`election` or `appointment`. `bodyName` has to be sent too and has to equal the name of the top unit. request-verify
+checks all of it before anything exists (`structure-rules.ts` in `@gremion/provisioning`; a room needs the module
+messaging in `enable`, a folder needs files) and refuses with the rule and the position, never a name. The control
+panel's form does not send the field yet. A request without it is created as before.
+
+`create.sh` hands the checked structure to `customer_create`, which runs `apply-structure` after the new user management
+and before the router. It is no ledger step: running it again completes what a stop left. If what the customer already
+holds does not match, nothing is written, the creation goes on and the request ends `succeeded, open: ...`; the
+structure is then set up in the app. If the step fails, the request fails in `structure` and the customer is not live; a
+new request (the panel's "Erneut versuchen" sends the same structure) resumes. For a customer that has been live the
+step writes nothing, and the request's events say so.
+
 The order and the ledger live in `@gremion/provisioning` (`steps.ts`,
 `plt.provisioning_step`). Each of the nine steps is ledger-marked, so a retry
 resumes from prior state, and the customer stays non-resolvable until the last
@@ -179,6 +197,7 @@ step has run:
 | host | `mail_principal_issued` (the vendor mail principal and the realm's sender; the one-shot is then told with `record-step`) |
 | container, phase B (`tenant-create phase-b`) | `first_accounts_created`, the `--enable` modules through the gate; the customer stays `provisioning` |
 | host, then containers (no ledger step; only while the customer is `provisioning`) | the new user management: the kernel-api migration of this customer, its catalogue sync, `tenant-create adopt-kernel-roster` ([below](#the-new-user-management-at-the-end-of-a-creation)) |
+| container (no ledger step; only for a request that carries a structure) | `tenant-create apply-structure`: the units and offices of the request |
 | host | the customer's router file `etc/edge/tenant-<slug>.yml` (`render-router`), then `activate` flips `status='active'` once all nine steps are done |
 
 Properties the pipeline keeps:
