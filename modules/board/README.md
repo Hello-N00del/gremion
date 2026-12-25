@@ -136,10 +136,11 @@ None besides the kernel, the leaf and the leaf's PostgreSQL server (`board-postg
   containers first, or set `config.modules.board` to false by hand. After an app restart the platform's hold is
   forgotten until the first alignment pass, so for that short window a settings write can
   still turn the board on; the pass puts it back.
-- Leaving board unticked at creation does not hide it, and it cannot be ticked later. The board
-  follows the platform only where a platform enablement exists. A customer created without it is
-  unmanaged and, like every toggleable module except elections, on by default, served from the
-  kernel tables; hiding it needs `config.modules.board = false`.
+- A customer created with board unticked cannot get it later. On a host that enforces the
+  platform's module list, as every newly installed host does (`UI_ENABLEMENT_DB_USER` is set), that
+  customer has no board. On a host that does not enforce it, the customer is unmanaged and the
+  board, like every toggleable module except elections, is on by default, served from the kernel
+  tables; hiding it there needs `config.modules.board = false`.
 - Leaf: `docker build -f modules/board/Dockerfile .` from the repository root.
 
 `docs/pilot/module-defaults.md` states that board is part of the pilot create request and passes

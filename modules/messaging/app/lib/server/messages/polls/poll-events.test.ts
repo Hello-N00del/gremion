@@ -16,7 +16,7 @@ const PARSED = { question: 'Which day?', answers: [{ id: '1', text: 'Monday' }],
 
 describe('parsePollStart: show who voted', () => {
   it('is set when the content holds the value true beside the poll', () => {
-    expect(parsePollStart({ [START]: poll, [CHOICE]: true }, 10)).toStrictEqual({ ...PARSED, showVoters: true })
+    expect(parsePollStart({ [START]: poll, [CHOICE]: true })).toStrictEqual({ ...PARSED, showVoters: true })
   })
 
   it.each([
@@ -26,15 +26,15 @@ describe('parsePollStart: show who voted', () => {
     ['null', null],
     ['an object', {}],
   ])('leaves the field out for %s', (_name, value) => {
-    expect(parsePollStart({ [START]: poll, [CHOICE]: value }, 10)).toStrictEqual(PARSED)
+    expect(parsePollStart({ [START]: poll, [CHOICE]: value })).toStrictEqual(PARSED)
   })
 
   it('leaves the field out when the key is missing', () => {
-    expect(parsePollStart({ [START]: poll }, 10)).toStrictEqual(PARSED)
+    expect(parsePollStart({ [START]: poll })).toStrictEqual(PARSED)
   })
 
   it('does not take the key from inside the poll object', () => {
-    expect(parsePollStart({ [START]: { ...poll, [CHOICE]: true } }, 10)).toStrictEqual(PARSED)
+    expect(parsePollStart({ [START]: { ...poll, [CHOICE]: true } })).toStrictEqual(PARSED)
   })
 })
 

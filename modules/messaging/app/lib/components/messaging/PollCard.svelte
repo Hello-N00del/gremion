@@ -4,7 +4,6 @@
   import { onDestroy, onMount, tick, untrack } from 'svelte'
   import { toast } from 'svelte-sonner'
   import { t } from '$lib/i18n'
-  import { currentIntlTag } from '$lib/i18n/format'
   import { Button } from '$lib/components/ui/button'
   import type { PollInfo } from '$lib/server/messages/polls/poll-events'
   import type { PollResult } from '$lib/server/messages/polls/poll-tally'
@@ -25,9 +24,6 @@
   // a room does not ask at the same moment.
   const WAIT_MIN_MS = 1500
   const WAIT_SPREAD_MS = 1000
-  // The longest single wait for the end of a poll. A browser cannot set a timer of more than about 24 days,
-  // and a computer that slept notices the end within this.
-  const END_STEP_MS = 60_000
 
   let result = $state.raw<PollResult | null>(null)
   // Whether the room was archived when the result on screen was asked for.
@@ -273,26 +269,6 @@
     }
   }
 
-  // A day and time in the viewer's own zone.
-  const moment = (ms: number) =>
-    new Date(ms).toLocaleString(currentIntlTag(), { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
-
-  // A poll with an end date is asked for again when the time the server named has passed. The clock of the
-  // browser only measures that span; it never says whether the poll is over.
-  $effect(() => {
-    const left = result?.endsIn
-    if (left === undefined) return
-    const due = Date.now() + left + WAIT_MIN_MS + Math.random() * WAIT_SPREAD_MS
-    let wait: ReturnType<typeof setTimeout>
-    const step = () => {
-      const rest = due - Date.now()
-      if (rest > 0) wait = setTimeout(step, Math.min(rest, END_STEP_MS))
-      else void load()
-    }
-    step()
-    return () => clearTimeout(wait)
-  })
-
   // The first values are asked for when the card appears; only later changes count.
   let seenRefresh = untrack(() => refresh)
   let seenReadonly = untrack(() => readonly)
@@ -369,14 +345,8 @@
 
   <p class="poll-note poll-voters">
     {#if result}{voters(result.voters)}{/if}
-    {#if result?.ended}
-      <span class="poll-ended">{result.endedAt === undefined ? $t('messaging.poll.ended') : $t('messaging.poll.endedOn', { date: moment(result.endedAt) })}</span>
-    {/if}
+    {#if result?.ended}<span class="poll-ended">{$t('messaging.poll.ended')}</span>{/if}
   </p>
-  <!-- The line is there before the result, so that the card hardly changes its height when it arrives. -->
-  {#if poll.endsAt !== undefined && !result?.ended}
-    <p class="poll-note poll-until">{#if result}{$t('messaging.poll.endsOn', { date: moment(poll.endsAt) })}{/if}</p>
-  {/if}
   {#if result?.hidden && !readonly}
     <p class="poll-note">{$t('messaging.poll.hiddenUntilEnd')}</p>
   {/if}
@@ -556,8 +526,7 @@
     color: var(--ink-muted);
     font-size: 12px;
   }
-  .poll-voters,
-  .poll-until {
+  .poll-voters {
     min-height: 1.5em;
   }
   .poll-ended {

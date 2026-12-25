@@ -205,39 +205,3 @@ describe('buildPollResult: the names of voters', () => {
     }
   })
 })
-
-describe('buildPollResult: a poll with an end date', () => {
-  const DUE = 2_000_000_000_000
-  const dated = (endedAt: number | null = null, endsAt: number | undefined = DUE) => data(['zoe'], { endsAt }, endedAt)
-
-  beforeEach(() => {
-    vi.spyOn(Date, 'now').mockReturnValue(DUE - 90_000)
-  })
-
-  it('says how long it runs by the clock of the server while it is open', async () => {
-    const result = await build(dated())
-
-    expect(result.endsIn).toBe(90_000)
-    expect(result).not.toHaveProperty('endedAt')
-  })
-
-  it('never says a time below zero', async () => {
-    vi.spyOn(Date, 'now').mockReturnValue(DUE + 5)
-
-    expect((await build(dated())).endsIn).toBe(0)
-  })
-
-  it('says when it ended, also when that was before the date', async () => {
-    const result = await build(dated(DUE - 200_000))
-
-    expect(result.endedAt).toBe(DUE - 200_000)
-    expect(result).not.toHaveProperty('endsIn')
-  })
-
-  it.each([['open', null], ['ended', 5]])('says neither for an %s poll without a date', async (_name, endedAt) => {
-    const result = await build(data(['zoe'], {}, endedAt))
-
-    expect(result).not.toHaveProperty('endsIn')
-    expect(result).not.toHaveProperty('endedAt')
-  })
-})

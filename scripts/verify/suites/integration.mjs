@@ -558,6 +558,38 @@ function kernelAuthzDbPart({ root }) {
   return judgeKernelAuthzDb(runVitestJson({ label, cwd, cmd: 'pnpm', args: ['run', 'test:authz-int'], root }), { files: kernelAuthzDbSpecFiles(root) })
 }
 
+/**
+ * The provisioning package's database specs: `pnpm run test:integration` in packages/provisioning. The runner
+ * (test/integration/run.mjs) starts ONE scratch PostgreSQL 18 by explicit name on a free loopback port, runs
+ * the *.int.test.ts files of PROVISIONING_DB_DIR against it and removes the container. They cover what
+ * `gremion-tenant init` and the control panel do in the database. Nothing needs a service container.
+ *
+ * Judged like the governance database suite. The floor counts every case vitest reports, each row of an
+ * it.each table on its own; dropping a case means lowering it here, in review.
+ */
+export const PROVISIONING_DB_DIR = 'packages/provisioning/test/integration'
+export const PROVISIONING_DB_MIN_TESTS = 163
+
+/** The repo-relative *.int.test.ts files of the folder, at any depth, as the suite's vitest config includes them. */
+export function provisioningDbSpecFiles(root) {
+  return specFilesUnder(root, PROVISIONING_DB_DIR, '.int.test.ts')
+}
+
+/**
+ * @param {Parameters<typeof judgeDbSuite>[0]} part a runVitestJson part
+ * @param {{files: string[]}} expected the spec files on disk
+ */
+export function judgeProvisioningDb(part, { files }) {
+  return judgeDbSuite(part, { files, where: PROVISIONING_DB_DIR, suite: 'provisioning database', floor: PROVISIONING_DB_MIN_TESTS })
+}
+
+function provisioningDbPart({ root }) {
+  const label = '@gremion/provisioning database (test:integration)'
+  if (!toolAvailable('docker')) return { label, toolMissing: 'docker' }
+  const cwd = path.join(root, 'packages', 'provisioning')
+  return judgeProvisioningDb(runVitestJson({ label, cwd, cmd: 'pnpm', args: ['run', 'test:integration'], root }), { files: provisioningDbSpecFiles(root) })
+}
+
 export const INTEGRATION_PARTS = {
   vitest: (root) => vitestPart({ root }),
   'fresh-init': (root) => makePart('fresh-init-proof', judgeFreshInit, root),
@@ -568,6 +600,7 @@ export const INTEGRATION_PARTS = {
   'keycloak-stepup': (root) => keycloakStepupPart({ root }),
   'governance-db': (root) => governanceDbPart({ root }),
   'kernel-authz-db': (root) => kernelAuthzDbPart({ root }),
+  'provisioning-db': (root) => provisioningDbPart({ root }),
   ...MODULE_INTEGRATION_PARTS,
 }
 

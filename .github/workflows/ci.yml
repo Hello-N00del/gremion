@@ -1284,6 +1284,10 @@ jobs:
   # (test/authz and test/isolation/body): its harness starts ONE scratch PostgreSQL 18
   # by name and removes it; the part fails on a skipped or failed case, a spec file
   # vitest did not collect, or fewer passing cases than the suite's pinned floor.
+  # integration:provisioning-db is `pnpm --filter @gremion/provisioning test:integration`
+  # (test/integration: what `gremion-tenant init` and the control panel do in the database):
+  # its runner starts ONE scratch PostgreSQL 18 by name and removes it; judged like the
+  # kernel-authz-db part.
   verify-integration-db:
     name: "Verify: database integration"
     runs-on: ubuntu-latest
@@ -1304,9 +1308,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Run verify (integration:vitest, integration:fresh-init, integration:keycloak-stepup, integration:governance-db, integration:kernel-authz-db)
+      - name: Run verify (integration:vitest, integration:fresh-init, integration:keycloak-stepup, integration:governance-db, integration:kernel-authz-db, integration:provisioning-db)
         id: verify
-        run: node scripts/verify/verify.mjs --only integration:vitest,integration:fresh-init,integration:keycloak-stepup,integration:governance-db,integration:kernel-authz-db
+        run: node scripts/verify/verify.mjs --only integration:vitest,integration:fresh-init,integration:keycloak-stepup,integration:governance-db,integration:kernel-authz-db,integration:provisioning-db
 
       # The record is the leg's whole product, so it is uploaded even when a suite
       # failed (verify writes it either way) and a missing record is itself an

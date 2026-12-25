@@ -144,7 +144,7 @@ describe('FileBrowser: a % in a name is sent encoded once', () => {
   it('upload', async () => {
     const { calls, container } = await mount()
     const input = container.querySelector('input[type="file"]') as HTMLInputElement
-    await fireEvent.change(input, { target: { files: [new File(['x'], '100%.pdf', { type: 'application/pdf' })] } })
+    await fireEvent.change(input, { target: { files: [new File(['x'], '100%.pdf', { type: 'application/pdf', lastModified: 0 })] } })
     await waitFor(() => expect(writes(calls).map((c) => [c.method, c.url])).toEqual([['PUT', `/api/files/${DIR}/100%25.pdf?overwrite=false`]]))
   })
 })

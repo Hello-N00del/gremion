@@ -280,16 +280,3 @@ describe('MatrixClient: the ends of a poll', () => {
     ])
   })
 })
-
-describe('a poll with an end date', () => {
-  const ENDS_AT = 'org.gremion.poll.ends_at'
-  const SENT = Date.UTC(2027, 0, 10)
-  const dated = (endsAt: number) => ({ ...start('$poll', {}, { [ENDS_AT]: endsAt }), origin_server_ts: SENT })
-  const DUE = SENT + 86_400_000
-
-  it('sync and history carry the date, judged by the time of the start', async () => {
-    expect((await synced([dated(DUE)])).events[0]?.poll).toStrictEqual({ ...PARSED, endsAt: DUE })
-    expect((await history([dated(DUE)]))[0]?.poll).toStrictEqual({ ...PARSED, endsAt: DUE })
-    expect((await history([dated(SENT - 86_400_000)]))[0]?.poll).toStrictEqual(PARSED)
-  })
-})

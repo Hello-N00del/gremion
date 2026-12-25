@@ -89,16 +89,6 @@ A chat poll is an opinion poll, not a resolution
   result is hidden until the end. Our own key `org.gremion.poll.show_voters` asks for a result with
   names; without it the result has counts only. Edits of a poll are not applied. Other Matrix clients
   find a plain text of the question and the answers in the event.
-- **End date.** Optional: our own key `org.gremion.poll.ends_at`, in milliseconds since 1970. The
-  create route takes a time in the future and at most a year (366 days) ahead by the clock of the
-  server, and answers anything else with 400 `invalid_end`. It is not changed later. Nothing is sent
-  when it passes: whoever reads the poll takes the first valid end event or the date, whichever came
-  first, as its end once that time is reached (`pollEndedAt` in `poll-events.ts`). From then on later
-  votes are not counted, a vote is answered `poll_ended` and a hidden result is shown. The creator can
-  still end the poll earlier. A value that is no such time, seen from the start event with a minute to
-  spare, is ignored. The card of an open poll asks for the result again when the time has passed.
-  **Known limit:** other Matrix clients do not know the date. They show the poll as open, or keep a
-  hidden result hidden, and may still take votes; Gremion does not count them.
 - **Deleting.** A poll is deleted by the route that deletes a message. It redacts the start and then
   the end events, whose text holds the question, the answers and the counts
   ([`docs/compliance.md`](../../docs/compliance.md) §1.3 says which ends and when one stays).

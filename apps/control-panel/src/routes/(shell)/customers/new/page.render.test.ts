@@ -40,12 +40,15 @@ describe('Neuer Mandant board hint', () => {
     return m[1]!.replace(/<!--[\s\S]*?-->/g, '').replace(/\s+/g, ' ').trim()
   }
 
-  it('tells the operator an unticked board is still on and how to hide it', () => {
-    const markup = html()
-    expect(markup).toContain('id="board-hint"')
-    expect(markup).toContain('Modul aktivieren')
-    expect(markup).toContain('Modul deaktivieren')
-    expect(hint()).toContain('nicht angekreuztes')
+  it('tells the operator to tick board now, because without it there are no tasks and it cannot be added later', () => {
+    const text = hint()
+    expect(text).toContain('Soll der Mandant Aufgaben haben, kreuze „board“ jetzt an.')
+    expect(text).toContain('Ohne diesen Haken gibt es auf einer neu eingerichteten Installation keine Aufgaben.')
+    expect(text).toContain('Eine ältere Installation kann sie trotzdem zeigen')
+    expect(text).toContain('Wurde ein Mandant ohne „board“ angelegt, lässt es sich derzeit nicht nachträglich einschalten')
+    expect(text).toContain('abgelehnt')
+    expect(text).not.toContain('trotzdem eingeschaltet')
+    expect(text).not.toContain('Modul aktivieren')
   })
 
   it('says that a ticked board has its own database and can be restored for 30 days after it is switched off', () => {
@@ -73,6 +76,36 @@ describe('Neuer Mandant board hint', () => {
     expect(box).toBeDefined()
     expect(box).not.toContain('disabled')
     expect(markup).toContain('id="board-hint"')
+  })
+})
+
+describe('Neuer Mandant one DPIA answer for all ticked modules', () => {
+  const modules = [{ id: 'board', name: 'Board', denied: null }]
+  const markup = (): string => html(undefined, { ...DATA, modules })
+  /** The shared block: from its wrapper to the first module checkbox. */
+  const shared = (): string => {
+    const m = markup().match(/<div id="dpia-all"[\s\S]*?(?=<input type="checkbox" name="enable")/)
+    if (!m) throw new Error('no shared DPIA block above the module list')
+    return m[0]
+  }
+
+  it('sits above the module list and is hidden until the page script runs, so without it there is no dead button', () => {
+    expect(shared()).toMatch(/^<div id="dpia-all"[^>]*\shidden(?=[\s=>])/)
+    expect(shared()).toContain('DPIA für alle angekreuzten Module')
+    expect(shared()).toContain('Dokumentverweis für alle angekreuzten Module')
+  })
+
+  it('preselects nothing and submits nothing of its own', () => {
+    const block = shared()
+    expect(block).toMatch(/<option value="" selected[^>]*>bitte wählen<\/option>/)
+    expect(block.match(/\sselected(?=[\s=>])/g)).toHaveLength(1)
+    expect(block.match(/<input[^>]*>/g)).toHaveLength(1)
+    expect(block).not.toMatch(/<input[^>]*\svalue="[^"]+"/)
+    expect(block).not.toMatch(/\sname=/)
+  })
+
+  it('copies with a button that does not submit the form', () => {
+    expect(shared()).toMatch(/<button[^>]*type="button"[^>]*>(?:<!--[\s\S]*?-->|\s)*In die angekreuzten Module übernehmen/)
   })
 })
 
@@ -154,9 +187,11 @@ describe('Neuer Mandant host field: the opted-in modules of a secondary host', (
 
   it('files and votes opted in: the note lists what the customer has and what it still lacks, and says existing customers keep their locks', () => {
     const text = hostHints({ ...PRIMARY, secondaryModules: ['files', 'votes'] })
-    expect(text).toContain(`${NOTE_START} Anmeldung, Board und Kalender sowie, für diese Installation freigegeben: Dateien, Dokumentbearbeitung und Abstimmungen.`)
+    expect(text).toContain(`${NOTE_START} die Anmeldung. Er kann Board und Kalender bekommen sowie, für diese Installation freigegeben: Dateien, Dokumentbearbeitung und Abstimmungen.`)
+    // board and calendar have to be chosen like any other module, so the note must not say they are there
+    expect(text).not.toContain('hat Anmeldung, Board und Kalender')
     expect(text).toContain('Nicht verfügbar sind dort: Chat, Videokonferenz, Inhalte, Newsletter und Übergabe.')
-    expect(text).toContain('Bereits angelegte Mandanten auf diesen Hosts behalten ihre bisherigen Sperren')
+    expect(text).toContain('Newsletter und Übergabe. Bereits angelegte Mandanten auf diesen Hosts behalten ihre bisherigen Sperren')
     expect(text).not.toContain('keine Dateien')
     expect(text).not.toContain('keinen Chat')
     expect(text).toContain('Zusätzlich erlaubt: canary.example.org')

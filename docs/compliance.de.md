@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=compliance.md sha256=52fdbf6c3b146d8c71c75838ca0c8a0d6825597eacd2919cb2e0f01a7a4bc7ec -->
+<!-- i18n-sync: source=compliance.md sha256=025553965bef84fe5608014b23b467cff769da792d0916be57987c004d87d1be -->
 [English](./compliance.md) | **Deutsch**
 
 # Compliance: Aufbewahrung, Löschung und Crypto-Shredding-Vertrag für Mandanten
@@ -161,8 +161,7 @@ Büroklammer-Menü eines Raums an (Eintrag „Umfrage“).
 - **Was gespeichert wird.** Der Start einer Umfrage (Frage und Antworten), jede Stimme und das Ende
   einer Umfrage sind Ereignisse des Chatraums auf dem Chat-Server, jedes mit seinem Absender. Eine
   Stimme enthält die Nummern der gewählten Antworten. Der Text des Ende-Ereignisses enthält die
-  Frage und jede Antwort mit ihrer Anzahl. Der Start enthält auch das Enddatum, wenn die erstellende
-  Person eines festgelegt hat.
+  Frage und jede Antwort mit ihrer Anzahl.
 - **Was Mitglieder sehen.** Nur Anzahlen, außer die erstellende Person hat eine Umfrage mit Namen
   gewählt („Zeigen, wer wofür gestimmt hat“, gedacht für die Terminsuche). Dann sehen alle, die den
   Raum lesen können, die Namen je Antwort, sobald das Ergebnis sichtbar ist. Die Karte sagt das vor
@@ -176,16 +175,10 @@ Büroklammer-Menü eines Raums an (Eintrag „Umfrage“).
 - **Wer eine Umfrage beendet.** In Gremion nur die erstellende Person. Ein Ende, das aus einer
   anderen Matrix-App gesendet wird, zählt ebenfalls, wenn die absendende Person in diesem Raum
   Nachrichten anderer löschen darf.
-- **Enddatum.** Die erstellende Person kann einen Tag und eine Uhrzeit festlegen, höchstens ein Jahr
-  voraus, zu der die Umfrage von selbst endet; das lässt sich später nicht ändern. Dann wird kein
-  Ende-Ereignis gesendet, also kommt kein Text mit den Anzahlen in den Raum. Gremion behandelt die
-  Umfrage ab diesem Zeitpunkt als beendet. Eine andere Matrix-App kennt das Datum nicht und nimmt
-  vielleicht noch Stimmen an, die Gremion nicht zählt.
 - **Verborgenes Ergebnis.** Beim Erstellen lässt sich wählen, dass das Ergebnis erst nach dem Ende
   gezeigt wird. Wird der Raum archiviert, wird das Ergebnis einer solchen, nicht beendeten Umfrage den
   Mitgliedern gezeigt, die den archivierten Raum lesen können. Wird der Raum wiederhergestellt, ist
-  die Umfrage wieder offen und ihr Ergebnis wieder verborgen, außer ihr
-  Enddatum ist erreicht: Dann bleibt sie beendet.
+  die Umfrage wieder offen und ihr Ergebnis wieder verborgen.
 - **Stimme zurückziehen.** Ein Mitglied kann seine Stimme zurückziehen. Sie zählt dann nicht mehr.
   Die Ereignisse der früheren Stimmen bleiben auf dem Chat-Server.
 - **Umfrage löschen.** Eine Umfrage wird wie eine Nachricht gelöscht, von denselben Personen (§1.1).

@@ -43,6 +43,14 @@ describe('ServiceFilesClient uploads', () => {
     expect(sent.map((h) => h['x-overwrite'])).toEqual(['true', undefined])
   })
 
+  it('names the date of a file, only when given one', async () => {
+    await client.upload('/p', 'u', stream(), 'text/plain', { mtime: 1262304000 })
+    await client.upload('/p', 'u', stream(), 'text/plain')
+    await client.uploadChunk(chunk({ mtime: 1262304000 }))
+    await client.uploadChunk(chunk())
+    expect(sent.map((h) => h['x-mtime'])).toEqual(['1262304000', undefined, '1262304000', undefined])
+  })
+
   it('names the length of a body', async () => {
     await client.upload('/p', 'u', stream(), 'text/plain', { length: 3 })
     await client.uploadChunk(chunk({ length: 3 }))

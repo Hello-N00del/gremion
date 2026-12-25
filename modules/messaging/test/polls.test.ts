@@ -6,7 +6,6 @@ import { createMatrixClient } from '../src/matrix/matrix-client.ts'
 import { OPERATIONS } from '../src/operations.ts'
 import { dispatchOp } from '../src/http/dispatch.ts'
 import { buildEnvDeps } from '../src/http/deps.ts'
-import { isPollEndDate, pollEndedAt } from '../src/matrix/poll-events.ts'
 
 const ROOM = '!room42:matrix.test'
 const START = 'org.matrix.msc3381.poll.start'
@@ -310,52 +309,5 @@ describe('leaf: the ends of a poll', () => {
     fetchMock.mockImplementation(async () => json({ error: 'no' }, status))
 
     expect((await ask()).status).toBe(status)
-  })
-})
-
-describe('leaf: a poll with an end date', () => {
-  const ENDS_AT = 'org.gremion.poll.ends_at'
-  const SENT = Date.UTC(2027, 0, 10)
-  const DUE = SENT + 86_400_000
-  const dated = (endsAt: number) => ({ ...start('$poll', {}, { [ENDS_AT]: endsAt }), origin_server_ts: SENT })
-
-  it('sync and history carry the date, judged by the time of the start', async () => {
-    expect((await synced([dated(DUE)])).events[0]?.poll).toStrictEqual({ ...PARSED, endsAt: DUE })
-    expect((await history([dated(DUE)]))[0]?.poll).toStrictEqual({ ...PARSED, endsAt: DUE })
-    expect((await history([dated(SENT - 86_400_000)]))[0]?.poll).toStrictEqual(PARSED)
-  })
-
-  it.each([
-    ['open before the date', DUE - 1, null],
-    ['over once the date is reached', DUE, DUE],
-  ])('messages.list with a pollId answers it %s', async (_name, now, endedAt) => {
-    process.env.MATRIX_URL = 'http://matrix.test:8008'
-    vi.spyOn(Date, 'now').mockReturnValue(now)
-    fetchMock.mockImplementation(async (url: string) => json(url.includes('/event/') ? dated(DUE) : { chunk: [] }))
-    const op = OPERATIONS.find((o) => o.op === 'messages.list')!
-
-    const r = await dispatchOp(op, { userToken: 'tok', roomId: ROOM, pollId: '$poll' }, buildEnvDeps())
-    vi.mocked(Date.now).mockRestore()
-
-    expect(r.body).toMatchObject({ poll: { endedAt } })
-  })
-})
-
-describe('leaf: what an end date is, and when it ends a poll', () => {
-  const MADE = Date.UTC(2027, 0, 10)
-
-  it.each([
-    ['a day later', MADE + 86_400_000, true],
-    ['when the poll was made', MADE, false],
-    ['more than a year later', MADE + 367 * 86_400_000, false],
-    ['text', String(MADE + 1), false],
-  ])('judges %s', (_name, value, is) => {
-    expect(isPollEndDate(value, MADE)).toBe(is)
-  })
-
-  it('takes the date or an earlier end event once the date is reached', () => {
-    expect(pollEndedAt(MADE, null, MADE - 1)).toBeNull()
-    expect(pollEndedAt(MADE, null, MADE)).toBe(MADE)
-    expect(pollEndedAt(MADE, MADE - 5, MADE)).toBe(MADE - 5)
   })
 })

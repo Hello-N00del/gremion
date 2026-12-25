@@ -23,12 +23,7 @@ async function isArchived(roomId: string): Promise<boolean> {
 export async function buildPollResult(data: PollData, viewerId: string, roomId: string): Promise<PollResult> {
   // Only a hidden poll without an end depends on the archive.
   const archived = data.poll.hidden && data.endedAt === null && (await isArchived(roomId))
-  const { endsAt } = data.poll
-  const result: PollResult = {
-    ...tallyPoll(data, viewerId, archived),
-    // A time span and not the date, so that the clock of the viewer decides nothing.
-    ...(endsAt !== undefined && data.endedAt === null ? { endsIn: Math.max(0, endsAt - Date.now()) } : {}),
-  }
+  const result = tallyPoll(data, viewerId, archived)
   const voters = pollVoters(data, archived)
   if (!voters) return result
 
