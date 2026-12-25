@@ -18,7 +18,9 @@
 # the stamp over Keycloak), then container phase B (first administrators, the
 # --enable modules; the customer stays `provisioning`), then the new user
 # management (customer_roster_to_kernel: the kernel-api migration of this
-# customer, its catalogue sync, `tenant-create adopt-kernel-roster`), then the
+# customer, its catalogue sync, `tenant-create adopt-kernel-roster`), then --
+# only for a create request that carries units and offices -- `tenant-create
+# apply-structure`, then the
 # router file, which the host writes (Q17: a compose etc/edge mount is refused,
 # hygiene j4), then `tenant-create activate` (active LAST: a router failure
 # never leaves an active customer with no route). A failed step STOPS: nothing
@@ -464,17 +466,49 @@ creation_roster() {
     return 0
 }
 
+# creation_structure <slug> <file> -- the units and offices of a create request, written by apply-structure while the
+# customer is still `provisioning`. `applied` goes on, and so does `skipped` (the customer has been live: what it holds
+# is its own). `kept` goes on with an open point: kernel units cannot be deleted, so stopping would be a dead end.
+# Anything else ends the creation BEFORE the router: the customer does not go live, and a new request resumes.
+creation_structure() {
+    local slug="$1" file="$2" out="" line="" status="" why="" rc=0
+    # the step's name for the executor's lease and outcome (seed_vertical.sh does the same)
+    if declare -F executor_step >/dev/null; then executor_step structure; fi
+    info "structure (container): the units and offices of the request"
+    TC_MOUNT=(-v "$(realpath "$file"):/run/gremion/structure.json:ro")
+    out="$(tc apply-structure "$slug" --structure-json /run/gremion/structure.json < /dev/null)" || rc=$?
+    TC_MOUNT=()
+    [[ -z "$out" ]] || printf '%s\n' "$out"
+    line="$(grep '^{' <<< "$out" | tail -n 1 || true)"
+    status="$(jq -r '.status // empty' <<< "$line" 2>/dev/null)" || status=""
+    case "${rc}:${status}" in
+        0:applied) ;;
+        0:skipped) info "structure: not written, the customer has been live" ;;
+        0:kept)
+            why="$(jq -r '.difference.code // empty' <<< "$line" 2>/dev/null)" || why=""
+            if [[ "$why" == top_name ]]; then
+                why="the top unit already has another name, from an earlier request"
+            else
+                why="the customer already holds others that do not match it (${why:-unknown})"
+            fi
+            printf '@@executor-open structure the units and offices of this request were not written: %s. Set up the structure in the app.\n' "$why" >&2
+            ;;
+        *) die "the structure of ${slug} was not written (apply-structure exit ${rc}: ${status:-no answer}); the customer is not live, a new request resumes from the ledger" "$GREMION_EXIT_ASSERT" ;;
+    esac
+}
+
 # ── create (was gremion-tenant's cmd_create) ───────────────────────────────
 # customer_create <slug> --host <host> --config <file> --it-admin <email>
 #   --council-admin <email> --operator <uuid> [--enable a,b] [--body-name <name>]
-#   [--dpia-json <file>]
+#   [--dpia-json <file>] [--structure-json <file>]
+# --structure-json: the request's units and offices (creation_structure).
 # --dpia-json (TASK-043d C13): the operator's per-module DPIA decisions of the
 # create request, mounted read-only and handed to both container phases
 # (TASK-044's CreateSpec.dpia reads it; a container without it ignores it).
 customer_create() {
     local slug="${1:-}"; shift || true
     need_slug "$slug"
-    local host="" config="" it="" council="" enable="" body="" dpia=""
+    local host="" config="" it="" council="" enable="" body="" dpia="" structure=""
     while [[ $# -gt 0 ]]; do
         case "$1" in
             --host) need_value "$@"; host="$2"; shift 2 ;;
@@ -485,6 +519,7 @@ customer_create() {
             --body-name) need_value "$@"; body="$2"; shift 2 ;;
             --operator) need_value "$@"; OPERATOR_ID="$2"; shift 2 ;;
             --dpia-json) need_value "$@"; dpia="$2"; shift 2 ;;
+            --structure-json) need_value "$@"; structure="$2"; shift 2 ;;
             *) die "create: unknown argument: $1" "$GREMION_EXIT_USAGE" ;;
         esac
     done
@@ -495,6 +530,7 @@ customer_create() {
     [[ "$council" =~ $EMAIL_RE ]] || die "create needs --council-admin <email>" "$GREMION_EXIT_USAGE"
     [[ -z "$enable" || "$enable" =~ ^[a-z][a-z0-9_]*(,[a-z][a-z0-9_]*)*$ ]] || die "--enable takes a,b,c module ids" "$GREMION_EXIT_USAGE"
     [[ -z "$dpia" || -f "$dpia" ]] || die "--dpia-json names no file" "$GREMION_EXIT_USAGE"
+    [[ -z "$structure" || -f "$structure" ]] || die "--structure-json names no file" "$GREMION_EXIT_USAGE"
     active_colour
     load_host_facts
     local token before after
@@ -522,6 +558,8 @@ customer_create() {
     TC_MOUNT=()
     # BEFORE the router and the activation: a stop anywhere up to here leaves the customer `provisioning`, so a rerun runs it again
     creation_roster "$slug"
+    # after the move, so the tree is written in the model the customer ends on; before the router, so a stop leaves it unserved
+    if [[ -n "$structure" ]]; then creation_structure "$slug" "$structure"; fi
     write_router "$slug"
     # H3: active LAST -- a router failure above leaves the customer provisioning
     # (no route, not served), never active without one.

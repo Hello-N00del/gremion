@@ -368,6 +368,104 @@ adoption_answers() {
     [ "$status" -eq 0 ] || { echo "status=$status $output"; return 1; }
 }
 
+# ---------------------------------------------------------------------------
+# The structure of a creation request (units and offices): apply-structure, after the new user management and before the
+# router. A request without one runs no such step (the order test at the head of this file pins that).
+
+TREE='{"start":null,"units":[{"name":"Stadtrat","kind":"council","parent":null}],"offices":[]}'
+
+# queue_with_structure -- a create whose verified args carry a tree, as request-verify prints it
+queue_with_structure() {
+    jq -c --argjson s "$TREE" '.args.structure = $s' "${FIX}/verdict-create-ok.json" > "${GREMION_ROOT}/verdict.json"
+    queue create
+}
+structure_answers() { printf '%s\n' "$1" > "${GREMION_ROOT}/structure-answer"; }
+# stopped_in_structure -- the request failed in that step, before the router: the customer is not live
+stopped_in_structure() {
+    [ "$status" -eq 1 ] || { echo "status=$status $output"; steps; return 1; }
+    grep -qx 'tc apply-structure alpha-rat' "$ORDER" || { echo "not asked"; steps; return 1; }
+    ! grep -q 'tc render-router\|tc activate' "$ORDER" || { echo "went on"; steps; return 1; }
+    [ ! -e "${GREMION_ROOT}/etc/edge/tenant-alpha-rat.yml" ]
+    [[ "$(outcome)" == "create alpha-rat: failed in structure (exit 1); a new request resumes from the ledger" ]] || { outcome; return 1; }
+}
+
+@test "structure: written after the new user management and before the router, from the verified args, as a file that is gone afterwards" {
+    queue_with_structure
+    run "$EXEC" --once
+    [ "$status" -eq 0 ] || { echo "status=$status $output"; steps; return 1; }
+    run steps
+    [[ "$output" == *$'tc adopt-kernel-roster alpha-rat\ntc apply-structure alpha-rat\ntc render-router alpha-rat\ntc activate alpha-rat\npsql finish succeeded' ]] || { echo "$output"; return 1; }
+    [ "$(sed -n 2p "${GREMION_ROOT}/structure-seen")" = "$TREE" ] || { cat "${GREMION_ROOT}/structure-seen"; return 1; }
+    if fs_carries_modes "$GREMION_ROOT"; then
+        [ "$(head -n 1 "${GREMION_ROOT}/structure-seen")" = 600 ]
+    fi
+    assert_present ':/run/gremion/structure.json:ro tenant-create apply-structure alpha-rat --structure-json /run/gremion/structure.json$' "${GREMION_ROOT}/tc-argv.log"
+    [ ! -e "${GREMION_ROOT}/runtime/executor/${REQ}" ] || { find "${GREMION_ROOT}/runtime/executor"; return 1; }
+    grep -q '^info structure .*"status":"applied"' "${GREMION_ROOT}/events.log" || { cat "${GREMION_ROOT}/events.log"; return 1; }
+    [[ "$(outcome)" == "create alpha-rat: succeeded (last step trd-440)" ]] || { outcome; return 1; }
+}
+
+@test "structure: a tree that is kept ends the creation with an open point" {
+    structure_answers '{"status":"kept","difference":{"code":"unit_differs","unit":2,"setting":"kind"}}'
+    queue_with_structure
+    run "$EXEC" --once
+    [ "$status" -eq 0 ] || { echo "status=$status $output"; steps; return 1; }
+    grep -qx 'tc activate alpha-rat' "$ORDER" || { echo "not activated"; steps; return 1; }
+    [[ "$(outcome)" == "create alpha-rat: succeeded, open: the units and offices of this request were not written: the customer already holds others that do not match it (unit_differs). Set up the structure in the app." ]] || { outcome; return 1; }
+    grep -q '^error structure ' "${GREMION_ROOT}/events.log" || { cat "${GREMION_ROOT}/events.log"; return 1; }
+}
+
+@test "structure: kept for the top unit's name says that an earlier request named it" {
+    structure_answers '{"status":"kept","difference":{"code":"top_name","unit":0}}'
+    queue_with_structure
+    run "$EXEC" --once
+    [ "$status" -eq 0 ] || { echo "status=$status $output"; steps; return 1; }
+    [[ "$(outcome)" == "create alpha-rat: succeeded, open: the units and offices of this request were not written: the top unit already has another name, from an earlier request. Set up the structure in the app." ]] || { outcome; return 1; }
+}
+
+@test "structure: skipped (the customer has been live) goes on and opens nothing" {
+    echo active > "${GREMION_ROOT}/customer-status"
+    structure_answers '{"status":"skipped"}'
+    queue_with_structure
+    run "$EXEC" --once
+    [ "$status" -eq 0 ] || { echo "status=$status $output"; steps; return 1; }
+    grep -qx 'tc activate alpha-rat' "$ORDER" || { echo "not activated"; steps; return 1; }
+    # the note of the user management block stays: the step adds none of its own
+    [[ "$(outcome)" == "create alpha-rat: succeeded, note: "*"already active"*"gremion-tenant adopt-kernel-roster alpha-rat --reason <text>" ]] || { outcome; return 1; }
+    grep -q '^info structure .*has been live' "${GREMION_ROOT}/events.log" || { cat "${GREMION_ROOT}/events.log"; return 1; }
+}
+
+@test "structure: an open point of the user management stays when the tree is written" {
+    touch "${GREMION_ROOT}/fail-kernel-migrate"
+    queue_with_structure
+    run "$EXEC" --once
+    left_open kernel-migrate
+    grep -qx 'tc apply-structure alpha-rat' "$ORDER" || { echo "not asked"; steps; return 1; }
+}
+
+@test "structure: a refused tree stops the creation before the router" {
+    structure_answers '{"status":"refused","problems":[{"code":"kind_place","unit":1}]}'
+    echo 1 > "${GREMION_ROOT}/structure-exit"
+    queue_with_structure
+    run "$EXEC" --once
+    stopped_in_structure
+    grep -q '"code":"kind_place"' "${GREMION_ROOT}/events.log" || { cat "${GREMION_ROOT}/events.log"; return 1; }
+}
+
+@test "structure: a verb that fails stops the creation before the router" {
+    touch "${GREMION_ROOT}/fail-apply-structure"
+    queue_with_structure
+    run "$EXEC" --once
+    stopped_in_structure
+}
+
+@test "structure: a verb that exits 0 without an answer is not success" {
+    echo 'nothing to see' > "${GREMION_ROOT}/structure-answer"
+    queue_with_structure
+    run "$EXEC" --once
+    stopped_in_structure
+}
+
 @test "a phase B failure: finished failed naming phase-b; the events carry its lines; no router" {
     touch "${GREMION_ROOT}/fail-phase-b"
     queue create
