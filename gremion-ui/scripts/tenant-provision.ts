@@ -121,6 +121,7 @@ import { tlog } from '../src/lib/server/observability/tenant-log'
 import { deleteTenant, formatDeleteResiduals, type DeleteDeps } from '../src/lib/server/tenant/provisioner/lifecycle'
 import { buildLeafPlans, postgresLeafConnection } from '../src/lib/server/tenant/provisioner/leaf-shred'
 import { disabledModuleIds, requestVerb } from './tenant-provision-requests'
+import { assertRoleNames } from './tenant-provision-role-names'
 import { GATE_USAGE, GATE_VERBS, refusalLine, runGateVerb } from './tenant-provision-gate'
 import { EXPORT_USAGE, EXPORT_VERBS, exportVerb } from './tenant-provision-export'
 import { KARENZ_USAGE, KARENZ_VERBS, karenzVerb, liveModuleDatabases, liveModuleDatabasesRefusal } from './tenant-provision-karenz'
@@ -767,6 +768,8 @@ async function cmdInit(): Promise<void> {
   const enablementPassword = reqEnv('UI_ENABLEMENT_DB_PASSWORD')
   const release = releaseRef()
   const controlDatabase = decodeURIComponent(new URL(reqEnv('CONTROL_DATABASE_URL')).pathname.replace(/^\//, ''))
+  // every database role name, compared before the first connection: a refusal changes nothing
+  assertRoleNames(process.env, kernelAdminUrl)
   const kernelAdmin = postgres(kernelAdminUrl, { max: 2, onnotice: () => {}, connect_timeout: 15 })
   // the per-database admin connection both reader roles are granted through
   const openAdminOn = (db: string) => {
