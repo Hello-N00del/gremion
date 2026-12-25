@@ -131,7 +131,7 @@ describeIf('NatsBroker integration', () => {
   })
 
   it('wildcard-parity: gremion.*.newsletter.> subscription receives the 5-token subject on NatsBroker', async () => {
-    const received: string[] = []
+    const received: Array<{ eventId: string; subject: string }> = []
     const subject = newsletterSubject(TENANT_ID, 'send.succeeded')
     const envelope = makeEnvelope({
       eventType: 'send.succeeded',
@@ -140,18 +140,21 @@ describeIf('NatsBroker integration', () => {
       payload: {},
     })
 
-    const sub = broker.subscribe(WILDCARD_PATTERN, async (_, subj) => {
-      received.push(subj)
+    const sub = broker.subscribe(WILDCARD_PATTERN, async (event, subj) => {
+      received.push({ eventId: event.eventId, subject: subj })
     })
 
     await new Promise((r) => setTimeout(r, 300))
     await broker.publish(subject, envelope)
-    await waitFor(() => received.length >= 1)
+    // A new subscription is first sent what the stream already holds, here the earlier cases' messages:
+    // wait for the message this case published, not for a number of them.
+    const own = () => received.find((m) => m.eventId === envelope.eventId)
+    await waitFor(() => own() !== undefined)
 
     sub.unsubscribe()
 
     // The wildcard subscription must have matched the 5-token subject.
-    expect(received).toContain(subject)
+    expect(own()?.subject).toBe(subject)
     // subject must be the exact 5-token form: gremion.<tenant>.newsletter.send.succeeded
     expect(subject.split('.').length).toBe(5)
   })

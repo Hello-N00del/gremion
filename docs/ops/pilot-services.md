@@ -407,9 +407,12 @@ runs out. Nextcloud takes the interrupted job up again after 12 hours; the other
 jobs run as before.
 
 **Health.** The container is unhealthy when the last completed run (Nextcloud's
-`core lastcron`) is more than 30 minutes old; for the first 30 minutes after a
-start it reports healthy. Monitoring raises `container_unhealthy` for it. To read
-the time of the last run:
+`core lastcron`) is more than 2 hours old, or when Nextcloud does not answer; for
+the first 30 minutes after a start it is healthy without a run. Monitoring raises
+`container_unhealthy` for it, and `gremion-cd` refuses every release while a state
+service is unhealthy (`state_unhealthy`), this one included. The health gate of the
+release that starts the service cannot show that the jobs run: look once after the
+first ten minutes. To read the time of the last run:
 
 ```sh
 docker exec -u www-data <nextcloud container> php occ config:app:get core lastcron
@@ -467,6 +470,38 @@ gives its ICE servers to the client, so no client change is involved.
   ``HostSNI(`turn.<PILOT_TENANT_HOST>`)``, a non-empty `tls.certResolver`, not
   passthrough. A second TCP router next to it, a UDP router, and any router when
   `PILOT_TENANT_HOST` is unset stay failures.
+
+## Uploading and importing files
+
+The files page takes files and whole folders, by button or dropped onto the list. There is no size limit per file
+of its own, and no limit per day or per person; what a customer may keep is the storage limit below.
+
+- A file up to 10 MiB goes up as one request. A larger one goes in parts of 10 MiB (larger parts only above about
+  97 GiB, Nextcloud numbers at most 10,000), through `/api/files/upload-chunk`, with the signed-in person's own token.
+- One request is at most 100 MiB (`BODY_SIZE_LIMIT`, `docker-compose.app.yml`), and it has to arrive within 600
+  seconds (Traefik's `readTimeout` and the app's request timeout).
+- Three files go up at a time, of them one at most in parts. The edge allows 3000 requests a minute from one address, with bursts of 1500, and 500
+  at the same time; where it says 429 the page waits and goes on.
+- A file that is already there with the same name and size is skipped; the content is not compared. So an import
+  that was interrupted is finished by choosing the same selection again. For another size the page asks once:
+  replace, keep both, or skip.
+- Two chosen files with the same folder and name are both kept: the second gets a numbered name, such as
+  `minutes (2).pdf`. A file that is there already under that numbered name with the same size counts as this one.
+- A part without content, and an upload in parts of 0 bytes, are refused. An empty file goes up as one request.
+- Leaving the files area or reloading the page ends the import; opening another folder does not. When the sign-in
+  ends during an import, the list of what is missing stays, and the person signs in again in a new tab.
+- A folder that the person may only read, an archived one included, offers no upload. Every write is Nextcloud's to
+  decide all the same.
+- Imported files carry the time of the upload, not the time they had on the computer they came from. A folder picker
+  names no empty folders; a dropped folder keeps them.
+- An upload that was cancelled or broke off can leave parts behind in the person's upload folder in Nextcloud. They
+  are not part of the files. Look at the free space on the disk during and after a large import.
+
+After an install or an upgrade, upload one file larger than 10 MiB on a test customer and download it again: an
+upload in parts runs against a real Nextcloud only there.
+
+With `FILES_BACKEND=service` the files service holds each request in memory as a whole, the app gives up on a call
+to it after 5 seconds, and a folder that may only be read still shows the upload buttons.
 
 ## Storage limit per customer
 

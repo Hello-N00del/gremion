@@ -128,7 +128,7 @@ describeIf('calendar NatsBroker integration (CALENDAR stream)', () => {
   })
 
   it('wildcard-parity: gremion.*.calendar.> receives the calendar subject on NatsBroker', async () => {
-    const received: string[] = []
+    const received: Array<{ eventId: string; subject: string }> = []
     const subject = calendarSubject(TENANT_ID, 'event.updated')
     const envelope = makeEnvelope({
       eventType: 'event.updated',
@@ -137,16 +137,19 @@ describeIf('calendar NatsBroker integration (CALENDAR stream)', () => {
       payload: {},
     })
 
-    const sub = broker.subscribe(WILDCARD_PATTERN, async (_, subj) => {
-      received.push(subj)
+    const sub = broker.subscribe(WILDCARD_PATTERN, async (event, subj) => {
+      received.push({ eventId: event.eventId, subject: subj })
     })
 
     await new Promise((r) => setTimeout(r, 300))
     await broker.publish(subject, envelope)
-    await waitFor(() => received.length >= 1)
+    // A new subscription is first sent what the stream already holds, here the earlier cases' messages:
+    // wait for the message this case published, not for a number of them.
+    const own = () => received.find((m) => m.eventId === envelope.eventId)
+    await waitFor(() => own() !== undefined)
     sub.unsubscribe()
 
-    expect(received).toContain(subject)
+    expect(own()?.subject).toBe(subject)
   })
 })
 

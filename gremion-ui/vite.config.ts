@@ -18,6 +18,31 @@ const chromiumLaunch = {
 }
 const BROWSER_TESTS = ['src/lib/components/**/*.browser.test.ts', 'src/routes/**/*.browser.test.ts']
 const DSF2_BROWSER_TESTS = 'src/lib/components/layout/**/*.dsf2.browser.test.ts'
+// A native date and time field is drawn in the browser's language, and the English one (12-hour clock) is
+// wider than the German one. These measure such fields and run in both.
+const NATIVE_FIELD_TESTS = [
+  'src/lib/components/ui/input/native-field-language.browser.test.ts',
+  'src/lib/components/ui/input/touch-field-size.browser.test.ts',
+  'src/routes/elections/new/touch-dates.browser.test.ts'
+]
+
+// Chromium on Windows draws a native field in the region format of the user's account whatever English it is
+// started in, so an English run could show the 24-hour clock there. Filipino writes dates and times as US
+// English does, and stands in for it.
+const ENGLISH_FIELDS = process.platform === 'win32' ? 'fil' : 'en-US'
+
+// A browser of one language. `--lang` is what native fields are drawn in (Linux builds may take the
+// environment's LANGUAGE instead); `locale` is what the page sees.
+function chromiumIn(fields: string, locale: string, contextOptions: { deviceScaleFactor?: number } = {}) {
+  return playwright({
+    launchOptions: {
+      ...chromiumLaunch,
+      args: [`--lang=${fields}`],
+      env: { ...(process.env as Record<string, string>), LANGUAGE: fields }
+    },
+    contextOptions: { ...contextOptions, locale }
+  })
+}
 
 export default defineConfig({
   // svelteTesting() resolves Svelte's browser build + DOM cleanup for
@@ -50,8 +75,11 @@ export default defineConfig({
     noExternal: ['@gremion/db', '@gremion/ports', '@gremion/rights', '@gremion/storage', '@gremion/tenancy-core']
   },
   test: {
-    // Three projects. `unit` is the historical jsdom run (`pnpm test:unit`);
-    // `browser` and `browser-dsf2` are the real-Chromium responsive-shell suite
+    // Where a run keeps its failure screenshots (failure-screenshots/<spec file>/<test>.png). CI uploads
+    // gremion-ui/test-results/; Vitest's default folder is hidden, and the upload leaves hidden files out.
+    attachmentsDir: 'test-results/vitest',
+    // Four projects. `unit` is the historical jsdom run (`pnpm test:unit`);
+    // `browser`, `browser-en` and `browser-dsf2` are the real-Chromium responsive-shell suite
     // (`pnpm test:browser`, TASK-208). Zero collected browser tests is a failure
     // (vitest exits 1 on "No test files found").
     projects: [
@@ -94,11 +122,30 @@ export default defineConfig({
           exclude: [...configDefaults.exclude, DSF2_BROWSER_TESTS],
           globals: true,
           fileParallelism: false,
+          provide: { browserLanguage: 'de' },
           browser: {
             enabled: true,
             headless: true,
-            screenshotFailures: false,
-            provider: playwright({ launchOptions: chromiumLaunch }),
+            screenshotFailures: Boolean(process.env.CI),
+            provider: chromiumIn('de-DE', 'de-DE'),
+            instances: [{ browser: 'chromium' }]
+          }
+        }
+      },
+      {
+        extends: true,
+        resolve: { conditions: ['browser', 'development'] },
+        test: {
+          name: 'browser-en',
+          include: NATIVE_FIELD_TESTS,
+          globals: true,
+          fileParallelism: false,
+          provide: { browserLanguage: 'en' },
+          browser: {
+            enabled: true,
+            headless: true,
+            screenshotFailures: Boolean(process.env.CI),
+            provider: chromiumIn(ENGLISH_FIELDS, 'en-US'),
             instances: [{ browser: 'chromium' }]
           }
         }
@@ -112,11 +159,12 @@ export default defineConfig({
           include: [DSF2_BROWSER_TESTS],
           globals: true,
           fileParallelism: false,
+          provide: { browserLanguage: 'de' },
           browser: {
             enabled: true,
             headless: true,
-            screenshotFailures: false,
-            provider: playwright({ launchOptions: chromiumLaunch, contextOptions: { deviceScaleFactor: 2 } }),
+            screenshotFailures: Boolean(process.env.CI),
+            provider: chromiumIn('de-DE', 'de-DE', { deviceScaleFactor: 2 }),
             instances: [{ browser: 'chromium' }]
           }
         }

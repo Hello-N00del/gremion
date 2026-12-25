@@ -60,7 +60,7 @@ CI (`.github/workflows/ci.yml`) splits the same suites over the legs
 `verify-unit-bats-2`), the BATS leg that runs `test/host/cd-pipeline.bats`
 alone (`verify-unit-bats-cd-pipeline`, part `unit:bats-cd-pipeline`; the
 shards run every other bats file), `verify-integration-db`, `verify-integration-brokers`,
-`verify-integration-events-alert` and `verify-census`, and the `Lint` job fails when a
+`verify-integration-events-alert`, `verify-integration-modules` and `verify-census`, and the `Lint` job fails when a
 required suite is run by none of them or by more than one
 (`scripts/check-ci-verify-coverage.mjs`). The `unit:node` part runs
 `scripts/**/*.test.mjs`, which includes the tests of the documentation guards:
@@ -69,6 +69,25 @@ required suite is run by none of them or by more than one
 `make lint-hygiene` runs `scripts/kernel-hygiene-check.mjs` and `make
 lint-compliance` the marketing-copy check over `README.md` and
 `docs/about-gremion.md`.
+
+`verify-integration-modules` runs the database suites outside the web app.
+`integration:kernel-api` is `pnpm test:integration` in `services/kernel-api`
+(a scratch Postgres 18 with PgBouncer, and two proofs against a real
+Keycloak). `integration:module-db` runs each module's database specs
+(`modules/<id>/test/*.integration.test.ts`, and `test/relay.test.ts` where the
+module's integration config names it) on a scratch Postgres 18 per module, with
+one JetStream server for the broker specs. A module passes when every one of
+those files ran, nothing was skipped and nothing failed. Both parts need
+Docker, and `make verify` runs them too. A new module with database specs gets
+a row in `scripts/verify/suites/integration-modules.mjs`.
+
+Two CI jobs run beside the legs and are no part of the verify record:
+`browser-test` (the browser projects of `gremion-ui`, one step each, so that
+one red project does not leave the others without a result) and `e2e-smoke` (the
+Playwright tests tagged `@smoke` against a built app). `verify-gate` waits for
+both, as it does for `lint` and `docker-build`. A failed test leaves a
+screenshot, and for a Playwright test also a trace, in the run's artifacts
+(`browser-test-failures`, `e2e-smoke-failures`).
 
 ---
 
@@ -120,12 +139,25 @@ The fast, dependency-free suite. Configured in `vite.config.ts` (`test` block):
 pnpm test:unit              # run once
 pnpm test:unit:watch        # watch mode
 pnpm coverage               # vitest run --coverage (v8)
-pnpm test:browser           # the Chromium projects `browser` and `browser-dsf2`
+pnpm test:browser           # the Chromium projects `browser`, `browser-en` and `browser-dsf2`
 ```
 
-`vite.config.ts` defines three Vitest projects: `unit` (the jsdom run above),
-`browser` and `browser-dsf2` (the real-Chromium responsive-shell suite,
-`*.browser.test.ts`; a run that collects none fails).
+`vite.config.ts` defines four Vitest projects: `unit` (the jsdom run above),
+`browser`, `browser-en` and `browser-dsf2` (the real-Chromium responsive-shell
+suite, `*.browser.test.ts`; a run that collects none fails). In CI a failed
+browser test writes its screenshot to `gremion-ui/test-results/vitest/`.
+
+The browser projects start a German browser. `browser-en` runs the files that
+measure native date and time fields once more in an English one, where the
+12-hour clock makes those fields wider; a new test of such a field belongs in
+`NATIVE_FIELD_TESTS` of `vite.config.ts`. `native-field-language.browser.test.ts`
+fails where a run does not draw the clock of its language. A test that measures
+text widths loads the fonts the app ships, or it measures the fonts of the
+machine.
+A test that a page fits the screen mounts it in the app shell's content
+column (`lib/test/shell-main.ts`): that column is a flex column, so a page root
+with automatic side margins takes its width from its content there, which a
+plain block does not show.
 
 ### Integration tests — `pnpm test:integration`
 

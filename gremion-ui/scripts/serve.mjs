@@ -2,7 +2,7 @@
 // and lifts one limit it does not expose.
 //
 // adapter-node leaves Node's http server at its default requestTimeout of 300 s, and the timer runs
-// for as long as the client takes to SEND the body. A file upload is one PUT of up to 100 MiB, and the
+// for as long as the client takes to SEND the body. One request of a file upload holds up to 100 MiB, and the
 // edge (docker/traefik/traefik.yml, websecure readTimeout) allows 600 s for it, so without this the
 // app cut every body slower than 300 s while the edge still waited. REQUEST_TIMEOUT_MS must stay at
 // least the edge readTimeout; scripts/check-app-compose-env.test.mjs pins that.
