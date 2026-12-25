@@ -99,6 +99,7 @@ test('allowances.json: every row valid, dated, naming TASK-048b; malformed rows 
     'state/legal',
     'state/matrix',
     'state/nextcloud',
+    'state/nextcloud-cron',
     'state/vector',
   ])
   for (const r of rows) assert.equal(r.retiresWith, 'TASK-048b')

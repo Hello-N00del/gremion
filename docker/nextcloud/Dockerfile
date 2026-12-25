@@ -37,7 +37,9 @@ RUN sh /tmp/bake-apps.sh /usr/local/share/gremion/nextcloud-apps.lock /usr/src/n
  && rm /tmp/bake-apps.sh
 COPY enable-pinned-app.sh /usr/local/bin/gremion-enable-app
 COPY align-pinned-app.sh /usr/local/bin/gremion-align-app
-RUN chmod 0755 /usr/local/bin/gremion-enable-app /usr/local/bin/gremion-align-app
+# The healthcheck of the nextcloud-cron service, which runs this image with /cron.sh.
+COPY cron-health.sh /usr/local/bin/gremion-cron-health
+RUN chmod 0755 /usr/local/bin/gremion-enable-app /usr/local/bin/gremion-align-app /usr/local/bin/gremion-cron-health
 
 # Entrypoint hooks:
 #   post-installation  first install only

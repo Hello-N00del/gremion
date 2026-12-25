@@ -131,7 +131,7 @@ jobs:
           - { name: legal, image: ghcr.io/hello-n00del/gremion-legal, services: legal, dockerfile: docker/legal/Dockerfile, context: docker/legal }
           - { name: vector, image: ghcr.io/hello-n00del/gremion-vector, services: vector, dockerfile: docker/vector/Dockerfile, context: docker/vector }
           - { name: synapse, image: ghcr.io/hello-n00del/gremion-synapse, services: matrix, dockerfile: modules/messaging/synapse/Dockerfile, context: modules/messaging/synapse }
-          - { name: nextcloud, image: ghcr.io/hello-n00del/gremion-nextcloud, services: nextcloud, dockerfile: docker/nextcloud/Dockerfile, context: docker/nextcloud }
+          - { name: nextcloud, image: ghcr.io/hello-n00del/gremion-nextcloud, services: nextcloud nextcloud-cron, dockerfile: docker/nextcloud/Dockerfile, context: docker/nextcloud }
           - { name: collabora, image: ghcr.io/hello-n00del/gremion-collabora, services: collabora, dockerfile: docker/collabora/Dockerfile, context: docker/collabora }
           - { name: element-call, image: ghcr.io/hello-n00del/gremion-element-call, services: element-call, dockerfile: docker/element-call/Dockerfile, context: docker/element-call }
           - { name: fallback, image: ghcr.io/hello-n00del/gremion-fallback, services: fallback, dockerfile: docker/fallback/Dockerfile, context: docker/fallback }
