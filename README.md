@@ -34,7 +34,7 @@ A feature module is anything the kernel discovers through that SDK; the kernel i
 
 Say this before you plan around the repository, not after:
 
-- **Module schemas live with their modules.** `gremion-ui/migrations` holds the kernel's 45 data-plane migrations; a module with its own database keeps its migrations under `modules/<id>/migrations/`. The gaps in the kernel's file numbers are inherited from an older, larger chain and are not corruption; see [`gremion-ui/migrations/README.md`](./gremion-ui/migrations/README.md).
+- **Module schemas live with their modules.** `gremion-ui/migrations` holds the kernel's 46 data-plane migrations; a module with its own database keeps its migrations under `modules/<id>/migrations/`. The gaps in the kernel's file numbers are inherited from an older, larger chain and are not corruption; see [`gremion-ui/migrations/README.md`](./gremion-ui/migrations/README.md).
 - **The module-SDK runtime-registry contract is not frozen.** The manifest shape and `runtime-registry.ts` may still change without a deprecation window. Pin a SHA rather than tracking `main`.
 - **`gremion-ui` and `gremion-public` are a non-normative reference shell.** They are the shell the kernel was extracted with, not a ratified UI contract. Replacing them breaks nothing the kernel guarantees.
 - **No stable release line.** This is 0.1.0. Fixes land on `main`; there is no backport channel for older SHAs.

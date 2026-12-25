@@ -31,13 +31,19 @@ function windowDaysOf(line: string): number[] {
 }
 
 describe('PURGE_RULES against the retention catalogue', () => {
-  it('covers three kernel tables and the platform job log (the categories with a window AND a table)', () => {
+  it('covers four kernel tables and the platform job log (the categories with a window AND a table)', () => {
     expect(PURGE_RULES.map((r) => `${r.scope}:${r.table}`).sort()).toEqual([
       'kernel:event_consumption',
       'kernel:rights_shadow_log',
       'kernel:scheduled_notifications',
+      'kernel:term_reminder_sent',
       'platform:plt.job_run',
     ])
+  })
+
+  it('the record of reminder mails goes 7 days after the end date it is about, never by the send time: a sent row must outlast its reminder', () => {
+    const rule = PURGE_RULES.find((r) => r.table === 'term_reminder_sent')
+    expect(rule).toMatchObject({ catalogueRow: 'RC-K1-PLUMB', windowDays: 7, startEvent: 'ends_on', columns: ['ends_on'] })
   })
 
   it('the shadow log of the rights check is kept 90 days, and its catalogue row calls that an operational default', () => {

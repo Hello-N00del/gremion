@@ -2154,7 +2154,16 @@ DRV_STATE_TIER='{"v":1,"holds":[{"kind":"state_tier","reason":"edge"}],"hold":{"
     export CD_STUB_HOOK_cd_notify='[[ "$1" == killswitch ]] && printf "mailat %s\n" "$(cd_now)" >> "$SHIM_LOG"; true'
     drv_bg_tick
     drv_wait "[ \"\$(grep -c '^mailat' '${SHIM_LOG}')\" -ge 1 ]"
-    cd_advance 3700
+    # A slow machine can move the clock before the first pass has noted its mail; the next hour then counts
+    # from there. So the clock moves on, an hour at a time, until the second mail is there.
+    local i
+    for i in 1 2 3 4 5 6; do
+        cd_advance 3700
+        for _ in $(seq 1 100); do
+            [ "$(grep -c '^mailat' "$SHIM_LOG")" -lt 2 ] || break 2
+            sleep 0.1
+        done
+    done
     drv_wait "[ \"\$(grep -c '^mailat' '${SHIM_LOG}')\" -ge 2 ]"
     rm -f "${GREMION_ROOT}/etc/cd.disabled"
     drv_wait "! kill -0 ${DRV_BG_PID} 2>/dev/null"

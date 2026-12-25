@@ -52,7 +52,7 @@ export const NAMED: Record<'unit' | 'integration' | 'authz' | 'live', Record<str
     'test/authz/sweep-interval.test.ts': 19,
     'test/authz/http.test.ts': 23,
     'test/authz/after-migrate.test.ts': 7,
-    'test/authz/no-role-check.test.ts': 5,
+    'test/authz/no-role-check.test.ts': 7,
     // usermgmt U8: the shared helpers, the roster routes without a database
     'test/authz/shared.test.ts': 9,
     'test/bodies/roster-http.test.ts': 8,

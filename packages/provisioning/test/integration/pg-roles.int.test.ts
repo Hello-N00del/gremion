@@ -8,10 +8,13 @@
 //    password, reachable over the state server's local socket (pg_hba
 //    measured, not assumed) and NOT over TCP;
 //  - SECURITY DEFINER hygiene of every 0005 function: search_path pinned,
-//    nothing executable by PUBLIC, the status view without evidence_token.
+//    nothing executable by PUBLIC, the status view without evidence_token;
+//  - init checks a role before it changes it, and no statement it sends holds
+//    a role's password.
 import { spawnSync } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { ensureExecutorRole, ensurePanelRequester, EXECUTOR_EXECUTES, PANEL_READS } from '../../src/index.ts'
+import { ensureAccessReader, ensureCouncilRequester, ensureExecutorRole, ensurePanelRequester, EXECUTOR_EXECUTES, PANEL_READS } from '../../src/index.ts'
 import { code, open, scratchContainer, setupRoles, submit, submitArgs, type Roles } from './scratch.ts'
 
 const FUNCTIONS_0005 = [
@@ -194,5 +197,108 @@ describe('TDD 6: SECURITY DEFINER hygiene of 0005', () => {
     // actor_kind (0014) is deliberately NOT in the panel's view: the origin column already says council,
     // and recreating the view would change what PANEL_READS exposes for a column the panel does not need.
     expect(cols.map((x) => x.c)).toEqual(base.map((x) => x.c).filter((c) => c !== 'evidence_token' && c !== 'actor_kind'))
+  })
+})
+
+type Maker = 'panel' | 'accessReader' | 'council'
+
+/** The three role makers of `init`, on a role name and a password of the test's choice. */
+function make(maker: Maker, role: string, password: string, connect: (db: string) => ReturnType<typeof open> = (db) => open(db, 1), kernelAdmin = r.admin) {
+  const deps = { kernelAdmin, openAdminOn: connect, role, password }
+  if (maker === 'panel') return ensurePanelRequester({ ...deps, controlDatabase: r.control })
+  return maker === 'accessReader' ? ensureAccessReader(deps) : ensureCouncilRequester(deps)
+}
+
+const secret = () => randomBytes(24).toString('base64url')
+
+async function loginWorks(role: string, password: string): Promise<string> {
+  const sql = open('postgres', 1, role, password)
+  try {
+    return await code(sql`SELECT 1`)
+  } finally {
+    await sql.end({ timeout: 5 })
+  }
+}
+
+describe('init checks a role before it changes it', () => {
+  const guardPw = secret()
+  const APP = 't043d_guard_app' // a customer's login role, a member of its owner
+  const GROUP = 't043d_guard_group' // that owner role: NOLOGIN, with a member
+  const DB_OWNER = 't043d_guard_dbowner' // owns a database
+  const SCHEMA_OWNER = 't043d_guard_nspowner' // owns a schema in a database init never opens
+  const READER = 't043d_guard_reader' // another reader: no membership, owns nothing
+  const DATABASE = 't043d_guard_db'
+
+  beforeAll(async () => {
+    for (const role of [APP, DB_OWNER, SCHEMA_OWNER]) await r.admin.unsafe(`CREATE ROLE ${role} LOGIN NOINHERIT PASSWORD '${guardPw}'`)
+    await r.admin.unsafe(`CREATE ROLE ${GROUP} NOLOGIN`)
+    await r.admin.unsafe(`GRANT ${GROUP} TO ${APP}`)
+    await r.admin.unsafe(`CREATE DATABASE ${DATABASE} OWNER ${DB_OWNER}`)
+    const sql = open(DATABASE, 1)
+    try {
+      await sql.unsafe(`CREATE SCHEMA guard AUTHORIZATION ${SCHEMA_OWNER}`)
+    } finally {
+      await sql.end({ timeout: 5 })
+    }
+    await make('accessReader', READER, guardPw)
+  })
+  afterAll(async () => {
+    await r.admin.unsafe(`DROP DATABASE IF EXISTS ${DATABASE} WITH (FORCE)`)
+  })
+
+  /** Attributes and password hash, memberships both ways, and how often the role is named in a grant or as an owner. */
+  async function snapshot(role: string) {
+    const [authid] = await r.admin`
+      SELECT rolsuper, rolinherit, rolcreaterole, rolcreatedb, rolcanlogin, rolreplication, rolbypassrls, rolconnlimit, rolpassword, rolvaliduntil
+        FROM pg_authid WHERE rolname = ${role}`
+    const memberships = await r.admin`
+      SELECT g.rolname AS role, u.rolname AS member, m.inherit_option, m.set_option, m.admin_option FROM pg_auth_members m
+        JOIN pg_roles g ON g.oid = m.roleid JOIN pg_roles u ON u.oid = m.member WHERE g.rolname = ${role} OR u.rolname = ${role} ORDER BY 1, 2`
+    const [named] = await r.admin`
+      SELECT count(*)::int AS n FROM pg_shdepend WHERE refclassid = 'pg_authid'::regclass AND refobjid = (SELECT oid FROM pg_roles WHERE rolname = ${role})`
+    return { authid, memberships: [...memberships], named }
+  }
+
+  const refused: [Maker, string, () => string, () => string][] = [
+    ['panel', "a customer's role", () => APP, () => guardPw],
+    ['panel', "a customer's owner role", () => GROUP, () => ''],
+    ['panel', 'the owner of a database', () => DB_OWNER, () => guardPw],
+    ['panel', 'another reader', () => READER, () => guardPw],
+    ['accessReader', "a customer's role", () => APP, () => guardPw],
+    ['accessReader', "a customer's owner role", () => GROUP, () => ''],
+    ['accessReader', 'the owner of a database', () => DB_OWNER, () => guardPw],
+    ['accessReader', 'the owner of a schema elsewhere', () => SCHEMA_OWNER, () => guardPw],
+    ['accessReader', 'the panel role', () => r.panelRole, () => r.panelPassword],
+    ['council', "a customer's role", () => APP, () => guardPw],
+    ['council', "a customer's owner role", () => GROUP, () => ''],
+    ['council', 'the owner of a database', () => DB_OWNER, () => guardPw],
+    ['council', 'another reader', () => READER, () => guardPw],
+  ]
+
+  it.each(refused)('%s: the name of %s is refused and the role stays as it was', async (maker, _what, role, own) => {
+    const before = await snapshot(role())
+    expect(before.authid).toBeDefined()
+    await expect(make(maker, role(), secret())).rejects.toMatchObject({ code: 'PRECONDITION', message: expect.stringContaining('PANEL_DB_USER') })
+    expect(await snapshot(role())).toEqual(before)
+    // a NOLOGIN role has no login to keep
+    const login = own() ? await loginWorks(role(), own()) : 'NOLOGIN'
+    expect(login).toBe(own() ? 'ok' : 'NOLOGIN')
+  })
+
+  it.each(['panel', 'accessReader', 'council'] as const)('%s: a second run takes its own role again, and no statement holds the password', async (maker) => {
+    const role = `t043d_guard_${maker.toLowerCase()}`
+    const own = secret()
+    const sent: string[] = []
+    const recorded = (db: string, max = 1) => open(db, max, undefined, undefined, (statement, params) => void sent.push(JSON.stringify([statement, params])))
+    const admin = recorded('postgres', 2)
+    try {
+      expect(await make(maker, role, own, recorded, admin)).toEqual({ created: true })
+      expect(await make(maker, role, own, recorded, admin)).toEqual({ created: false })
+    } finally {
+      await admin.end({ timeout: 5 })
+    }
+    expect(sent.filter((q) => q.includes('SCRAM-SHA-256$')).length).toBeGreaterThanOrEqual(2)
+    expect(sent.filter((q) => q.includes(own))).toEqual([])
+    expect(await loginWorks(role, own)).toBe('ok')
   })
 })

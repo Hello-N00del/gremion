@@ -627,15 +627,7 @@ export async function portEndAssignment(
   await runAfter(after)
 }
 
-/** scheduleNotifications: the reminder rows reference a legacy assignment; a tenure has none, and the schema keeps role_assignment_id NOT NULL. In kernel mode nothing is scheduled (one log line, no personal data). */
+/** scheduleNotifications: the queue's rows reference a legacy assignment, which a tenure is not. In kernel mode nothing is queued: the daily reminder job computes what is due from the live offices. */
 export async function portScheduleNotifications(app: (tx: PgTransaction) => Promise<void>): Promise<void> {
-  let kernel = false
-  await rosterWrite<void, undefined>(undefined, {
-    app,
-    noKernelCall: true,
-    kernel: async () => {
-      kernel = true
-    },
-  })
-  if (kernel) console.info('[roster] term reminders are not scheduled in kernel mode (the reminder table has no tenure reference)')
+  await rosterWrite<void, undefined>(undefined, { app, noKernelCall: true, kernel: async () => {} })
 }

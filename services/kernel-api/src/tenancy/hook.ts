@@ -39,7 +39,7 @@ import {
 import type { KernelApiDeps, TenantRow } from '../app/deps.ts'
 import { setContext } from './context.ts'
 
-export { constantTimeEqual, isTokenRefusal, PROBLEM, RETRY_AFTER_REGISTRY, RETRY_AFTER_SUSPENDED } from '@gremion/service-auth'
+export { PROBLEM, RETRY_AFTER_REGISTRY } from '@gremion/service-auth'
 
 /** The operations a module caller may call (clause 1): exact operationIds, never a prefix. */
 export const MODULE_CALLER_OPERATIONS: ReadonlySet<string> = new Set(['decideAuthz', 'getTenancySelf', 'listEnabledModules'])

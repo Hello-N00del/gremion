@@ -1,8 +1,9 @@
 // @vitest-environment node
 //
 // Every text /api/setup/test-smtp answers with follows the language of the request: the two refusal
-// errors, their two hints, the invalid-input answer and the per-user rate-limit answer. What is refused,
-// the status codes and the field names are pinned by server.test.ts and stay as they are.
+// errors, their two hints, the invalid-input answer and the two rate-limit answers (per address and per
+// user). What is refused, the status codes and the field names are pinned by server.test.ts and stay as
+// they are.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const h = vi.hoisted(() => ({
@@ -38,13 +39,18 @@ const USER = { id: 'it-admin-1', roles: [Role.ITAdmin], email: 'admin@example.or
 const BODY = { host: 'smtp.example.com', port: 587, user: 'smtp-user', password: 'secret', from_address: 'noreply@example.org' }
 const GERMAN = /[äöüÄÖÜß]|\b(nicht|nur|oder|und|für|Namen|setzen|prüfen|ungültig|Eingabe)\b/i
 
-async function answer(locale: Locale, over: Record<string, unknown> = {}, ip = '2001:db8::9') {
+/** `ip: null` is a request whose address cannot be resolved; `user: null` is a request with no session. */
+async function answer(locale: Locale, over: Record<string, unknown> = {}, ip: string | null = '2001:db8::9', user: typeof USER | null = USER) {
   const request = new Request('http://localhost/api/setup/test-smtp', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ ...BODY, ...over }),
   })
-  const event = { request, locals: { auth: async () => ({ user: USER }) }, getClientAddress: () => ip }
+  const getClientAddress = () => {
+    if (ip === null) throw new Error('no address')
+    return ip
+  }
+  const event = { request, locals: { auth: async () => (user ? { user } : null) }, getClientAddress }
   const res = await inLocale(locale, async () => await POST(event as never))
   return { status: res.status, headers: res.headers, body: (await res.json()) as { success: boolean; error: string; hint?: string } }
 }
@@ -128,5 +134,27 @@ describe('POST /api/setup/test-smtp — the answers the handler writes itself', 
     expect(en.body.error).not.toMatch(GERMAN)
     expect(de.body.error).not.toBe(en.body.error)
     expect(de.body.error).not.toMatch(/rate limit exceeded/i)
+  })
+})
+
+// This limit runs before the sign-in check. Requests with no session therefore spend it without ever
+// reaching the per-user limit, so the 429 below can only be this one.
+describe('POST /api/setup/test-smtp — too many requests from one address', () => {
+  it.each([
+    ['one address', '2001:db8::2:1'],
+    ['no resolvable address', null],
+  ])('%s: the answer is in the language of the request', async (_name, ip) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    for (let i = 1; i <= 5; i++) expect((await answer('de', {}, ip, null)).status).toBe(401)
+    for (const [locale, error] of [
+      ['de', 'Zu viele Versuche. Bitte versuche es später erneut.'],
+      ['en', 'Too many attempts. Please try again later.'],
+    ] as const) {
+      const res = await answer(locale, {}, ip, null)
+      expect(res.status).toBe(429)
+      expect(res.headers.get('Retry-After')).toBe('60')
+      expect(res.body).toEqual({ success: false, error })
+    }
+    vi.restoreAllMocks()
   })
 })

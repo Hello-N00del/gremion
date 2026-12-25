@@ -204,6 +204,23 @@ body_of() { sed -n '/^$/,$p' "$1" | sed '1d'; }
     grep -qx 'rule: build_failed' "$f2"
 }
 
+@test "render: the disk words of a stalled mail are the program's own and disk_pct is a whole number up to 100" {
+    run nlib 'cd_notify stalled detail=disk_low disk_pct=100
+        printf "%s\n" 1700000001 > "$GREMION_CD_NOW_FILE"
+        cd_notify stalled detail=disk_unreadable
+        printf "%s\n" 1700000002 > "$GREMION_CD_NOW_FILE"
+        cd_notify stalled detail=disk_low disk_pct=101
+        printf "%s\n" 1700000003 > "$GREMION_CD_NOW_FILE"
+        cd_notify stalled detail=disk_low disk_pct=80.5'
+    [ "$status" -eq 0 ]
+    local out="${GREMION_ROOT}/data/cd/outbox"
+    grep -qx 'detail: disk_low' "${out}/1700000000-stalled.eml"
+    grep -qx 'disk_pct: 100' "${out}/1700000000-stalled.eml"
+    grep -qx 'detail: disk_unreadable' "${out}/1700000001-stalled.eml"
+    grep -qx 'disk_pct: <redacted>' "${out}/1700000002-stalled.eml"
+    grep -qx 'disk_pct: <redacted>' "${out}/1700000003-stalled.eml"
+}
+
 @test "leak: a dump label is the release tag (or its state- twin) and a command is a program verb with its own flags and a short SHA; a customer-shaped token in either is <redacted>" {
     run nlib '
         cd_notify rejected sha12='"$SHA_A"' dump_label=acme-verein command="gremion-cd reconcile acme-verein"
