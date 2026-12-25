@@ -2,10 +2,10 @@
 // whose name ends like a file name.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const h = vi.hoisted(() => ({ propfind: vi.fn(), download: vi.fn(), upload: vi.fn() }))
+const h = vi.hoisted(() => ({ propfind: vi.fn(), download: vi.fn(), upload: vi.fn(), mkcol: vi.fn() }))
 
 vi.mock('$lib/server/files/backend/resolve', () => ({
-  resolveFilesBackendOr503: () => ({ propfind: h.propfind, download: h.download, upload: h.upload }),
+  resolveFilesBackendOr503: () => ({ propfind: h.propfind, download: h.download, upload: h.upload, mkcol: h.mkcol }),
 }))
 vi.mock('$lib/server/files/unit-folders', async (importOriginal) => ({
   ...(await importOriginal<typeof import('$lib/server/files/unit-folders')>()),
@@ -68,5 +68,34 @@ describe('GET ?list=1', () => {
   it('a path the backend does not call a folder is downloaded, never answered as an empty listing', async () => {
     await GET(event('Docs/a.txt'))
     expect(h.download).toHaveBeenCalled()
+  })
+})
+
+// The adapter gives a route no body where a request names no Content-Type, whatever length it declares.
+describe('PUT without a body', () => {
+  const bare = (headers: Record<string, string>, query = '') => {
+    const url = new URL(`http://localhost/api/files/Docs/a.txt${query}`)
+    return { ...(event('Docs/a.txt', query, 'PUT') as object), request: new Request(url, { method: 'PUT', headers }) } as never
+  }
+
+  it.each([
+    ['a declared length above 0', { 'content-length': '5' }],
+    ['a body announced in chunks', { 'transfer-encoding': 'chunked' }],
+  ] as Array<[string, Record<string, string>]>)('is refused and nothing is stored: %s', async (_what, headers) => {
+    await expect(PUT(bare(headers))).rejects.toMatchObject({ status: 400 })
+    expect(h.upload).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['a declared length of 0', { 'content-length': '0' }],
+    ['no declared length', {}],
+  ] as Array<[string, Record<string, string>]>)('stores an empty file: %s', async (_what, headers) => {
+    await PUT(bare(headers))
+    expect(h.upload).toHaveBeenCalledTimes(1)
+  })
+
+  it('still creates a folder', async () => {
+    await PUT(bare({ 'content-length': '5' }, '?mkdir=true'))
+    expect(h.mkcol).toHaveBeenCalledTimes(1)
   })
 })

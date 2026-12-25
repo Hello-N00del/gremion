@@ -275,6 +275,11 @@ export const PUT: RequestHandler = async (event) => {
   const uname = ncUsername(user)
   const webdavPath = buildWebdavPath(uname, (await resolveAddress(paramPath, '[files:upstream]', { op: 'PUT', requestPath: paramPath })).path)
   const mkdir = event.url.searchParams.get('mkdir') === 'true'
+  const declared = event.request.headers.get('content-length')
+  // The adapter gives a route no body where a request names no Content-Type. Bytes that were announced and did not
+  // arrive are not stored as an empty file; a request that announces none still stores one.
+  const announced = Number(declared) > 0 || event.request.headers.has('transfer-encoding')
+  if (!mkdir && announced && !event.request.body) throw error(400, 'Missing request body')
   // the storage limit, outside the try: its refusal is answered as it is, never as an upstream failure. A declared
   // length is the page's word, so while the upload runs no more than one request can bring is held for it
   const settle = mkdir
@@ -290,7 +295,6 @@ export const PUT: RequestHandler = async (event) => {
     } else {
       const contentType = event.request.headers.get('Content-Type') ?? 'application/octet-stream'
       const body = event.request.body as ReadableStream<Uint8Array>
-      const declared = event.request.headers.get('content-length')
       const opts = {
         ...(onlyNew ? { onlyNew } : {}),
         ...(declared !== null && /^\d+$/.test(declared) ? { length: Number(declared) } : {}),
