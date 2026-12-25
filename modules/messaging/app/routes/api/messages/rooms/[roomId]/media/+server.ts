@@ -121,7 +121,8 @@ export const DELETE: RequestHandler = async (event) => {
   try {
     // Only an upload that was not sent is removed here: who has left the room, or an archived room, removes
     // nothing, and a file that a message holds goes only with the deletion of the message.
-    if (!(await getMessagesBackend().synapse().isRoomMember(roomId, userId))) return refuse(403, 'forbidden')
+    // Asked with the caller's own token: a failed call is thrown here, while isRoomMember answers "no" to it.
+    if (!(await mc.getJoinedRooms(accessToken)).includes(roomId)) return refuse(403, 'forbidden')
     if (await isRoomArchived(roomId)) return refuse(403, 'room_archived')
     if (await mc.holdsFile(accessToken, roomId, mxcs)) return refuse(409, 'file_sent')
   } catch (err) {

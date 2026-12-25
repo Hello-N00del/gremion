@@ -11,6 +11,7 @@ const chat = vi.hoisted(() => ({
   removeFilesOf: vi.fn(),
   isRoomArchived: vi.fn(),
   holdsFile: vi.fn(),
+  getJoinedRooms: vi.fn(),
 }))
 vi.mock('$lib/server/messages/admin/room-admin', () => ({ isRoomArchived: chat.isRoomArchived }))
 vi.mock('$lib/server/messages/synapse-admin', () => ({
@@ -18,7 +19,7 @@ vi.mock('$lib/server/messages/synapse-admin', () => ({
 }))
 vi.mock('$lib/server/messages/backend', () => ({
   getMessagesBackend: () => ({
-    matrix: () => ({ uploadMedia: chat.uploadMedia, holdsFile: chat.holdsFile }),
+    matrix: () => ({ uploadMedia: chat.uploadMedia, holdsFile: chat.holdsFile, getJoinedRooms: chat.getJoinedRooms }),
     resolveMatrixCreds: chat.resolveMatrixCreds,
     synapse: () => ({ isRoomMember: chat.isRoomMember }),
   }),
@@ -124,6 +125,7 @@ beforeEach(() => {
   chat.removeFilesOf.mockReset().mockResolvedValue(0)
   chat.isRoomArchived.mockReset().mockResolvedValue(false)
   chat.holdsFile.mockReset().mockResolvedValue(false)
+  chat.getJoinedRooms.mockReset().mockResolvedValue([ROOM])
 })
 afterEach(() => {
   vi.unstubAllEnvs()
@@ -636,10 +638,10 @@ describe('discarding what was uploaded and not sent', () => {
   })
 
   it('403 and nothing removed for who is no member of the room any more', async () => {
-    chat.isRoomMember.mockResolvedValue(false)
+    chat.getJoinedRooms.mockResolvedValue(['!other:matrix.test'])
 
     expect(await discard({ receipts: [receipt('one')] })).toEqual({ status: 403, body: failed('forbidden') })
-    expect(chat.isRoomMember).toHaveBeenCalledWith(ROOM, ANNA)
+    expect(chat.getJoinedRooms).toHaveBeenCalledWith('mx-token')
     expect(chat.removeFilesOf).not.toHaveBeenCalled()
   })
 
@@ -660,16 +662,24 @@ describe('discarding what was uploaded and not sent', () => {
   })
 
   it.each([
-    ['the messages of the caller', () => chat.holdsFile.mockRejectedValue(new Error('secret-anna in !room1'))],
-    ['the membership', () => chat.isRoomMember.mockRejectedValue(new Error('secret-anna in !room1'))],
-    ['the archive', () => chat.isRoomArchived.mockRejectedValue(new Error('secret-anna in !room1'))],
-  ])('503 and nothing removed when %s cannot be read, with no name in the log', async (_what, arrange) => {
+    ['the messages of the caller', 'Error', () => chat.holdsFile.mockRejectedValue(new Error('secret-anna in !room1'))],
+    [
+      'the membership',
+      '500',
+      () => {
+        // The admin lookup answers "no member" for any failure; a discard must not read it that way.
+        chat.isRoomMember.mockResolvedValue(false)
+        chat.getJoinedRooms.mockRejectedValue(new Error('Matrix GET /joined_rooms → 500: secret-anna in !room1'))
+      },
+    ],
+    ['the archive', 'Error', () => chat.isRoomArchived.mockRejectedValue(new Error('secret-anna in !room1'))],
+  ])('503 and nothing removed when %s cannot be read, with no name in the log', async (_what, logged, arrange) => {
     arrange()
     const log = vi.spyOn(console, 'error').mockImplementation(() => {})
 
     expect(await discard({ receipts: [receipt('one')] })).toEqual({ status: 503, body: failed('chat_unavailable') })
     expect(chat.removeFilesOf).not.toHaveBeenCalled()
-    expect(log.mock.calls).toEqual([['[messages] removing uploads failed', 'Error']])
+    expect(log.mock.calls).toEqual([['[messages] removing uploads failed', logged]])
   })
 
   it('answers how many files stayed', async () => {
