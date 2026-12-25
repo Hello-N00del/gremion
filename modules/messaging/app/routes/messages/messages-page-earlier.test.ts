@@ -565,7 +565,7 @@ describe('/messages — deletions and the history', () => {
   it.each([
     ['answers', async () => ({ ok: true, json: async () => ({ success: true, data: [ROOM] }) })],
     ['fails', async () => { throw new Error('offline') }],
-  ])('opens no stream and says nothing when the room list %s after the page was left', async (_name, answer) => {
+  ])('opens no stream, keeps the rooms and says nothing when the room list %s after the page was left', async (_name, answer) => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     let arrive!: () => void
     const late = new Promise<void>((r) => { arrive = r })
@@ -579,6 +579,8 @@ describe('/messages — deletions and the history', () => {
     await settle()
 
     expect([FakeEventSource.instances.length, vi.mocked(toast.error).mock.calls.length]).toEqual([0, 0])
+    // The page opened next asks for itself: a late answer of this one fills and opens nothing.
+    expect([get(roomStore), get(selectedRoomId)]).toEqual([{}, null])
   })
 
   it('takes a deleted copy of the history over the loaded message', async () => {
