@@ -572,6 +572,93 @@ describe('the send', () => {
   })
 })
 
+// A sleeping device holds the timers of a page back: the clock moves on and no timer runs.
+describe('the 25 minutes when no timer ran', () => {
+  const START = new Date('2026-01-15T10:00:00Z').getTime()
+  const sleepUntil = (ms: number) => vi.setSystemTime(START + ms)
+
+  async function lost(...replies: Reply[]) {
+    server.replies = [new TypeError('offline'), ...replies]
+    const queue = media(photos(1))
+    await sendAll(queue)
+    return queue
+  }
+
+  it('sends no repeat that is asked for afterwards', async () => {
+    const queue = await lost()
+
+    sleepUntil(40 * 60_000)
+    await wait(1000)
+    await queue.repeat()
+
+    expect([server.posts.length, queue.phase, queue.expired]).toEqual([1, 'unknown', true])
+  })
+
+  it('still sends one a moment before they are over', async () => {
+    const queue = await lost()
+
+    sleepUntil(25 * 60_000 - 1)
+    await queue.repeat()
+
+    expect([server.posts.length, queue.phase]).toEqual([2, 'sent'])
+  })
+
+  it('sends none from the 25th minute on', async () => {
+    const queue = await lost()
+
+    sleepUntil(25 * 60_000)
+    await queue.repeat()
+
+    expect([server.posts.length, queue.expired]).toEqual([1, true])
+  })
+
+  it('does not repeat by itself after a wait that lasted beyond them', async () => {
+    const queue = await lost(refused(429, 'rate_limited', { 'Retry-After': '5' }))
+    void queue.repeat()
+    await flush()
+    expect([server.posts.length, queue.phase]).toEqual([2, 'waiting'])
+
+    sleepUntil(40 * 60_000)
+    await wait(5000)
+
+    expect([server.posts.length, queue.phase, queue.expired]).toEqual([2, 'unknown', true])
+  })
+
+  it('offers no repeat when the outcome is known to be uncertain only afterwards', async () => {
+    server.replies = ['never']
+    const queue = media(photos(1))
+    await sendAll(queue)
+
+    sleepUntil(40 * 60_000)
+    await wait(30_000)
+
+    expect([queue.phase, queue.expired]).toEqual(['unknown', true])
+  })
+
+  it('notices them when asked, as the dialog does when the device wakes', async () => {
+    const queue = await lost()
+
+    sleepUntil(25 * 60_000 - 1)
+    queue.checkAge()
+    expect(queue.expired).toBe(false)
+    sleepUntil(25 * 60_000)
+    queue.checkAge()
+
+    expect(queue.expired).toBe(true)
+  })
+
+  it('has nothing to notice after a refused send', async () => {
+    server.replies = [refused(403, 'forbidden')]
+    const queue = media(photos(1))
+    await sendAll(queue)
+
+    sleepUntil(40 * 60_000)
+    queue.checkAge()
+
+    expect(queue.expired).toBe(false)
+  })
+})
+
 describe('closing and leaving', () => {
   it('before the send: aborts what runs and removes what is uploaded, once', async () => {
     const queue = media(photos(4))

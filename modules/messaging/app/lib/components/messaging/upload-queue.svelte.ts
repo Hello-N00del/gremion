@@ -92,6 +92,8 @@ export class UploadQueue {
   #answer: (() => void) | null = null
   // The last send as it went out, and the id that belongs to exactly this content.
   #send: { content: string; body: string } | null = null
+  // When the first attempt went out that the chat server may remember, and the timer that ends the offer.
+  #since: number | undefined
   #expiry: ReturnType<typeof setTimeout> | undefined
   #uploadedAgain = false
 
@@ -157,9 +159,16 @@ export class UploadQueue {
     await this.#run()
   }
 
+  /** Whether it is too long ago for a repeat, by the clock: a sleeping device holds the timers of a page back.
+   *  Asked before each repeat, and by the page when it wakes. */
+  checkAge(): boolean {
+    if (this.#since !== undefined && Date.now() - this.#since >= REPEAT_UNTIL_MS) this.expired = true
+    return this.expired
+  }
+
   /** The same send once more, after an uncertain one. */
   async repeat(): Promise<void> {
-    if (this.phase !== 'unknown' || this.expired) return
+    if (this.phase !== 'unknown' || this.checkAge()) return
     // At once, so that a second call starts nothing.
     this.phase = 'sending'
     await this.#deliver()
@@ -194,6 +203,7 @@ export class UploadQueue {
   #forgetExpiry() {
     clearTimeout(this.#expiry)
     this.#expiry = undefined
+    this.#since = undefined
     this.expired = false
   }
 
@@ -321,6 +331,11 @@ export class UploadQueue {
       if (!this.uncertain) await this.#uploadWaiting()
       await this.#stayed()
       if (this.#closed) return
+      // Also after a wait before a repeat: the device may have slept through it.
+      if (this.uncertain && this.checkAge()) {
+        this.phase = 'unknown'
+        return
+      }
       if (!this.uncertain && (this.failed || this.items.length === 0)) {
         this.phase = 'choosing'
         return
@@ -329,6 +344,7 @@ export class UploadQueue {
       this.phase = 'sending'
       this.#held = true
       // From the first attempt that the chat server may remember.
+      this.#since ??= Date.now()
       this.#expiry ??= setTimeout(() => (this.expired = true), REPEAT_UNTIL_MS)
       const answer = await this.#post(body)
       if (this.#closed) return
@@ -339,6 +355,7 @@ export class UploadQueue {
       }
       if (!answer) {
         this.uncertain = true
+        this.checkAge()
         this.phase = 'unknown'
         return
       }
@@ -351,9 +368,7 @@ export class UploadQueue {
         repeats++
         this.phase = 'waiting'
         await this.#sleep(answer.after)
-        await this.#stayed()
-        if (this.#closed) return
-        if (!this.uncertain || !this.expired) continue
+        continue
       }
       if (this.uncertain) {
         this.phase = 'unknown'
