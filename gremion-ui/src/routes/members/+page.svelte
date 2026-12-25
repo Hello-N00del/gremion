@@ -179,7 +179,7 @@
           <span class="mav">{initials(m.name)}</span>
           <span class="who">
             <span class="member-name">{m.name}</span>
-            <span class="member-email">{m.email}</span>
+            {#if m.email}<span class="member-email">{m.email}</span>{/if}
           </span>
           <span class="role-tags">
             {#each m.roles as r (r)}
@@ -219,7 +219,7 @@
       <span class="mav lg">{initials(selected.name)}</span>
       <div>
         <h3>{selected.name}</h3>
-        <div class="member-email">{selected.email}</div>
+        {#if selected.email}<div class="member-email">{selected.email}</div>{/if}
       </div>
     </div>
 
@@ -254,6 +254,8 @@
 
     {#if data.memberAdmin && data.detailFailed}
       <p class="block text-sm text-rust" role="alert">{$t('members.admin.detail.load_failed')}</p>
+    {:else if data.memberAdmin && data.memberDetail === null && page.url.searchParams.get('member') === selected.id}
+      <p class="block text-sm text-ink-muted" role="status">{$t('members.admin.detail.not_shown')}</p>
     {/if}
     {#if detail}
       {#each notices as notice (notice)}
