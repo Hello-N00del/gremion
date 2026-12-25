@@ -20,6 +20,10 @@ names which one it means.
 In the web app tables a person is identified by their Keycloak user id; there is no users table
 there.
 
+Comments and tests also cite documents that are not in this repository, by short marks. See
+[marks in comments and tests](#marks-in-comments-and-tests) and, for the cited schema document,
+[what the SCHEMA citations mean](./schema-citations.md).
+
 ## Platform and product
 
 ### Kernel
@@ -508,3 +512,31 @@ The main terms of the modules, with the file that defines their tables.
 | Grant (`idt`) | gives a person in a body | a role or a capability |
 | Meeting (`gov`) | has many | agenda sections, agenda items and invitations |
 | Motion (`gov`) | may target | a meeting, and can be placed as an agenda item |
+
+## Marks in comments and tests
+
+Comments, test titles and some documents carry short marks that point to planning and design
+documents. Most of those documents are not in this repository; where one is, its row links it. A
+mark tells where a rule came from; the rule itself is in the code and its tests.
+
+| Mark | What it points to |
+|---|---|
+| `SCHEMA …`, `SCHEMA-gremion.md` | a database schema document: [what the citations mean](./schema-citations.md) |
+| `DB-<SCHEMA>-<NAME>` | the record of one table ([record names](./schema-citations.md#record-names-db-)) |
+| `DB-PLT-API-CONTRACT`, `DB-PLT-EVENT-TYPE` | the entries of the [contract registry](../contracts/registry.json), a file and not a table |
+| `TASK-<n>` | a numbered unit of work |
+| `PRD-<AREA>-<n>`, `PRD §<n>` | a numbered requirement, or a section, of a requirements document |
+| `TRD-<n>`, `FLOW-<AREA>-<n>` | two further numbered series of the planning |
+| `DOMAIN …` | a planning document about the domain, cited by section or line |
+| `PLAN §<n>` | the implementation plan |
+| `Q<n>`, `brief Q<n>`, `R<n>-…`, `D R<n>-D<n>` | numbered questions, rounds and decisions of the planning |
+| `[A]` | an assumption: a value or choice taken where no decision existed |
+| `INTEGRATION-DELTA`, `CONFORMANCE`, `BOARD-STORE-K`, followed by `§` | further working documents |
+| `UX-<n>` | a further numbered series of the planning, cited where a rule is about the user interface |
+| `spec B …` | a section or unit of [design specification B](./design-specs/spec-b-kernel-portback-relocatability-release-design.md), which is in this repository. The same section number can occur in more than one of its chapters |
+| `spec D …` | a section or unit of [design specification D](./design-specs/spec-d-module-sdk-split-assembler-verticals-design.md), which is in this repository. The same section number can occur in more than one of its chapters |
+| `spec A …`, `spec C`, `spec §<n>` | other design specifications, which are not in this repository; more than one is cited without a letter |
+| `SP-<n>` | a numbered working document, cited by section or by its review |
+| `MED-<n>`, `HIGH-<n>`, `LOW-<n>` | numbered findings of a review, by severity |
+
+The table explains frequent marks. It does not list every mark.
