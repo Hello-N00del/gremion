@@ -258,6 +258,7 @@ These have no default. A tick refuses to run on a placeholder.
 | `CD_LOCK_WAIT_S` | `300` | seconds a command waits for the host lock before it reports busy |
 | `CD_MIN_FREE_GB` | `15` | free disk below which no release starts |
 | `CD_BUILD_CACHE_KEEP_GB` | `12` | the build cache kept after a prune |
+| `CD_DISK_WARN_PCT` | `80` | fill level in percent of the filesystem that holds the Gremion root from which the watchdog mails (see [The dead-man signals](#the-dead-man-signals-and-how-to-read-their-absence)) |
 | `CD_BUILD_TIMEOUT_MIN` | `60` | minutes one image build may take |
 | `CD_BUILD_RETRIES` | `2` | how often an infrastructure failure of a build is retried |
 | `CD_DUMP_POLICY` | `always` | what is dumped before a release changes a database; `always` is the only value accepted |
@@ -282,7 +283,8 @@ These have no default. A tick refuses to run on a placeholder.
 | `CD_POST_RECONCILE_S` | `120` | seconds the public edge is probed after the stage ends |
 
 The operator values are checked on every load; the tunables are whole numbers (or `0` and `1`)
-with the minimum the parser enforces, and `CD_LEAF_MIGRATE_TIMEOUT_S` is not accepted below 60.
+with the minimum the parser enforces, `CD_LEAF_MIGRATE_TIMEOUT_S` is not accepted below 60 and
+`CD_DISK_WARN_PCT` only from 10 to 99.
 
 ## Holds
 
@@ -804,7 +806,7 @@ keeps every unsent file for the next flush. A mail never delays a rollback. The 
 | `stopped` | a release stopped for a reason that is not the commit's (infrastructure, host, a stuck stage) |
 | `paused` | the first paused sample of a shared outage during the watch |
 | `parked` | the pause cap was reached and the release is parked |
-| `stalled` | the watchdog found the program stuck, silent or unable to mail |
+| `stalled` | the watchdog found the program stuck, silent or unable to mail, or the disk filling up |
 | `alive` | the daily digest, once per day after `CD_ALIVE_HOUR` |
 | `rollback_failed` | the rollback did not complete, or its target is unusable, or an operator rollback was refused |
 | `killswitch` | the kill switch is on: once when idle, every hour while a release is parked, and weekly from the watchdog |
@@ -833,7 +835,15 @@ earlier watchdog run saw it there with the lock held more than three minutes ago
 only just taken the lock is judged by its own beat, which it writes first), `release_over_budget` (a stage ran past its budget), `state_unreadable`, `poll_stale` (the
 last successful poll is older than `CD_STALL_MINUTES` while the remote shows a new tip), `main_red`
 (the main branch has been red for six hours) and `outbox_old` (a queued mail is older than an hour:
-the mail path is dead, so no mail can say so) and `alert`.
+the mail path is dead, so no mail can say so), `alert`, `disk_low` and `disk_unreadable`.
+
+**The disk rule.** Every run reads the fill level of the filesystem that holds the Gremion root (the
+capacity column of `df`); another filesystem is not read. From `CD_DISK_WARN_PCT` on, the watchdog
+mails `disk_low` with the level (`disk_pct`), once per episode and once a day while the episode
+lasts, with the kill switch on too. The episode ends when the level is at least 5 points below the
+limit, so a level that moves around the limit does not mail again and again. A level that cannot be
+read is mailed as `disk_unreadable`, once a day, and neither starts nor ends an episode. The rule
+runs on the server it watches: it is a first step and does not replace alerts from outside the server.
 
 What the absence of a signal means:
 

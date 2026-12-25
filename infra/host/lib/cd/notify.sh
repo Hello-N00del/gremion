@@ -50,7 +50,7 @@ CD_NOTIFY_ORDER=(
     modules_total modules_upgraded modules_failed leaves_total leaves_migrated leaves_skipped leaves_failed
     customers_total customers_ok customers_failed customers_skipped
     observed_min paused_min snapshot_s module_s reconcile_s hostlock_min
-    dump_label dump_mb heartbeat_age_min poll_age_min outbox_age_min blocks mails_hour mails_day
+    dump_label dump_mb heartbeat_age_min poll_age_min outbox_age_min disk_pct blocks mails_hour mails_day
     command
 )
 
@@ -60,14 +60,14 @@ CD_NOTIFY_ORDER=(
 declare -gA CD_NOTIFY_TYPE=(
     [phase]=phase [sha12]=sha [prev_sha12]=sha [uncovered]=shalist [tag]=tag [colour]=colour [prev_colour]=colour
     [stage]=stage [rule]=rule [hold]=hold [reason]=code [detail]=detail [result]=result
-    [dump_label]=label [command]=cmd [notes]=notes
+    [dump_label]=label [command]=cmd [notes]=notes [disk_pct]=pct
 )
 # The closed vocabularies: the stage names, the block rules, the hold kinds and the watchdog
 # details are the program's own words, so a field that names one accepts only those.
 CD_NOTIFY_STAGES="none tick poll idle select fetch classify host_apply state_apply retag render build snapshot migrate start gates switch watch commit reconcile"
 CD_NOTIFY_RULES="none build_failed migrate_failed start_failed readiness_failed isolation_failed verify_failed post_switch_verify watch_readiness watch_crash watch_5xx watch_pause_cap manual_rollback proof_end commit_stuck stuck_stage"
 CD_NOTIFY_HOLDS="none operator blocked state_tier unsupported_chain contract_migration waived_migration ci_changed chain_class_changed batch_too_large not_ancestor ruleset_missing range_unverified classify_failed failure proof rollback_failed killswitch stuck_stage reconcile_failed"
-CD_NOTIFY_DETAILS="no_heartbeat heartbeat_unreadable no_tick release_stuck release_over_budget state_unreadable poll_stale main_red outbox_old alert"
+CD_NOTIFY_DETAILS="no_heartbeat heartbeat_unreadable no_tick release_stuck release_over_budget state_unreadable poll_stale main_red outbox_old alert disk_low disk_unreadable"
 # The fixed sentences of the driver, as words: the `notes` field is a comma-separated list of
 # at most four of them. A free sentence would be dropped or redacted, so the program's own
 # remarks travel as words of this list and the reader of the mail knows what each one says.
@@ -86,7 +86,7 @@ declare -gA CD_NOTIFY_KIND_FIELDS=(
     [stopped]="sha12 prev_sha12 tag colour stage rule reason modules_failed leaves_skipped leaves_failed dump_label command"
     [paused]="sha12 colour stage rule observed_min paused_min requests fivexx tenants_not_ready"
     [parked]="sha12 prev_sha12 colour prev_colour stage rule observed_min paused_min hostlock_min command"
-    [stalled]="phase sha12 stage detail heartbeat_age_min poll_age_min outbox_age_min command"
+    [stalled]="phase sha12 stage detail heartbeat_age_min poll_age_min outbox_age_min disk_pct command"
     [alive]="phase sha12 hold blocks poll_age_min outbox_age_min"
     [rollback_failed]="sha12 prev_sha12 tag colour prev_colour stage rule reason notes command"
     [killswitch]="phase sha12 stage notes command"
@@ -194,6 +194,7 @@ _cd_nf_clean() {
         cmd) _cd_nf_cmd_ok "$v" && ok=1 ;;
         label) [[ "$v" =~ $re_label ]] && ok=1 ;;
         notes) _cd_nf_notes_ok "$v" && ok=1 ;;
+        pct) [[ "$v" =~ ^([0-9]|[1-9][0-9]|100)$ ]] && ok=1 ;;
     esac
     if (( ok == 1 )); then
         cd_scrub_value "$v"

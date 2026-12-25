@@ -81,7 +81,7 @@ declare -gA CD_DEFAULTS=(
     [CD_API_BUDGET_PER_HOUR]=30 [CD_MAX_BATCH]=50 [CD_WALKBACK]=10 [CD_PENDING_MAX_MIN]=90
     [CD_RED_RECHECK_MIN]=15
     [CD_QUIET_WINDOWS]="01:45-03:15" [CD_LOCK_SPAN_MIN]=60 [CD_LOCK_SPAN_MAX_MIN]=180
-    [CD_BACKUP_MAX_MIN]=90 [CD_PURGE_MAX_MIN]=5 [CD_MIN_FREE_GB]=15 [CD_BUILD_CACHE_KEEP_GB]=12
+    [CD_BACKUP_MAX_MIN]=90 [CD_PURGE_MAX_MIN]=5 [CD_MIN_FREE_GB]=15 [CD_BUILD_CACHE_KEEP_GB]=12 [CD_DISK_WARN_PCT]=80
     [CD_BUILD_TIMEOUT_MIN]=60 [CD_BUILD_RETRIES]=2 [CD_DUMP_POLICY]=always
     [CD_MODULE_UPGRADE_TIMEOUT_S]=900 [CD_LEAF_MIGRATE_TIMEOUT_S]=600 [CD_RECONCILE]=1
     [CD_RECONCILE_TIMEOUT_S]=300 [CD_RECONCILE_MAX_MIN]=20 [CD_RECONCILE_LOCK_WAIT_S]=120
@@ -100,7 +100,7 @@ declare -gA CD_KIND=(
     [CD_API_BUDGET_PER_HOUR]=int:1 [CD_MAX_BATCH]=int:1 [CD_WALKBACK]=int:1
     [CD_PENDING_MAX_MIN]=int:1 [CD_RED_RECHECK_MIN]=int:1 [CD_QUIET_WINDOWS]=windows [CD_LOCK_SPAN_MIN]=int:1
     [CD_LOCK_SPAN_MAX_MIN]=int:1 [CD_BACKUP_MAX_MIN]=int:1 [CD_PURGE_MAX_MIN]=int:1
-    [CD_MIN_FREE_GB]=int:0 [CD_BUILD_CACHE_KEEP_GB]=int:0 [CD_BUILD_TIMEOUT_MIN]=int:1
+    [CD_MIN_FREE_GB]=int:0 [CD_BUILD_CACHE_KEEP_GB]=int:0 [CD_DISK_WARN_PCT]=pct [CD_BUILD_TIMEOUT_MIN]=int:1
     [CD_BUILD_RETRIES]=int:0 [CD_DUMP_POLICY]=enum:always [CD_MODULE_UPGRADE_TIMEOUT_S]=int:1
     [CD_LEAF_MIGRATE_TIMEOUT_S]=int:60 [CD_RECONCILE]=bool [CD_RECONCILE_TIMEOUT_S]=int:1
     [CD_RECONCILE_MAX_MIN]=int:1 [CD_RECONCILE_LOCK_WAIT_S]=int:1 [CD_POST_RECONCILE_S]=int:0
@@ -138,6 +138,7 @@ cd_cfg_check() {
             [[ "$v" =~ ^[0-9]{1,9}$ ]] && (( 10#$v >= min ))
             ;;
         hour) [[ "$v" =~ ^([0-9]|1[0-9]|2[0-3])$ ]] ;;
+        pct) [[ "$v" =~ ^[1-9][0-9]$ ]] ;;
         urlreq) [[ "$v" =~ $re_url ]] ;;
         url) [[ -z "$v" ]] || [[ "$v" =~ $re_url ]] ;;
         proofrepo) [[ -z "$v" ]] || [[ "$v" =~ $re_url ]] || [[ "$v" =~ $re_abs ]] ;;
