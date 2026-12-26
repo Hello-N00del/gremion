@@ -32,6 +32,11 @@
 // PER deleted event (using deleteEventsByExternalId's returned ids as the
 // eventDbId anchor), matching the AsyncAPI contract's per-event payload
 // shape (contracts/calendar/asyncapi.calendar.json).
+//
+// Every event row names the event's committees in `committeeIds`: a new event
+// the ones it has, a change and a removal the ones it had before. The app's
+// audit intake files the entry under a committee when that list holds exactly
+// one, and under the whole customer otherwise.
 
 import type http from 'node:http'
 import { z } from 'zod'
@@ -56,6 +61,7 @@ import {
   updateEvent,
   deleteEvent,
   deleteEventsByExternalId,
+  lockEventCommittees,
   findEventByExternalId,
   EventGoneError,
   listEventTypes,
@@ -326,7 +332,13 @@ export function buildApiRoutes(storeFn: StoreFn): Route[] {
           await enqueueOutbox(
             tx as unknown as Sql,
             'event.created' as CalendarEvent,
-            { eventDbId: created.id, committeeId: created.committeeIds[0] ?? null, source: created.source, ...byActor(actor) },
+            {
+              eventDbId: created.id,
+              committeeId: created.committeeIds[0] ?? null,
+              committeeIds: created.committeeIds,
+              source: created.source,
+              ...byActor(actor),
+            },
             created.id,
           )
           return created
@@ -369,11 +381,13 @@ export function buildApiRoutes(storeFn: StoreFn): Route[] {
         }
 
         const updated = await sql.begin(async (tx) => {
+          // Before the change: an event moved to another committee is filed under the one it left.
+          const committeeIds = await lockEventCommittees(tx as unknown as Sql, id)
           const result = await updateEvent(tx as unknown as Sql, id, body)
           await enqueueOutbox(
             tx as unknown as Sql,
             'event.updated' as CalendarEvent,
-            { eventDbId: result.id, changedFields: Object.keys(body), ...byActor(actor) },
+            { eventDbId: result.id, changedFields: Object.keys(body), committeeIds, ...byActor(actor) },
             result.id,
           )
           return result
@@ -395,13 +409,14 @@ export function buildApiRoutes(storeFn: StoreFn): Route[] {
         if (!existing) return sendError(res, 404, 'not found')
 
         const caldavUid = await sql.begin(async (tx) => {
+          const committeeIds = await lockEventCommittees(tx as unknown as Sql, id)
           const uid = await deleteEvent(tx as unknown as Sql, id)
           // Another call removed the event after the read above: it has announced it.
           if (uid === undefined) return undefined
           await enqueueOutbox(
             tx as unknown as Sql,
             'event.deleted' as CalendarEvent,
-            { eventDbId: id, externalId: existing.externalId, ...byActor(actor) },
+            { eventDbId: id, externalId: existing.externalId, committeeIds, ...byActor(actor) },
             id,
           )
           return uid
@@ -438,12 +453,12 @@ export function buildApiRoutes(storeFn: StoreFn): Route[] {
         const sql = await storeFn(tenant)
 
         await sql.begin(async (tx) => {
-          const deletedIds = await deleteEventsByExternalId(tx as unknown as Sql, source, externalId)
-          for (const eventDbId of deletedIds) {
+          const deleted = await deleteEventsByExternalId(tx as unknown as Sql, source, externalId)
+          for (const { id: eventDbId, committeeIds } of deleted) {
             await enqueueOutbox(
               tx as unknown as Sql,
               'event.deleted' as CalendarEvent,
-              { eventDbId, externalId, ...byActor(actor) },
+              { eventDbId, externalId, committeeIds, ...byActor(actor) },
               eventDbId,
             )
           }

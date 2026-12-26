@@ -26,7 +26,8 @@ vi.mock('../src/store/index.ts', async (importOriginal) => {
     createEvent: vi.fn(async () => event),
     updateEvent: vi.fn(async () => event),
     deleteEvent: vi.fn(async () => null),
-    deleteEventsByExternalId: vi.fn(async () => [id]),
+    deleteEventsByExternalId: vi.fn(async () => [{ id, committeeIds: [] }]),
+    lockEventCommittees: vi.fn(async () => []),
   }
 })
 

@@ -382,6 +382,19 @@ export async function updateEvent(sql: Sql, id: string, input: UpdateEventInput)
 }
 
 /**
+ * The committees of an event as they are BEFORE a change or a removal, read with the event's row locked, so
+ * that no other change can come in between. The outbox row of the change names them. Empty if the row is not
+ * there. Run it inside the change's transaction, before the change writes anything.
+ */
+export async function lockEventCommittees(sql: Sql, id: string): Promise<string[]> {
+  await sql`SELECT id FROM calendar_events WHERE id = ${id} FOR UPDATE`
+  const rows = await sql<{ committee_id: string }[]>`
+    SELECT committee_id FROM event_committees WHERE event_id = ${id} ORDER BY committee_id
+  `
+  return rows.map((row) => row.committee_id)
+}
+
+/**
  * Deletes event + enqueues CalDAV delete. Returns caldav_uid if it had one, null if it had none, and
  * undefined, with nothing written, if the row was not there. Run it inside a transaction: the row lock
  * lasts only as long as one.
@@ -410,15 +423,16 @@ export async function deleteEvent(sql: Sql, id: string): Promise<string | null |
 /**
  * Bulk-deletes the events matching (source, external_id) when the call selects them. Used by automation
  * re-sync. Run it inside a transaction: the row locks last only as long as one.
- * Returns the ids of the deleted rows (not just a count) so callers can
- * enqueue a per-event outbox row (e.g. event.deleted with eventDbId) for
- * each deletion, matching the AsyncAPI contract's per-event payload shape.
+ * Returns each deleted event with the committees it had (not just a count), so
+ * callers can enqueue a per-event outbox row (e.g. event.deleted with
+ * eventDbId) for each deletion, matching the AsyncAPI contract's per-event
+ * payload shape.
  */
 export async function deleteEventsByExternalId(
   sql: Sql,
   source: EventSource,
   externalId: string,
-): Promise<string[]> {
+): Promise<{ id: string; committeeIds: string[] }[]> {
   const rows = await sql<{ id: string; caldav_uid: string | null }[]>`
     SELECT id, caldav_uid FROM calendar_events
     WHERE source = ${source} AND external_id = ${externalId}
@@ -437,6 +451,14 @@ export async function deleteEventsByExternalId(
   // By id, not by (source, external_id) again: removed are the rows locked above, which are the ones
   // queued for the shared calendar and returned to the caller.
   const ids = rows.map((row) => row.id)
+  // Read before the rows go: the removal takes their committee links with it.
+  const links = await sql<{ event_id: string; committee_id: string }[]>`
+    SELECT event_id, committee_id FROM event_committees WHERE event_id = ANY(${ids}::uuid[])
+    ORDER BY event_id, committee_id
+  `
   await sql`DELETE FROM calendar_events WHERE id = ANY(${ids}::uuid[])`
-  return ids
+  return ids.map((id) => ({
+    id,
+    committeeIds: links.filter((link) => link.event_id === id).map((link) => link.committee_id),
+  }))
 }
