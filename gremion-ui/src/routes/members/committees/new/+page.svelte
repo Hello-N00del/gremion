@@ -4,6 +4,7 @@
   import type { ActionData, PageData } from './$types'
   import { lang, t } from '$lib/i18n'
   import { untrack } from 'svelte'
+  import VisibilityChoice, { type Visibility } from '$lib/components/members/VisibilityChoice.svelte'
 
   let { data, form }: { data: PageData; form: ActionData } = $props()
   // The kinds are the customer's catalogue; the parent list follows the chosen kind's own allowedParentKinds,
@@ -11,6 +12,8 @@
   const kinds = $derived(data.kinds ?? [])
   let kind = $state(untrack(() => (data.kinds ?? []).find((k) => k.key === 'committee')?.key ?? data.kinds?.[0]?.key ?? ''))
   let parentId = $state('')
+  // a committee starts closed; opening it is a choice
+  let visibility = $state<Visibility>('committee_only')
   const kindDef = $derived(kinds.find((k) => k.key === kind))
   const parentOptions = $derived((data.parents ?? []).filter((p) => kindDef?.allowedParentKinds.includes(p.kind)))
   // WCAG 3.1.2: the placeholders are catalogue text in the person's language, but what the person types is
@@ -137,6 +140,8 @@
         </select>
       </div>
     {/if}
+
+    <VisibilityChoice id="new-committee-visibility" bind:value={visibility} />
 
     <label class="flex items-center gap-2 text-sm max-sm:min-h-[var(--touch-target-min)]">
       <input type="checkbox" name="wantsMatrixRoom" aria-label={$t('members.createChatRoom')} checked />

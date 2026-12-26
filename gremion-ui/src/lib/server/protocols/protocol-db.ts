@@ -168,6 +168,15 @@ export async function getProtocol(id: string): Promise<Protocol | null> {
   return rows[0] ?? null
 }
 
+/** How many published minutes a unit has: what a change of its visibility brings to the portal or takes from it. */
+export async function countPublishedProtocols(committeeId: string): Promise<number> {
+  const sql = getDb()
+  const rows = await sql<{ count: number }[]>`
+    SELECT count(*)::int AS count FROM protocols WHERE committee_id = ${committeeId} AND status = 'published'
+  `
+  return rows[0]?.count ?? 0
+}
+
 export async function listProtocols(params: {
   committeeId: string
   status?: ProtocolStatus

@@ -166,6 +166,11 @@ some routes and columns still say committee. In the `idt` schema,
 [`idt.org_unit`](../services/kernel-api/migrations/bodies/0002_idt_plumbing_structure.sql) is a
 unit inside a body.
 
+The web app offers the visibility where a committee is made, starting at "not public"
+(`committee_only`), and in the dialog that edits it. A change there is recorded in the audit log
+with the old and the new value. `POST /api/governance/committees` keeps `all_members` for a request
+that names none.
+
 ### Org unit kind
 
 What sort of node an org unit is, and where it may sit. It is data, not a fixed list. Web app:
