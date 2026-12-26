@@ -102,4 +102,6 @@ the sealed copies for download for the roles that may read them (`council-admin`
 A leaf service is a separate container built from `modules/<directory>/Dockerfile` with the
 repository root as build context. The kernel app reaches it when the module's `*_BACKEND`
 variable is `service` and `*_SERVICE_URL` points at it; every leaf call carries the shared
-secret in `x-internal-auth` and the tenant in `x-tenant-id` and `x-tenant-slug`.
+secret in `x-internal-auth` and the tenant in `x-tenant-id` and `x-tenant-slug`. A call made for a
+signed-in person also carries that person's id in `x-actor-sub`, so that the service can record who
+made a change. It grants nothing, and a call without it is served all the same.

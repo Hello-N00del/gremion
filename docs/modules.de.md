@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=modules.md sha256=a6cb8d6dbc17047ce837ea87372f0d9da575d1eb8dc5727e1e2069f1168c5977 -->
+<!-- i18n-sync: source=modules.md sha256=4e39a6bc30da87628a376f110f893aad3b8aa8be2c660e154b6dc45dd33a51cc -->
 [English](./modules.md) | **Deutsch**
 
 # Unterstützte Module
@@ -118,4 +118,6 @@ Ein Leaf-Service ist ein separater Container, der aus `modules/<directory>/Docke
 Repository-Root als Build-Kontext gebaut wird. Die Kernel-App erreicht ihn, wenn die Variable
 `*_BACKEND` des Moduls `service` ist und `*_SERVICE_URL` auf ihn zeigt; jeder Leaf-Aufruf
 trägt das gemeinsame Secret in `x-internal-auth` und den Mandanten in `x-tenant-id` und
-`x-tenant-slug`.
+`x-tenant-slug`. Ein Aufruf für eine angemeldete Person trägt zusätzlich deren Kennung in
+`x-actor-sub`, damit der Dienst festhalten kann, wer etwas geändert hat. Die Kennung gibt keine
+Rechte, und ein Aufruf ohne sie wird genauso bearbeitet.
