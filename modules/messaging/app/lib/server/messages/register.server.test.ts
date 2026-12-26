@@ -30,6 +30,9 @@ vi.mock('$lib/server/keycloak-admin', () => ({
   getKeycloakAdminClientForCurrentTenant: () => ({ listUsers: vi.fn() }),
 }))
 vi.mock('./provisioning/matrix-subsystem', () => ({ createMatrixSubsystem: vi.fn() }))
+const { mockForEachActiveTenant, mockRunPollActions } = vi.hoisted(() => ({ mockForEachActiveTenant: vi.fn(), mockRunPollActions: vi.fn() }))
+vi.mock('$lib/server/tenant/worker-fleet', () => ({ forEachActiveTenant: mockForEachActiveTenant }))
+vi.mock('./poll-actions/worker', () => ({ runPollActions: mockRunPollActions }))
 
 // The cache key carries the tenant id. The provider runs inside the request's tenant scope in
 // production; here the scope is a settable ref (null = no scope, which makes the real
@@ -240,6 +243,27 @@ describe('messages:unread-count provider cache', () => {
     expect(await provider('not-a-jwt')).toBe(5)
     expect(await provider('not-a-jwt')).toBe(5)
     expect(mockSync).toHaveBeenCalledTimes(4)
+  })
+})
+
+describe('the job of the polls with an action', () => {
+  afterEach(() => vi.useRealTimers())
+
+  it('runs every minute for every active customer, the first time a minute after boot', async () => {
+    vi.useFakeTimers()
+    await runtimeRegistry.runServerInitHooks()
+
+    await vi.advanceTimersByTimeAsync(59_999)
+    expect(mockForEachActiveTenant).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(mockForEachActiveTenant.mock.calls.map(([label]) => label)).toEqual(['poll-actions'])
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(mockForEachActiveTenant).toHaveBeenCalledTimes(2)
+
+    // what the fleet runs for a customer
+    expect(mockRunPollActions).not.toHaveBeenCalled()
+    await mockForEachActiveTenant.mock.calls[0]![1]()
+    expect(mockRunPollActions).toHaveBeenCalledTimes(1)
   })
 })
 

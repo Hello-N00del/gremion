@@ -18,12 +18,16 @@
 // while the sign-in service is down. The id of an unknown sender is replaced too, by one neutral id
 // for all of them: whoever needs to know which messages are the caller's own marks them first.
 //
+// The admin bot is the app itself, which writes to a room on its own (the job of a poll with an action). It has
+// no member behind it and is shown under the product's name.
+//
 // A voter of a poll is named (resolveVoters) only with a real name from the identity data, never
 // one derived from the id, only while the chat account is active and never when erased.
 
 import { currentTenantId } from '$lib/server/tenant/context'
 import { getKeycloakAdminClientForCurrentTenant } from '$lib/server/keycloak-admin'
 import { getSynapseAdmin } from './synapse-admin'
+import { getMatrixClient } from './matrix-client'
 import { fallbackSenderName, isShowableName, localpartOf, REMOVED_SENDER, UNKNOWN_SENDER } from '$lib/components/messaging/sender-label'
 import { getDb } from '$lib/server/db'
 import { erasedSubjects } from '$lib/server/erasure/erased-people'
@@ -51,6 +55,7 @@ export interface SenderNameResolver {
   clear(): void
 }
 
+const SERVICE_ACCOUNT_NAME = 'Gremion'
 const TTL_MS = 5 * 60_000 // names change rarely; keeps the identity service load tiny
 const NEGATIVE_TTL_MS = 30_000 // an unknown member or a failed lookup is retried sooner
 const CONCURRENCY = 5 // a room with many distinct senders must not fire them all at once
@@ -107,6 +112,8 @@ export function createSenderNameResolver(
     /** Whether the chat account of an id exists and is not deactivated. Without it resolveVoters names nobody
      *  and no name is made from an id. */
     accountActive?: (userId: string) => Promise<boolean>
+    /** The chat id of the admin bot, '' when there is none. */
+    serviceAccountId?: () => string
     /** Which of these sign-in ids belong to an erased person. Asked for every answer, never cached. */
     erasedIds?: (ids: readonly string[]) => Promise<ReadonlySet<string>>
     /** Called once per failed read of the erased persons. */
@@ -243,9 +250,12 @@ export function createSenderNameResolver(
   return {
     async resolveMany(senders) {
       const unique = [...new Set(senders)]
-      const { members, active } = await readBoth(withUsername(unique))
+      const bot = opts.serviceAccountId?.() ?? ''
+      const isBot = (id: string) => bot !== '' && id === bot
+      const { members, active } = await readBoth(withUsername(unique.filter((id) => !isBot(id))))
       const erased = await erasedAmong(members)
       const labelOf = (id: string): string | null | undefined => {
+        if (isBot(id)) return SERVICE_ACCOUNT_NAME
         // Another customer's member: not read here, and labelled with the whole localpart as before.
         if (!usernameOf(id)) return fallbackSenderName(id, slug)
         const member = members.get(id)
@@ -342,6 +352,13 @@ export function getSenderNameResolver(): SenderNameResolver {
       {
         onError: (e) => warnLookupFailed(tenantId, e),
         slug: slugForDisplay(),
+        serviceAccountId: () => {
+          try {
+            return getMatrixClient().getAdminBotUserId()
+          } catch {
+            return '' // a chat client that cannot be built must not take the sender names away
+          }
+        },
         // The chat admin client is asked for only here: one that cannot be built must not take the
         // sender names away.
         accountActive: async (userId) => getSynapseAdmin().isAccountActive(userId),

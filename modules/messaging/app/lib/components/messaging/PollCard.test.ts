@@ -907,4 +907,58 @@ describe('poll card: a poll with an end date', () => {
 
     expect(loads(fetchMock)).toHaveLength(1)
   })
+
+  it('leaves no timer for the end behind when the card goes', async () => {
+    serve(open(10_000))
+    const { unmount } = await mount({ poll: DATED })
+    expect(vi.getTimerCount()).toBe(1)
+
+    unmount()
+
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('drops the timer of an earlier result when a later one arrives', async () => {
+    let answer = open(10_000)
+    const fetchMock = serve(async () => ok(answer))
+    const { rerender } = await mount({ poll: DATED })
+    answer = open(DAY)
+
+    await rerender({ refresh: 1 })
+    await after(1_500)
+    expect(loads(fetchMock)).toHaveLength(2)
+    await after(60_000)
+
+    expect(loads(fetchMock)).toHaveLength(2)
+  })
+
+  it('asks once more when the request at the end date fails, and then shows the end', async () => {
+    let answer: () => Promise<Answer> = async () => ok(open(10_000))
+    const fetchMock = serve(() => answer())
+    const { container } = await mount({ poll: DATED })
+    answer = async () => failed(502, 'chat_unavailable')
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    await after(11_500)
+    expect(loads(fetchMock)).toHaveLength(2)
+    answer = async () => ok(over())
+    await after(1_500)
+
+    expect(loads(fetchMock)).toHaveLength(3)
+    expect(text(container)).toContain(`Beendet am ${DUE_TEXT}`)
+  })
+
+  it('asks no third time when the repeated request fails too', async () => {
+    let answer: () => Promise<Answer> = async () => ok(open(10_000))
+    const fetchMock = serve(() => answer())
+    await mount({ poll: DATED })
+    answer = async () => failed(502, 'chat_unavailable')
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    await after(13_000)
+    expect(loads(fetchMock)).toHaveLength(3)
+    await after(DAY)
+
+    expect(loads(fetchMock)).toHaveLength(3)
+  })
 })

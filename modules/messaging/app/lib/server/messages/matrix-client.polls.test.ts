@@ -293,3 +293,46 @@ describe('a poll with an end date', () => {
     expect((await history([dated(SENT - 86_400_000)]))[0]?.poll).toStrictEqual(PARSED)
   })
 })
+
+describe('MatrixClient: what the job of a poll with an action does as the service account', () => {
+  const calls = () =>
+    fetchMock.mock.calls.map(([url, init]) => ({
+      method: (init?.method as string | undefined) ?? 'GET',
+      path: new URL(url).pathname,
+      token: new Headers(init?.headers).get('authorization'),
+      body: init?.body ? (JSON.parse(init.body as string) as Record<string, unknown>) : undefined,
+    }))
+
+  it('reads the whole poll with the token of the service account', async () => {
+    fetchMock.mockImplementation(async (url: string) =>
+      json(url.includes('/event/') ? start('$poll') : { chunk: [vote('$poll', '@b:matrix.test')] }))
+
+    const read = await (await client()).getPollAsAdmin(ROOM, '$poll')
+
+    expect(read).toMatchObject({ poll: PARSED, endedAt: null, votes: [{ sender: '@b:matrix.test', answers: ['choice-a'] }] })
+    expect(calls().map((call) => call.token)).toEqual(['Bearer admin-token', 'Bearer admin-token'])
+  })
+
+  it('sends a message once under its send id, as the service account', async () => {
+    const held: Record<string, unknown>[] = []
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url.includes('/account/whoami')) return json({ user_id: '@bot:matrix.test' })
+      if (url.includes('/messages?')) return json({ chunk: held })
+      held.push({ event_id: '$sent', sender: '@bot:matrix.test', origin_server_ts: Date.now(), content: JSON.parse(init!.body as string) })
+      return json({ event_id: '$sent' })
+    })
+    const mc = await client()
+    const content = { msgtype: 'm.text', body: 'Umfrage beendet' }
+
+    expect(await mc.sendMessageAsAdmin(ROOM, content, 'row-1')).toBe('$sent')
+    expect(await mc.sendMessageAsAdmin(ROOM, content, 'row-1')).toBe('$sent')
+
+    const writes = calls().filter((call) => call.method === 'PUT')
+    expect(writes).toHaveLength(1)
+    expect(writes[0]).toMatchObject({
+      path: `/_matrix/client/v3/rooms/${encodeURIComponent(ROOM)}/send/m.room.message/row-1`,
+      body: { ...content, 'org.gremion.send_id': 'row-1' },
+    })
+    expect(new Set(calls().map((call) => call.token))).toEqual(new Set(['Bearer admin-token']))
+  })
+})
