@@ -109,6 +109,26 @@ judge() { sourced 'judge_entries "'"$T"'/expected" "'"$T"'/actual" "${KNOWN_FILE
     [[ "$output" == *"nothing was judged"* ]]
 }
 
+@test "entries: what the databases hold reaches the judge whole: an entry under an unknown id, or without one, is RED" {
+    # q() stands in for the state postgres: it answers per customer from a file and keeps the SQL it was asked
+    expected_rows
+    local stubs='mkdir -p "$AUDIT_LEDGER"; : > "$KNOWN"; EXPECTED="'"$T"'/expected"; kernel_db() { echo "kernel-$1"; }
+        q() { printf "%s\n" "$2" >> "'"$T"'/sql"; grep "^${1#kernel-}|" "'"$T"'/actual"; }'
+    good_entries
+    PROOF_SETTLE=0 sourced "$stubs"'; settle_and_judge; echo "RED=$RED"'
+    [[ "$output" == *"RED=0" ]] || { echo "$output"; return 1; }
+    local extra
+    for extra in 'x|row-9|person-1|calendar.event.create|committee-1:event-9:t1700000009:ok' \
+                 'x||person-1|calendar.event.create|committee-1:event-9:t1700000009:ok'; do
+        good_entries; echo "$extra" >> "$T/actual"
+        PROOF_SETTLE=0 sourced "$stubs"'; settle_and_judge; echo "RED=$RED"'
+        [[ "$output" == *"1 finding(s)"*"no change accounts for"*"RED=1" ]] || { echo "$extra: $output"; return 1; }
+    done
+    # the query narrows by the kind of act alone, never by the ids the proof knows
+    grep -q 'WHERE field LIKE' "$T/sql"
+    [ "$(grep -c 'WHERE.*correlation_id' "$T/sql")" -eq 0 ]
+}
+
 @test "entries: a row that was expected is remembered for the later phases" {
     sourced 'mkdir -p "$AUDIT_LEDGER"; EXPECTED="'"$T"'/e"; expect x row-7 calendar.event.create p s o -; cat "$EXPECTED" "$KNOWN"'
     [ "$status" -eq 0 ]
