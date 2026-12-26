@@ -478,7 +478,7 @@ describe('filesRetainedSink', () => {
     expect(nc.files.size).toBe(1)
   })
 
-  const failGrant = { match: (method: string, path: string) => method === 'POST' && path.includes('/groupfolders/folders/') && path.split('?')[0]!.endsWith('/groups'), once: true }
+  const failGrant = { match: (method: string, path: string) => method === 'POST' && path.includes('/groupfolders/folders/') && path.endsWith('/groups'), once: true }
 
   it('a failure after the folder was created removes the folder it just made, so the next attempt converges on one folder instead of refusing a stray one', async () => {
     const t = makeTenant('tenant-a')

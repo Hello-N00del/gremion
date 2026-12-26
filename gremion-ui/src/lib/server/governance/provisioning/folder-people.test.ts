@@ -11,8 +11,6 @@ const h = vi.hoisted(() => ({
   holders: [] as string[],
   reconciled: [] as Array<[string, string[]]>,
   peopleForFolder: undefined as unknown,
-  /** the kernel model has a unit for the app's unit */
-  inKernelModel: true,
 }))
 
 vi.mock('../../db', () => ({ getDb: vi.fn() }))
@@ -22,7 +20,6 @@ vi.mock('$lib/server/modules/runtime-registry', () => ({ buildModuleProvisioning
 vi.mock('./member-ops', () => ({ enqueueMemberRemoveOps: vi.fn() }))
 vi.mock('./subsystems/keycloak', () => ({ createKeycloakSubsystem: vi.fn() }))
 vi.mock('../../rollout', () => ({ getRollout: vi.fn(async () => h.source) }))
-vi.mock('../../roster/ids', () => ({ unitIdFor: vi.fn(async () => (h.inKernelModel ? { bodyId: 'b', orgUnitId: 'k' } : null)), personIdOf: vi.fn() }))
 vi.mock('../../roster/kernel-read', () => ({ kernelRead: vi.fn(async () => [...h.open]) }))
 vi.mock('../../roster/read', () => ({
   kernelRosterFacts: vi.fn(async () => ({ voting: [], nonVoting: [], members: [], holders: h.holders.map((userId) => ({ userId })) })),
@@ -43,7 +40,6 @@ vi.mock('./ledger', () => ({
 }))
 
 import { provisionOrgUnit } from './orchestrator'
-import { getOrgUnit } from '../org-units-db'
 import { folderPeople } from './placed'
 import type { Adapters, ProvisioningSubsystem } from './types'
 
@@ -66,7 +62,6 @@ beforeEach(() => {
   h.holders = []
   h.reconciled = []
   h.peopleForFolder = undefined
-  h.inKernelModel = true
 })
 
 describe('who the files folder of a unit is for', () => {
@@ -79,14 +74,6 @@ describe('who the files folder of a unit is for', () => {
 
   it('app roster: the roster rows, for both', async () => {
     expect(await folderPeople('u1')).toEqual({ add: ['live'], keep: ['live'] })
-  })
-
-  it('a unit the roster does not know is an error, not a folder for nobody', async () => {
-    vi.mocked(getOrgUnit).mockResolvedValueOnce(null)
-    await expect(folderPeople('u1')).rejects.toThrow('the roster does not know the unit')
-    h.source = 'kernel'
-    h.inKernelModel = false
-    await expect(folderPeople('u1')).rejects.toThrow('the roster does not know the unit')
   })
 
   it('a pass gives these people to the folder, and the other systems the live members as before', async () => {

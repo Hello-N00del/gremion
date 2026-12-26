@@ -162,8 +162,8 @@ async function ensureState(tenant: TenantContext, nc: NextcloudClient): Promise<
  *
  * Who counts. The role lookup drops people it cannot MAIL (no address) next to people who are disabled.
  * The first is irrelevant for reading a folder, so a holder without an address stays a reader; a disabled
- * holder is not one, and is logged. The group is read back after the changes, and the sync fails if it does
- * not match.
+ * holder is not one, and is logged. Nextcloud's OCS v1 answers a refused change with HTTP 200, so the group
+ * is read back after the changes and the sync fails if it does not match.
  */
 async function syncReaders(tenant: TenantContext, nc: NextcloudClient, readerGroup: string): Promise<void> {
   // a Keycloak failure throws: no partial list; only a 404 on an OPTIONAL role is read as "no holders"

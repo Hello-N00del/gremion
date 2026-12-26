@@ -40,7 +40,8 @@ const NAV_SCHEMA_GOLDEN: NavItem[] = [
   ] },
   { kind: 'section', label: 'Gremien', termKey: 'gremien', children: [
     { kind: 'item', href: '/committees',  label: 'Gremien & Referate',     icon: 'users', role: Role.Guest, termKey: 'navCommittees' },
-    { kind: 'item', href: '/protokolle',  label: 'Protokolle & Beschlüsse', icon: 'file', role: Role.Guest },
+    { kind: 'item', href: '/protokolle',  label: 'Protokolle', icon: 'file', role: Role.Guest },
+    { kind: 'item', href: '/beschluesse', label: 'Beschlüsse', icon: 'check', role: Role.Guest },
     { kind: 'item', href: '/votes', label: 'Abstimmungen & Wahlen', icon: 'vote', role: Role.Member, badge: 'live', moduleId: 'votes', labelIfOff: { moduleId: 'elections', label: 'Abstimmungen' } },
     { kind: 'item', href: '/handover', label: 'Übergabe', icon: 'sitemap', role: Role.Member, moduleId: 'handover' },
   ] },
@@ -80,12 +81,12 @@ describe('navSchema initial shape', () => {
     ]);
   });
 
-  test('is exactly 19 items across 4 sections (kernel rail + the composed module entries)', () => {
-    // Arbeitsbereich(5: Übersicht, Kalender, Aufgaben, Dokumente, Chat) + Gremien(4: committees, protokolle,
-    // Abstimmungen & Wahlen, Übergabe) + Öffentlichkeit(2: portal, Inhalte) + Verwaltung(8: members, roles, offices, invite, open invitations, Räume, settings, systemstatus).
+  test('is exactly 20 items across 4 sections (kernel rail + the composed module entries)', () => {
+    // Arbeitsbereich(5: Übersicht, Kalender, Aufgaben, Dokumente, Chat) + Gremien(5: committees, protokolle,
+    // beschlüsse, Abstimmungen & Wahlen, Übergabe) + Öffentlichkeit(2: portal, Inhalte) + Verwaltung(8: members, roles, offices, invite, open invitations, Räume, settings, systemstatus).
     const items = navSchema.flatMap((s) => (s.kind === 'section' ? s.children : [s]));
     expect(navSchema.length).toBe(4);
-    expect(items.length).toBe(19);
+    expect(items.length).toBe(20);
   });
 
   test('Arbeitsbereich carries Übersicht and the workspace entries of the composed modules', () => {
@@ -98,10 +99,11 @@ describe('navSchema initial shape', () => {
     ]);
   });
 
-  test('Gremien merges Protokolle+Beschlüsse and carries the votes and handover module entries', () => {
+  test('Gremien has Protokolle and Beschlüsse as entries of their own, and the votes and handover module entries', () => {
     expect(sectionChildren(navSchema, 'Gremien')).toEqual([
       'Gremien & Referate',
-      'Protokolle & Beschlüsse',
+      'Protokolle',
+      'Beschlüsse',
       'Abstimmungen & Wahlen',
       'Übergabe',
     ]);
@@ -131,10 +133,11 @@ describe('filterNavForSession — guest (unauthenticated / no elevated role)', (
     ]);
   });
 
-  test('Gremien shows the guest items (committees + protokolle)', () => {
+  test('Gremien shows the guest items (committees, protokolle, beschluesse)', () => {
     expect(sectionChildren(nav, 'Gremien')).toEqual([
       'Gremien & Referate',
-      'Protokolle & Beschlüsse',
+      'Protokolle',
+      'Beschlüsse',
     ]);
   });
 });
@@ -267,7 +270,8 @@ describe('filterNavForSession module gating (P0.2)', () => {
   test('kernel rail entries are unaffected by module-disable sets', () => {
     const nav = filterNavForSession(navSchema, gateHelpers, allRoles, new Set(['demo_widget']));
     expect(labels(nav)).toContain('Gremien & Referate');
-    expect(labels(nav)).toContain('Protokolle & Beschlüsse');
+    expect(labels(nav)).toContain('Protokolle');
+    expect(labels(nav)).toContain('Beschlüsse');
   });
 });
 

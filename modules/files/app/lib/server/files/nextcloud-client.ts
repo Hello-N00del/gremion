@@ -106,13 +106,6 @@ async function responseError(method: string, path: string, res: Response): Promi
   })
 }
 
-/** How long a request to the administration interfaces (OCS, group folders) waits for its answer. DAV requests carry
- *  file bytes and have no limit of their own. */
-const ADMIN_TIMEOUT_MS = 60_000
-/** For the calls that delete a folder or an account: Nextcloud deletes the files before it answers. */
-const REMOVE_FILES_TIMEOUT_MS = 5 * 60_000
-const ADMIN_PATHS = ['/ocs/', '/index.php/apps/groupfolders/']
-
 export class NextcloudClient {
   constructor(
     private readonly baseUrl: string,
@@ -215,33 +208,11 @@ export class NextcloudClient {
     if (opts?.impersonate && !opts.userAuth) {
       headers['X-Nextcloud-User'] = opts.impersonate
     }
-    const signal = opts?.signal ?? (ADMIN_PATHS.some((p) => path.startsWith(p)) ? AbortSignal.timeout(ADMIN_TIMEOUT_MS) : undefined)
-    const res = await fetch(url, { method, headers, body: opts?.body, signal })
+    const res = await fetch(url, { method, headers, body: opts?.body, signal: opts?.signal })
     if (!res.ok) {
       throw await responseError(method, path, res)
     }
     return res
-  }
-
-  /**
-   * An administration call that changes something; returns the data of the answer. The OCS v1 endpoints and the group
-   * folder routes answer a refusal with HTTP 200 and name it in the answer, so the result code is read there: 100 and
-   * 200 are success, as is a code in `alreadySo` (what the call asks for holds already). Anything else throws, an
-   * answer without a code too. The error names `what` and the code and nothing else: a path can carry an account id,
-   * and a text of the server could read as "not found", which the removal outbox passes over.
-   */
-  private async change(
-    what: string,
-    method: string,
-    path: string,
-    opts: { headers?: Record<string, string>; body?: string; signal?: AbortSignal; alreadySo?: readonly number[] } = {}
-  ): Promise<unknown> {
-    const res = await this.request(method, `${path}?format=json`, opts)
-    const answer = (await res.json().catch(() => null)) as { ocs?: { meta?: { statuscode?: unknown }; data?: unknown } } | null
-    const code = answer?.ocs?.meta?.statuscode
-    if (typeof code !== 'number') throw new Error(`Nextcloud ${what}: the answer has no result code`)
-    if (code !== 100 && code !== 200 && !opts.alreadySo?.includes(code)) throw new Error(`Nextcloud ${what} → OCS status ${code}`)
-    return answer?.ocs?.data
   }
 
   async propfind(path: string, userId: string, depth: '0' | '1' = '1'): Promise<DavEntry[]> {
@@ -457,11 +428,19 @@ export class NextcloudClient {
   }
 
   async createGroupFolder(mountPoint: string): Promise<GroupFolderResult> {
-    const data = (await this.change('create group folder', 'POST', '/index.php/apps/groupfolders/folders', {
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: `mountpoint=${encodeURIComponent(mountPoint)}`
-    })) as { id: number; mount_point: string }
-    return { id: data.id, mountPoint: data.mount_point }
+    const res = await this.request(
+      'POST',
+      '/index.php/apps/groupfolders/folders?format=json',
+      {
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: `mountpoint=${encodeURIComponent(mountPoint)}`
+      }
+    )
+    const json = await res.json()
+    return {
+      id: json.ocs.data.id as number,
+      mountPoint: json.ocs.data.mount_point as string
+    }
   }
 
   async assignGroupFolderPermissions(
@@ -470,39 +449,55 @@ export class NextcloudClient {
     permissions = 31
   ): Promise<void> {
     // 1. Add the group to the folder (groupfolders Folder#addGroup route).
-    await this.change('add group to group folder', 'POST', `/index.php/apps/groupfolders/folders/${folderId}/groups`, {
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: `group=${encodeURIComponent(groupId)}`
-    })
+    await this.request(
+      'POST',
+      `/index.php/apps/groupfolders/folders/${folderId}/groups`,
+      {
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: `group=${encodeURIComponent(groupId)}`
+      }
+    )
     // 2. Set its permission level.
     await this.setGroupFolderPermissions(folderId, groupId, permissions)
   }
 
   /** Give a group folder a new mount point (groupfolders Folder#renameFolder route). The folder keeps its id, its groups and its files. */
   async renameGroupFolder(folderId: number, mountPoint: string): Promise<void> {
-    await this.change('rename group folder', 'POST', `/index.php/apps/groupfolders/folders/${folderId}/mountpoint`, {
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: `mountpoint=${encodeURIComponent(mountPoint)}`
-    })
+    await this.request(
+      'POST',
+      `/index.php/apps/groupfolders/folders/${folderId}/mountpoint`,
+      {
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: `mountpoint=${encodeURIComponent(mountPoint)}`
+      }
+    )
   }
 
   /** Set the permission level of a group that is already on the folder (groupfolders Folder#setPermissions route). */
   async setGroupFolderPermissions(folderId: number, groupId: string, permissions = 31): Promise<void> {
-    await this.change(
-      'set group folder permissions',
+    await this.request(
       'POST',
       `/index.php/apps/groupfolders/folders/${folderId}/groups/${encodeURIComponent(groupId)}`,
-      { headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: `permissions=${permissions}` }
+      {
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: `permissions=${permissions}`
+      }
     )
   }
 
-  /** Create a Nextcloud group via the OCS provisioning API. Idempotent: "the group exists" (102) is success. */
+  /** Create a Nextcloud group via the OCS provisioning API. Idempotent: an
+   *  "already exists" response (OCS status 102) is treated as success. */
   async createGroup(groupId: string): Promise<void> {
-    await this.change('create group', 'POST', '/ocs/v1.php/cloud/groups', {
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: `groupid=${encodeURIComponent(groupId)}`,
-      alreadySo: [102]
-    })
+    try {
+      await this.request('POST', '/ocs/v1.php/cloud/groups', {
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: `groupid=${encodeURIComponent(groupId)}`
+      })
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err)
+      if (msg.includes('already exists') || msg.includes('102')) return
+      throw err
+    }
   }
 
   /** The user ids in one Nextcloud group (OCS provisioning API, Karenz p2 t16: the retained sink
@@ -524,25 +519,21 @@ export class NextcloudClient {
     return users.map((u) => String(u))
   }
 
-  /** A group that is gone already (101) is success: a teardown is repeated. */
   async deleteGroup(groupId: string): Promise<void> {
-    await this.change('delete group', 'DELETE', `/ocs/v1.php/cloud/groups/${encodeURIComponent(groupId)}`, { alreadySo: [101] })
+    await this.request('DELETE', `/ocs/v1.php/cloud/groups/${encodeURIComponent(groupId)}`)
   }
 
   async addUserToGroup(userId: string, groupId: string): Promise<void> {
-    await this.change('add account to group', 'POST', `/ocs/v1.php/cloud/users/${encodeURIComponent(userId)}/groups`, {
+    await this.request('POST', `/ocs/v1.php/cloud/users/${encodeURIComponent(userId)}/groups`, {
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: `groupid=${encodeURIComponent(groupId)}`
     })
   }
 
-  /** An account that is gone (103) is in no group: success. A person who is not in the group is answered with success
-   *  by Nextcloud itself. A group it does not know (102) throws. */
   async removeUserFromGroup(userId: string, groupId: string): Promise<void> {
-    await this.change('remove account from group', 'DELETE', `/ocs/v1.php/cloud/users/${encodeURIComponent(userId)}/groups`, {
+    await this.request('DELETE', `/ocs/v1.php/cloud/users/${encodeURIComponent(userId)}/groups`, {
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: `groupid=${encodeURIComponent(groupId)}`,
-      alreadySo: [103]
+      body: `groupid=${encodeURIComponent(groupId)}`
     })
   }
 
@@ -555,9 +546,7 @@ export class NextcloudClient {
     if (userId.trim() === '') throw new Error('deleteUser: empty user id')
     if (userId === this.adminUser) throw new Error('deleteUser: refusing to delete the Nextcloud admin account')
     try {
-      await this.change('delete account', 'DELETE', `/ocs/v2.php/cloud/users/${encodeURIComponent(userId)}`, {
-        signal: AbortSignal.timeout(REMOVE_FILES_TIMEOUT_MS)
-      })
+      await this.request('DELETE', `/ocs/v2.php/cloud/users/${encodeURIComponent(userId)}?format=json`)
       return true
     } catch (err) {
       if (err instanceof NextcloudResponseError && err.status === 404) return false
@@ -565,12 +554,8 @@ export class NextcloudClient {
     }
   }
 
-  /** A folder that is gone already (404) is success: a teardown is repeated. */
   async deleteGroupFolder(folderId: number): Promise<void> {
-    await this.change('delete group folder', 'DELETE', `/index.php/apps/groupfolders/folders/${folderId}`, {
-      signal: AbortSignal.timeout(REMOVE_FILES_TIMEOUT_MS),
-      alreadySo: [404]
-    })
+    await this.request('DELETE', `/index.php/apps/groupfolders/folders/${folderId}`)
   }
 
   /** Pre-create (or update) a Nextcloud account managed by the user_oidc app
@@ -587,7 +572,7 @@ export class NextcloudClient {
     displayName?: string | null
     email?: string | null
   }): Promise<void> {
-    await this.change('create account', 'POST', '/ocs/v2.php/apps/user_oidc/api/v1/user', {
+    await this.request('POST', '/ocs/v2.php/apps/user_oidc/api/v1/user?format=json', {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         providerId: data.providerId,

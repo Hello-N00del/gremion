@@ -2,10 +2,9 @@
 // (reconcile-removals.ts) and by the worker before it carries a queued removal out (worker.ts). A read that fails THROWS:
 // neither "placed" nor "not placed" is ever answered on a guess.
 import { getRollout } from '../../rollout'
-import { unitIdFor } from '../../roster/ids'
 import { kernelRead } from '../../roster/kernel-read'
 import { kernelOrgUnitIdsWithOfficesForUser, kernelRosterFacts } from '../../roster/read'
-import { getOrgUnit, isMemberOf, listOrgUnitMembers } from '../org-units-db'
+import { isMemberOf, listOrgUnitMembers } from '../org-units-db'
 import type { UnitPeople } from './types'
 
 /**
@@ -45,13 +44,10 @@ async function everyOpenMember(unitId: string): Promise<string[]> {
  * Who a unit's files folder is for. `add`: a placement lets a person into the folder at once, whatever its start date, and nothing
  * acts on the start day, so a folder that is made or taken up later takes every membership that has not ended. An office alone
  * never let anybody in (giving one changes no group), so its holders are in `keep` only: a removal leaves them alone. In app mode
- * both are the roster rows: an ended membership is deleted there. A unit the roster does not know is an error: an empty
- * answer would mean that the folder is for nobody.
+ * both are the roster rows: an ended membership is deleted there.
  */
 export async function folderPeople(unitId: string): Promise<UnitPeople> {
-  const kernel = (await getRollout('roster.source')) === 'kernel'
-  if ((await (kernel ? unitIdFor(unitId) : getOrgUnit(unitId))) === null) throw new Error('the roster does not know the unit of the folder')
-  if (!kernel) {
+  if ((await getRollout('roster.source')) !== 'kernel') {
     const rows = (await listOrgUnitMembers(unitId)).map((m) => m.user_keycloak_id)
     return { add: rows, keep: rows }
   }
