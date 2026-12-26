@@ -30,6 +30,14 @@ vi.mock('$lib/server/db', () => ({
 vi.mock('$lib/server/governance/quorum', () => ({ getQuorumContext: h.quorum }))
 vi.mock('$lib/auth', () => ({ hasRole: () => true, Role: { CouncilAdmin: 'council-admin' } }))
 
+// Publish takes the hash of the preview the approver saw (held by publish.preview.test.ts): here every
+// request carries the matching one.
+vi.mock('$lib/server/protocols/public-rendition', async (orig) => ({
+  ...(await orig<typeof import('$lib/server/protocols/public-rendition')>()),
+  previewHash: () => 'seen',
+  readPublicBody: async () => ({ name: 'Finanzausschuss', isPublic: true }),
+}))
+
 import { POST } from './+server'
 import { registerProtocolDocumentPort, _resetRuntimeRegistryForTests } from '$lib/server/modules/runtime-registry'
 import type { ProtocolDocumentPort } from '$lib/server/modules/runtime-registry'
@@ -43,6 +51,7 @@ const inAppOnly = { ...withOdt, nextcloud_draft_path: null }
 const ev = () => ({
   locals: { user: { id: 'u1', roles: ['council-admin'] } },
   params: { id: '123e4567-e89b-12d3-a456-426614174001' },
+  request: { json: async () => ({ previewHash: 'seen' }) },
 }) as unknown as Parameters<typeof POST>[0]
 
 function registerPort() {
