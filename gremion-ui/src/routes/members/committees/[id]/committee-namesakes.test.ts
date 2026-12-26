@@ -12,6 +12,7 @@ const h = vi.hoisted(() => ({
 }))
 
 vi.mock('$lib/server/governance/org-schema', () => ({ loadOrgSchema: async () => ({ kinds: {} }) }))
+vi.mock('$lib/server/protocols/protocol-db', () => ({ countPublishedProtocols: async () => 0 }))
 vi.mock('$lib/server/governance/org-units-db', () => ({ listOrgUnitMembers: async () => h.members, isMemberOf: async () => true }))
 vi.mock('$lib/server/governance/governance-db', () => ({
   listRoles: async () => [{ id: 'r-1', name: 'Vorsitz' }],

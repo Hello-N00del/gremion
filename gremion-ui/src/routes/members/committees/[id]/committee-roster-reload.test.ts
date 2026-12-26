@@ -34,6 +34,7 @@ const h = vi.hoisted(() => ({
 }))
 vi.mock('$app/navigation', () => ({ invalidateAll: h.invalidateAll, goto: h.goto }))
 vi.mock('$lib/server/governance/org-schema', () => ({ loadOrgSchema: async () => ({ kinds: {} }) }))
+vi.mock('$lib/server/protocols/protocol-db', () => ({ countPublishedProtocols: async () => 0 }))
 vi.mock('$lib/server/governance/org-units-db', () => ({
   listOrgUnitMembers: vi.fn(async () => [...h.server.members]),
   isMemberOf: vi.fn(async () => false),

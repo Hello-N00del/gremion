@@ -367,8 +367,9 @@ describe('run and preview', () => {
     expect((await runs()).map((r) => r.state)).toEqual(['verified'])
     expect(await idtCount('membership')).toBe(2)
     expect((await audits('roster.cutover.run'))[0]!.new_value).toBe(`${out.report!.administrationBodyId}:${out.runId}:ok`)
-    // and a second run is fine
+    // and a run that is asked for after another has ended may start
     expect((await runCutover(depsFor(c))).result).toBe('ok')
+    expect((await runs()).map((r) => r.state)).toEqual(['verified', 'verified'])
   })
 
   it('a run that is still in progress refuses another (run_in_progress)', async () => {
@@ -445,10 +446,27 @@ describe('a run, a flip and a second run never overlap', () => {
 
   it('of several runs asked for at the same moment exactly one starts, the others are refused (run_in_progress)', async () => {
     const c = await seedCustomer()
-    const out = await Promise.all([1, 2, 3].map(() => runCutover(depsFor(c))))
+    let answered = () => {}
+    const othersAnswered = new Promise<void>((r) => (answered = r))
+    let refused = 0
+    const ask = async () => {
+      const deps = depsFor(c)
+      const getUser = deps.kc.getUser.bind(deps.kc)
+      // a run that has started stays in progress until both others were refused (bounded: two runs that started would wait for each other)
+      const held = () => Promise.race([othersAnswered, new Promise<void>((r) => setTimeout(r, 3_000))])
+      let hold: Promise<void> | undefined
+      deps.kc.getUser = async (id) => {
+        await (hold ??= held())
+        return getUser(id)
+      }
+      const out = await runCutover(deps)
+      if (out.code === 'run_in_progress' && ++refused === 2) answered()
+      return out
+    }
+    const out = await Promise.all([ask(), ask(), ask()])
     expect(out.map((o) => o.result).sort()).toEqual(['ok', 'refused:run_in_progress', 'refused:run_in_progress'])
     expect((await runs()).map((r) => r.state)).toEqual(['verified'])
-  })
+  }, 20_000)
 
   it('while a run is in progress a roster writer is refused at once, it does not wait for the run', async () => {
     const c = await seedCustomer()

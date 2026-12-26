@@ -32,6 +32,7 @@ import {
   updateActionItem,
   protocolReferencesPoll,
   withdrawSubmission,
+  countPublishedProtocols,
 } from './protocol-db'
 import { ProtocolStatusChangedError } from './protocol-status-changed'
 
@@ -69,6 +70,27 @@ describe('createProtocol', () => {
     expect(result.id).toBe('proto-uuid')
     expect(result.status).toBe('draft')
     expect(mockSql).toHaveBeenCalledOnce()
+  })
+})
+
+describe('countPublishedProtocols', () => {
+  beforeEach(() => mockSql.mockReset())
+
+  // The number is said before a committee is opened or closed, so it counts what the portal would show:
+  // the published minutes of that one committee, no draft and no submitted ones.
+  it('counts the published minutes of one committee', async () => {
+    mockSql.mockResolvedValueOnce([{ count: 3 }])
+    expect(await countPublishedProtocols('comm-1')).toBe(3)
+    const [strings, ...values] = mockSql.mock.calls[0] as [TemplateStringsArray, ...unknown[]]
+    expect(strings.join('?').replace(/\s+/g, ' ').trim()).toBe(
+      "SELECT count(*)::int AS count FROM protocols WHERE committee_id = ? AND status = 'published'",
+    )
+    expect(values).toEqual(['comm-1'])
+  })
+
+  it('is 0 where no row comes back', async () => {
+    mockSql.mockResolvedValueOnce([])
+    expect(await countPublishedProtocols('comm-1')).toBe(0)
   })
 })
 

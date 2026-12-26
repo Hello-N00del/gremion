@@ -11,25 +11,43 @@
     structure,
     issues,
     note,
-    disabled
+    disabled,
+    priorsUnread = false
   }: {
     starts: readonly { id: string; label: string }[]
     structure: ReturnType<typeof structureView> | null
     issues: readonly Issue[]
     note: string
     disabled: boolean
+    /** the earlier creation requests could not be read as the page was drawn */
+    priorsUnread?: boolean
   } = $props()
 
   const rows = $derived(structure?.rows ?? [])
   // the top committee has no choice of its own: it is public
   const publicCount = $derived(rows.filter((r) => r.parentName === null || r.visibility === 'all_members').length)
 
-  // The number follows the choices as they are changed. It is written through its element, like the DPIA copy of the
-  // page: a value of the template that changed would be written over what the operator typed.
-  function recount(event: Event): void {
-    const list = event.currentTarget as HTMLElement
+  // As the script takes over the drawn page it writes the server's state on every radio button and check box, also over
+  // one that was clicked before it started. Those are noted here, before that, and put back when the script reaches the list of rows.
+  let early: [HTMLInputElement, boolean][] = []
+  $effect.pre(() => {
+    early = [...document.querySelectorAll<HTMLInputElement>('#struktur ol input')]
+      .filter((input) => input.checked !== input.defaultChecked)
+      .map((input) => [input, input.checked])
+  })
+
+  // The number follows the choices: as the script starts, and at every change. It is written through its element, like
+  // the DPIA copy of the page: a value of the template that changed would be written over what the operator typed.
+  function count(list: HTMLElement): void {
     const open = list.querySelectorAll('input[type="radio"][value="all_members"]:checked').length
     list.parentElement!.querySelector('[data-public]')!.textContent = String(1 + open)
+  }
+  const recount = (event: Event): void => count(event.currentTarget as HTMLElement)
+
+  function takeUp(list: HTMLElement): void {
+    for (const [input, checked] of early) input.checked = checked
+    early = []
+    count(list)
   }
 
   // drawn for a page without the script, where the number is that of the last answer
@@ -37,6 +55,13 @@
     node.hidden = true
   }
   const startChosen = $derived(structure?.start ?? 'single')
+  // an earlier customer that was posted stays in the list even where it is not on offer (their read can fail): a
+  // select without the entry would show, and send, the first one instead
+  const offered = $derived(
+    !startChosen.startsWith('like:') || starts.some((s) => s.id === startChosen)
+      ? starts
+      : [...starts, { id: startChosen, label: `Wie bei Mandant ${startChosen.slice('like:'.length)}` }]
+  )
   const issuesAt = (field: string) => issues.filter((i) => i.field === field)
   // those of the list and the starting point stand right above the button; those of a row are listed with a link to it
   const rowIssues = $derived(issues.filter((i) => i.field !== 'structure-list' && i.field !== 'structure-start'))
@@ -55,12 +80,15 @@
   <label>
     Ausgangspunkt
     <select id="structure-start" name="start" aria-invalid={invalid('structure-start')} aria-describedby={errorId('structure-start') ?? 'start-hint'}>
-      {#each starts as s (s.id)}
+      {#each offered as s (s.id)}
         <option value={s.id} selected={startChosen === s.id}>{s.label}</option>
       {/each}
     </select>
   </label>
   {@render fault('structure-start')}
+  {#if priorsUnread}
+    <p id="priors-unread" class="muted" role="status">Die früheren Anfragen können gerade nicht gelesen werden: die Auswahl „Wie bei Mandant X“ ist darum nicht vollständig (Details im Panel-Log).</p>
+  {/if}
   <p id="start-hint" class="muted">Wählen und „Liste übernehmen“ drücken. Eine eigene Liste wird dabei nie ersetzt, nur eine leere oder eine unverändert gebliebene Vorlage.</p>
   <label for="structure-list">Gremien: ein Name je Zeile, Einrückung heißt „darunter“</label>
   <textarea id="structure-list" name="list" rows="10" wrap="off" spellcheck="false" autocomplete="off" aria-invalid={invalid('structure-list')} aria-describedby={errorId('structure-list') ? 'err-structure-list list-hint' : 'list-hint'} value={structure?.list ?? ''}></textarea>
@@ -81,7 +109,7 @@
   {/if}
 
   {#if rows.length}
-    <p class="muted">Jedes Gremium unter dem obersten beginnt „Nicht öffentlich“; bei „Wie bei Mandant X“ bleibt, was dort beim Anlegen gewählt war. Auch von einem nicht öffentlichen Gremium sehen alle angemeldeten Personen den Namen und die Termine im Kalender.</p>
+    <p class="muted">Jedes Gremium unter dem obersten beginnt „Nicht öffentlich“. Füllt „Wie bei Mandant X“ die Liste, bleibt, was dort beim Anlegen gewählt war; eine selbst eingegebene Liste übernimmt davon nichts. Auch von einem nicht öffentlichen Gremium sehen alle angemeldeten Personen den Namen und die Termine im Kalender.</p>
     <p class="muted">Ämter: ein Titel je Zeile, keine Namen von Personen. Ämter beginnen ohne Rechte; Rechte werden später in der App vergeben. Ein Zeichen wie „-“, „•“ oder „&amp;“ mit Leerzeichen dahinter am Zeilenanfang gilt als Aufzählungszeichen und fällt weg. Chat-Räume und Dateiordner gibt es nur mit den Modulen Chat und Dateien oben; sie entstehen erst, wenn auf dem Host „gremion-services wire“ für den Mandanten gelaufen ist.</p>
     {#if rows.length > 1}
       <div class="all">
@@ -89,7 +117,7 @@
         <Button.Root type="submit" class="secondary" name="intent" value="all-closed" formnovalidate formaction="#struktur" {disabled}>Alle auf nicht öffentlich</Button.Root>
       </div>
     {/if}
-    <ol class="units" onchange={recount}>
+    <ol class="units" onchange={recount} use:takeUp>
       {#each rows as r, i (i)}
         <li class="depth-{Math.min(r.depth, 3)}">
           <fieldset class="unit">
