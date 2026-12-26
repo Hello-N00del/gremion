@@ -130,6 +130,15 @@ export async function recordResourceExternalId(
     WHERE org_unit_id = ${orgUnitId} AND subsystem = ${subsystem}`
 }
 
+/** The units whose row holds this external id for this subsystem. */
+export async function unitIdsHolding(subsystem: Subsystem, externalId: string): Promise<string[]> {
+  const rows = await getDb()<Array<{ org_unit_id: string }>>`
+    SELECT org_unit_id FROM provisioning_resources
+    WHERE subsystem = ${subsystem} AND external_id = ${externalId}
+    ORDER BY org_unit_id`
+  return rows.map((row) => row.org_unit_id)
+}
+
 /** Whether the row of ANOTHER unit holds this external id for this subsystem, whatever that row's status. */
 export async function resourceHeldByAnotherUnit(
   orgUnitId: string, subsystem: Subsystem, externalId: string, tx?: PgTransaction

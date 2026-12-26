@@ -168,6 +168,18 @@ room (entry "Poll").
   its end date has passed: then it stays ended.
 - **Withdrawing a vote.** A member can withdraw their vote. It leaves the count. The events of the
   earlier votes stay in the chat server.
+- **A date poll that enters its result.** A member of the committee that holds the room can choose,
+  when creating a poll, that the winning date is entered into the calendar, as long as the calendar is
+  switched on. The dialog says before sending for which committee it is entered, who can read it and that
+  nobody confirms it again. For such a poll the app keeps one row (room, poll, committee, the creator's
+  account id, and the chosen title, place and dates) and writes audit entries with ids and the outcome,
+  without title, answers or counts. When at least two people have voted, the date with the most votes is
+  entered after the end, as an event of the committee in the creator's name. It is never public; everybody
+  who is signed in can read its title, place and time, guests too. The room gets one message that names no
+  person and no vote count. Nothing is entered for a creator who has left the committee or whose account
+  is switched off, and the room is not told why. Deleting the poll before the end means nothing is
+  entered; an event already entered stays. The row falls under RC-MSG-ACTION of the
+  [retention catalogue](./compliance/retention-catalogue.md).
 - **Deleting a poll.** A poll is deleted like a message, by the same people (§1.1). Question and
   answers leave the view. The chat server treats the start event like a deleted message, and the end
   events of the poll too, so their question, answers and counts go the same way. These are the ends
