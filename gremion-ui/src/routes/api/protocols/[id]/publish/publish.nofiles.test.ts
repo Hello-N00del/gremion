@@ -38,6 +38,7 @@ vi.mock('$lib/server/protocols/public-rendition', async (orig) => ({
   readPublicBody: async () => ({ name: 'Finanzausschuss', isPublic: true }),
 }))
 
+import { odtOf } from '../../../../../../tests/helpers/odt'
 import { POST } from './+server'
 import { registerProtocolDocumentPort, _resetRuntimeRegistryForTests } from '$lib/server/modules/runtime-registry'
 import type { ProtocolDocumentPort } from '$lib/server/modules/runtime-registry'
@@ -123,7 +124,7 @@ describe('POST /api/protocols/[id]/publish - files off (F1)', () => {
   })
 
   it('ODT exists: the published body is the ODT conversion, not body_html', async () => {
-    h.downloadDraft.mockResolvedValue(Buffer.from('odt'))
+    h.downloadDraft.mockResolvedValue(odtOf('LAMPEA'))
     h.convert.mockResolvedValue('<p>aus ODT</p>')
     h.convertPdf.mockResolvedValue(Buffer.from('pdf'))
     h.publishFile.mockResolvedValue('/protocols/published/p1')
@@ -137,7 +138,7 @@ describe('POST /api/protocols/[id]/publish - files off (F1)', () => {
   })
 
   it('no orphan: PDF upload fails after the ODT was moved -> ODT is moved back, publish fails', async () => {
-    h.downloadDraft.mockResolvedValue(Buffer.from('odt'))
+    h.downloadDraft.mockResolvedValue(odtOf('LAMPEA'))
     h.convert.mockResolvedValue('<p>x</p>')
     h.convertPdf.mockResolvedValue(Buffer.from('pdf'))
     h.publishFile.mockResolvedValue('/protocols/published/p1')
@@ -150,7 +151,7 @@ describe('POST /api/protocols/[id]/publish - files off (F1)', () => {
   })
 
   it('no orphan: DB transaction fails after the ODT was moved -> ODT is moved back', async () => {
-    h.downloadDraft.mockResolvedValue(Buffer.from('odt'))
+    h.downloadDraft.mockResolvedValue(odtOf('LAMPEA'))
     h.convert.mockResolvedValue('<p>x</p>')
     h.convertPdf.mockResolvedValue(Buffer.from('pdf'))
     h.publishFile.mockResolvedValue('/protocols/published/p1')
@@ -163,7 +164,7 @@ describe('POST /api/protocols/[id]/publish - files off (F1)', () => {
   })
 
   it('COMMIT outcome unknown (throw after all statements ran): the ODT is NOT moved back', async () => {
-    h.downloadDraft.mockResolvedValue(Buffer.from('odt'))
+    h.downloadDraft.mockResolvedValue(odtOf('LAMPEA'))
     h.convert.mockResolvedValue('<p>x</p>')
     h.convertPdf.mockResolvedValue(Buffer.from('pdf'))
     h.publishFile.mockResolvedValue('/protocols/published/p1')

@@ -112,6 +112,7 @@ vi.mock('$lib/server/protocols/public-rendition', async (orig) => ({
   readPublicBody: async () => ({ name: 'Finanzausschuss', isPublic: true }),
 }))
 
+import { odtOf } from '../../../../../../tests/helpers/odt'
 import { POST } from './+server'
 import { UntalliedResolutionError } from '$lib/server/protocols/untallied-resolution'
 import {
@@ -221,7 +222,7 @@ describe('POST /api/protocols/[id]/publish — body_html sanitization', () => {
     mockGetPollWithOptions.mockResolvedValue(expiredPassingPoll)
     // #235 (defect 1): the genuine NextcloudClient surface is download()/upload().
     // download() returns a Response (the port buffers it); upload() returns void.
-    mockDownload = vi.fn().mockResolvedValue(new Response('odt'))
+    mockDownload = vi.fn().mockResolvedValue(new Response(new Uint8Array(odtOf('LAMPEA'))))
     mockUpload = vi.fn().mockResolvedValue(undefined)
     registerRealBodyPort()
     mockConvertOdtToHtml.mockResolvedValue('<p>default</p>')
