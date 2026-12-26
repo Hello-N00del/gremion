@@ -590,10 +590,13 @@ test('every source path the document cites exists and defines its function, and 
     'queues a second `channel.email.sent` event',
     'a consumer of that event can see it twice for one post',
     'The pass that loses the newsletter claim returns at once, with no status written and no event queued',
+    'writes nothing, unless it failed and someone on its list has not received the newsletter: then it writes `failed` and queues `send.failed`',
   ]) {
     assert.ok(leaf.includes(phrase), `the leaf step does not say: ${phrase}`)
   }
-  assert.match(read('modules/publishing/src/dispatch.ts'), /if \(!claimed\) \{\s*console\.info\([^]*?\bspan\.end\(\)\s*return\s*\}/, 'the lost newsletter claim no longer returns without a write')
+  const dispatch = read('modules/publishing/src/dispatch.ts')
+  assert.match(dispatch, /if \(!claimed\) \{\s*console\.info\([^]*?\bspan\.end\(\)\s*return null\s*\}/, 'the lost newsletter claim no longer returns without a write')
+  assert.match(dispatch, /=== 'sent'\) \{\s*let keep = outcome\.ok\s*if \(!outcome\.ok\) \{[^]*?keep = outcome\.addresses\.every\([^]*?if \(keep\) \{[^]*?return true\s*\}/, 'the rule for a pass that ends after the newsletter was sent changed: the leaf step describes it')
   const platform = flat(subsection(section(text, 'Hand procedures'), 'A release that carries a platform migration'))
   assert.ok(platform.includes('Between steps 3 and 4 the new release serves traffic on a platform schema that does not yet carry its migration'), 'the platform migration procedure does not warn about the interval between steps 3 and 4')
   assert.match(read('infra/host/lib/cd/adopt.sh'), /the platform step runs from the image of the active colour/, 'the adopt guard no longer refuses a platform migration for the active-colour reason')

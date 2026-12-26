@@ -3,7 +3,7 @@
 //   1. HTTP server (with all /api/v1/* routes + /healthz/tenants).
 //   2. Per-tenant scheduler tick (CalDAV drain; gated on SCHEDULER_ENABLED,
 //      default true — §D.3 step-0 cutover hold).
-//   3. Audit relay: every 30 s the outbox rows are delivered to the app over HTTP.
+//   3. Audit relay: about every 30 s the outbox rows are delivered to the app over HTTP.
 // Graceful shutdown (SIGTERM/SIGINT) stops all loops and the HTTP server.
 //
 // D6 (thin leaf): there is NO dispatch/mail pipeline here (that is the
@@ -105,7 +105,7 @@ async function main(): Promise<void> {
   })
 
   // ── Audit relay ──────────────────────────────────────────────────────────────
-  // Every 30 s each customer's outbox rows are delivered to the app of this colour (KERNEL_BASE_URL), one call
+  // About every 30 s each customer's outbox rows are delivered to the app of this colour (KERNEL_BASE_URL), one call
   // per row, under the rules in packages/ports/src/http-audit-publisher.ts. No message bus is involved.
   const send = httpAuditPublisher({ leaf: 'calendar', baseUrl: kernelBaseUrl, secret: secret ?? '' })
   const relay = startRelayLoop(() =>

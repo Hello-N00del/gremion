@@ -2,7 +2,7 @@
 // Process entrypoint for the newsletter leaf service. Boots:
 //   1. HTTP server (with all T9 API routes + /healthz/tenants).
 //   2. Per-tenant scheduler tick (gated on SCHEDULER_ENABLED, default true).
-//   3. Audit relay: every 30 s the outbox rows are delivered to the app over HTTP.
+//   3. Audit relay: about every 30 s the outbox rows are delivered to the app over HTTP.
 // Graceful shutdown (SIGTERM/SIGINT) stops all loops and the HTTP server.
 
 import { randomUUID } from 'node:crypto'
@@ -217,6 +217,7 @@ async function main(): Promise<void> {
             kernel,
             transport: kernelMailTransport(kernel),
             allowLoopbackLinks,
+            onlyIfDue: true,
             correlationId: corrId,
             tracer: makeTracer(corrId),
           }).catch((err) => {
@@ -235,7 +236,7 @@ async function main(): Promise<void> {
   })
 
   // ── Audit relay ──────────────────────────────────────────────────────────────
-  // Every 30 s each customer's outbox rows are delivered to the app of this colour (KERNEL_BASE_URL), one call
+  // About every 30 s each customer's outbox rows are delivered to the app of this colour (KERNEL_BASE_URL), one call
   // per row, under the rules in packages/ports/src/http-audit-publisher.ts. No message bus is involved.
   const send = httpAuditPublisher({ leaf: 'newsletter', baseUrl: kernelBaseUrl, secret: secret ?? '' })
   const relay = startRelayLoop(() =>

@@ -64,6 +64,7 @@ describe('httpAuditPublisher', () => {
   it.each([
     [200, 'delivered'],
     [204, 'delivered'],
+    [413, 'refused'],
     [422, 'refused'],
     [302, 'unavailable'],
     [400, 'unavailable'],
@@ -205,6 +206,7 @@ describe('deliverAuditRows', () => {
 describe('startRelayLoop', () => {
   it('never runs a tick beside the one before it, and runs again when that one has ended', async () => {
     vi.useFakeTimers()
+    vi.spyOn(Math, 'random').mockReturnValue(0.5) // the middle draw: a wait is the interval itself
     let started = 0
     let end!: () => void
     const loop = startRelayLoop(() => {
@@ -225,8 +227,23 @@ describe('startRelayLoop', () => {
     expect(started).toBe(2)
   })
 
+  it('draws each wait anew, from 25 to 35 seconds, so that services do not keep in step', async () => {
+    vi.useFakeTimers()
+    const draws = [0, 1, 0.5]
+    vi.spyOn(Math, 'random').mockImplementation(() => draws.shift() ?? 0.5)
+    const from = Date.now()
+    const started: number[] = []
+    const loop = startRelayLoop(async () => void started.push(Date.now() - from))
+
+    await vi.advanceTimersByTimeAsync(90_000)
+    loop.stop()
+
+    expect(started).toEqual([25_000, 60_000, 90_000])
+  })
+
   it('goes on after a tick that failed, and logs the class of the error only', async () => {
     vi.useFakeTimers()
+    vi.spyOn(Math, 'random').mockReturnValue(0.5)
     let started = 0
     const loop = startRelayLoop(async () => {
       started += 1
@@ -238,5 +255,19 @@ describe('startRelayLoop', () => {
 
     expect(started).toBe(2)
     expect(logged).toEqual(['[audit-relay] tick failed: RangeError', '[audit-relay] tick failed: RangeError'])
+  })
+
+  it('logs the code of a failed tick next to its class, and a code that is no string not at all', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(Math, 'random').mockReturnValue(0.5)
+    const codes: unknown[] = ['42501', 7]
+    const loop = startRelayLoop(async () => {
+      throw Object.assign(new Error(MARKER), { name: 'PostgresError', code: codes.shift() })
+    }, 1000)
+
+    await vi.advanceTimersByTimeAsync(2000)
+    loop.stop()
+
+    expect(logged).toEqual(['[audit-relay] tick failed: PostgresError 42501', '[audit-relay] tick failed: PostgresError'])
   })
 })

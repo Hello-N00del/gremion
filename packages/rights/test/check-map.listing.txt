@@ -28,6 +28,7 @@ gremion-ui/src/lib/components/layout/nav-schema.ts#nav:/files | files | files.us
 gremion-ui/src/lib/components/layout/nav-schema.ts#nav:/messages | messaging | messages.use | customer | hasRole member
 gremion-ui/src/lib/components/layout/nav-schema.ts#nav:/committees | kernel | idt.public.read | customer | any signed-in caller
 gremion-ui/src/lib/components/layout/nav-schema.ts#nav:/protokolle | kernel | idt.public.read | customer | any signed-in caller
+gremion-ui/src/lib/components/layout/nav-schema.ts#nav:/beschluesse | kernel | idt.public.read | customer | any signed-in caller
 gremion-ui/src/lib/components/layout/nav-schema.ts#nav:/portal | kernel | idt.portal.manage | customer | hasRole council-admin
 gremion-ui/src/lib/components/layout/nav-schema.ts#nav:/content | content | content.news.manage | customer | hasRole council-admin
 gremion-ui/src/lib/components/layout/nav-schema.ts#nav:/members | kernel | idt.members.view | customer | hasRole member

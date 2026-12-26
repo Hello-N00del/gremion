@@ -26,6 +26,10 @@ const state = vi.hoisted(() => ({
   unitIds: [] as string[],
   /** given-up rows the outbox takes up again; an Error: it cannot */
   revivable: [] as { org_unit_id: string; subsystem: string }[] | Error,
+  /** the unit's sign-in group as the ledger names it */
+  group: 'kc-group' as string | null,
+  /** another unit's row holds the folder of this unit too */
+  sharedFolder: false,
 }))
 
 vi.mock('$lib/server/db', () => ({ getDb: () => async () => state.unitIds.map((org_unit_id) => ({ org_unit_id })) }))
@@ -55,8 +59,12 @@ vi.mock('../../roster/kernel-read', () => ({
 vi.mock('../org-units-db', () => ({ getOrgUnit: async () => ({ id: 'unit' }) }))
 vi.mock('./ledger', () => ({
   GIVE_UP_AFTER_SECONDS: 24 * 3600,
-  getResource: async () => ({ external_id: 'kc-group' }),
+  getResource: async (_unit: string, subsystem: string) =>
+    subsystem === 'keycloak'
+      ? { external_id: state.group }
+      : (state.resources.find((r) => r.subsystem === subsystem) ?? null),
   getResources: async () => state.resources,
+  resourceHeldByAnotherUnit: async () => state.sharedFolder,
   markResourceFailed: vi.fn(async (_unit: string, subsystem: string, reason: string) => { state.marked.push(`${subsystem} ${reason}`) }),
 }))
 vi.mock('./mutex', () => ({ withUnitLock: async (_id: string, fn: () => Promise<unknown>) => fn() }))
@@ -80,6 +88,9 @@ vi.mock('./member-remove-guard', () => ({
 }))
 
 const { reconcileRemovals, reconcileRemovalsTick } = await import('./reconcile-removals')
+const { writeAuditEntry } = await import('$lib/server/audit-db')
+/** the words the pass wrote to the audit log, in order */
+const audited = () => vi.mocked(writeAuditEntry).mock.calls.map((c) => c[0].newValue)
 
 interface Hooks { remove?: (subject: string) => Promise<void> | void; add?: (subject: string) => Promise<void> | void }
 function fakes(inGroup: string[], hooks: Hooks = {}) {
@@ -95,6 +106,7 @@ function fakes(inGroup: string[], hooks: Hooks = {}) {
 const run = (inGroup: string[], hooks: Hooks = {}) => reconcileRemovals('unit', fakes(inGroup, hooks))
 
 beforeEach(() => {
+  vi.mocked(writeAuditEntry).mockClear()
   state.events.length = 0
   state.marked.length = 0
   for (const set of [state.ended, state.open, state.offices, state.enqueueFails, state.unreadable]) set.clear()
@@ -108,6 +120,8 @@ beforeEach(() => {
   state.source = 'kernel'
   state.unitIds = []
   state.revivable = []
+  state.group = 'kc-group'
+  state.sharedFolder = false
   state.ended.add('gone')
 })
 
@@ -249,5 +263,184 @@ describe('reconcileRemovalsTick: removals that had given up', () => {
     state.source = 'app'
     await reconcileRemovalsTick()
     expect(state.events).toEqual([])
+  })
+})
+
+// a file server that hangs answers each list only when the time limit of the request is up
+describe('reconcileRemovalsTick: a folder that cannot be listed', () => {
+  it('lists no further folder in that tick, goes on with the sign-in groups, and starts the next tick after that unit', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    state.unitIds = ['z1', 'z2', 'z3']
+    let hangs = true
+    let lists = 0
+    const f = fakes(['gone'])
+    const nextcloud = { listMembers: async () => { lists++; if (hangs) throw new Error('timed out'); return [] } }
+    const deps = { adapters: { ...(f.adapters as object), nextcloud } as never, kc: f.kc }
+
+    const first = await reconcileRemovalsTick(deps)
+    expect(lists).toBe(1)
+    expect(first.map((r) => [r.unitId, r.removed, r.failed])).toEqual([['z1', ['gone'], 1], ['z2', ['gone'], 0], ['z3', ['gone'], 0]])
+
+    // the units whose folder was not looked at come first now
+    hangs = false
+    const second = await reconcileRemovalsTick(deps)
+    expect(second.map((r) => r.unitId)).toEqual(['z2', 'z3', 'z1'])
+    expect(lists).toBe(4)
+    error.mockRestore()
+  })
+})
+
+// a membership can end while the person is in the unit's folder and not in its sign-in group (one of the two adds failed)
+describe('reconcileRemovals: the folder is looked at too', () => {
+  /** the pass with a sign-in group and a folder that list these people */
+  function withFolder(inGroup: string[], inFolder: string[] | Error) {
+    const f = fakes(inGroup)
+    const listed: string[] = []
+    const nextcloud = {
+      listMembers: async (externalId: string) => {
+        listed.push(externalId)
+        if (inFolder instanceof Error) throw inFolder
+        return inFolder
+      },
+    }
+    return { listed, adapters: { ...(f.adapters as object), nextcloud } as never, kc: f.kc }
+  }
+
+  it('a membership that has ended leaves the folder although the person is not in the sign-in group', async () => {
+    const f = withFolder([], ['gone'])
+    const report = await reconcileRemovals('unit', f)
+    expect(f.listed).toEqual(['7'])
+    expect(report).toMatchObject({ skipped: null, removed: [], queued: ['gone'], failed: 0 })
+    // no sign-in group call of any kind: the person is not in it
+    expect(state.events).toEqual(['queue gone matrix,nextcloud', 'due gone/matrix gone/nextcloud'])
+    // nothing has been removed yet, and the audit log says so
+    expect(audited()).toEqual(['unit:gone:queued'])
+  })
+
+  it('leaves alone who has a running or later membership, an office, or no membership that ever ended', async () => {
+    for (const s of ['running', 'later', 'officer']) state.ended.add(s)
+    state.open.add('running')
+    state.open.add('later')
+    state.offices.add('officer')
+    const report = await reconcileRemovals('unit', withFolder([], ['running', 'later', 'officer', 'added-by-hand']))
+    expect(report).toMatchObject({ queued: [], failed: 0 })
+    expect(state.events).toEqual([])
+  })
+
+  it('a person in both is taken out once', async () => {
+    const report = await reconcileRemovals('unit', withFolder(['gone'], ['gone']))
+    expect(report).toMatchObject({ removed: ['gone'], queued: [] })
+    expect(state.events).toEqual(['queue gone matrix,nextcloud', 'group-remove gone', 'due gone/matrix gone/nextcloud'])
+    expect(audited()).toEqual(['unit:gone:reconciled'])
+  })
+
+  it('writes nothing and reports nobody while a removal is on its way, or has run since the membership ended', async () => {
+    state.memberOps = ['matrix', 'nextcloud'].map((subsystem) => ({ user_keycloak_id: 'gone', subsystem, status: 'pending', first_failed_at: null }))
+    expect(await reconcileRemovals('unit', withFolder([], ['gone']))).toMatchObject({ queued: [], failed: 0 })
+    state.lastEnd.set('gone', new Date('2026-03-01T00:00:00Z'))
+    state.memberOps = state.memberOps.map((o) => ({ ...o, status: 'ok', updated_at: '2026-03-02T00:00:00Z' }))
+    // whoever is in the folder again after that was put there by hand
+    expect(await reconcileRemovals('unit', withFolder([], ['gone']))).toMatchObject({ queued: [] })
+    expect(state.events).toEqual([])
+  })
+
+  // a person put back by hand stays; a removal that did not hold looks the same, so it must not be silent
+  it('says once, naming the unit and nobody, that the folder holds a person whose removal is recorded as done', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    state.lastEnd.set('gone', new Date('2026-03-01T00:00:00Z'))
+    state.memberOps = ['matrix', 'nextcloud'].map((subsystem) => ({ user_keycloak_id: 'gone', subsystem, status: 'ok', first_failed_at: null, updated_at: '2026-03-02T00:00:00Z' }))
+    for (let visit = 0; visit < 3; visit++) {
+      expect(await reconcileRemovals('unit-put-back', withFolder([], ['gone']))).toMatchObject({ queued: [], failed: 0 })
+    }
+    expect(warn.mock.calls).toEqual([[expect.stringContaining('unit-put-back')]])
+    expect(String(warn.mock.calls[0]![0])).not.toContain('gone')
+    expect(state.events).toEqual([])
+    warn.mockRestore()
+  })
+
+  it('says it again for another person of the same unit', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const done = (user: string) => ({ user_keycloak_id: user, subsystem: 'nextcloud', status: 'ok', first_failed_at: null, updated_at: '2026-03-02T00:00:00Z' })
+    state.ended.add('former')
+    for (const user of ['gone', 'former']) state.lastEnd.set(user, new Date('2026-03-01T00:00:00Z'))
+    state.memberOps = [done('gone'), done('former')]
+    await reconcileRemovals('unit-two-people', withFolder([], ['gone']))
+    expect(warn).toHaveBeenCalledTimes(1)
+    for (let visit = 0; visit < 2; visit++) await reconcileRemovals('unit-two-people', withFolder([], ['gone', 'former']))
+    expect(warn).toHaveBeenCalledTimes(2)
+    expect(warn.mock.calls.flat().join(' ')).not.toMatch(/gone|former/)
+    warn.mockRestore()
+  })
+
+  it('says nothing of the kind while the removal from the folder is still to run', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    state.lastEnd.set('gone', new Date('2026-03-01T00:00:00Z'))
+    // the chat removal is done, the folder's is not: first waiting, then not yet written at all
+    const chatDone = { user_keycloak_id: 'gone', subsystem: 'matrix', status: 'ok', first_failed_at: null, updated_at: '2026-03-02T00:00:00Z' }
+    state.memberOps = [chatDone, { ...chatDone, subsystem: 'nextcloud', status: 'pending' }]
+    await reconcileRemovals('unit-on-the-way', withFolder([], ['gone']))
+    state.memberOps = [chatDone]
+    expect(await reconcileRemovals('unit-on-the-way', withFolder([], ['gone']))).toMatchObject({ queued: ['gone'] })
+    expect(warn).not.toHaveBeenCalled()
+    warn.mockRestore()
+  })
+
+  it('a folder that cannot be listed takes nobody out of it, and the sign-in group is handled as ever', async () => {
+    state.ended.add('folder-only')
+    const report = await reconcileRemovals('unit', withFolder(['gone'], new Error('nextcloud down')))
+    expect(report).toMatchObject({ removed: ['gone'], queued: [], failed: 1, reason: 'the folder could not be read: nextcloud down' })
+    expect(state.events).toEqual(['queue gone matrix,nextcloud', 'group-remove gone', 'due gone/matrix gone/nextcloud'])
+  })
+
+  it('the cause of a folder that cannot be listed names no unit and no account', async () => {
+    const cause = 'Nextcloud GET /ocs/v1.php/cloud/groups/ou-k-6f9619ff-8b86-4011-b42d-00c04fc964ff?format=json -> 503'
+    const report = await reconcileRemovals('unit', withFolder([], new Error(cause)))
+    expect(report.reason).toBe('the folder could not be read: Nextcloud GET /ocs/v1.php/cloud/groups/ou-k-<id>?format=json -> 503')
+  })
+
+  it('a placement that cannot be read leaves the person in the folder, and says so', async () => {
+    state.unreadable.add('gone')
+    const report = await reconcileRemovals('unit', withFolder([], ['gone']))
+    expect(report).toMatchObject({ queued: [], failed: 1, reason: 'idt unreachable for <subject>' })
+    expect(state.events).toEqual([])
+  })
+
+  // which of the people in it the other unit places is not asked here
+  it('a folder that another unit holds too is not listed', async () => {
+    state.sharedFolder = true
+    const f = withFolder([], ['gone'])
+    expect(await reconcileRemovals('unit', f)).toMatchObject({ queued: [], failed: 0 })
+    expect(f.listed).toEqual([])
+    expect(state.events).toEqual([])
+  })
+
+  it('a unit without a sign-in group still has its folder looked at', async () => {
+    state.group = null
+    const f = withFolder(['never-asked'], ['gone'])
+    const kc = { getGroupMembers: vi.fn() }
+    const report = await reconcileRemovals('unit', { adapters: f.adapters, kc: kc as never })
+    expect(report).toMatchObject({ skipped: null, queued: ['gone'] })
+    expect(kc.getGroupMembers).not.toHaveBeenCalled()
+  })
+
+  it('a unit with neither is left alone', async () => {
+    state.group = null
+    state.resources = [{ subsystem: 'matrix', external_id: '!room' }]
+    expect(await reconcileRemovals('unit', withFolder([], ['gone']))).toMatchObject({ skipped: 'no_group', queued: [] })
+    expect(state.events).toEqual([])
+  })
+
+  it('the folder shares the limit of the pass with the sign-in group', async () => {
+    state.ended.add('second')
+    state.ended.add('third')
+    const report = await reconcileRemovals('unit', { ...withFolder(['gone'], ['gone', 'second', 'third']), limit: 2 })
+    expect(report).toMatchObject({ removed: ['gone'], queued: ['second'], truncated: true })
+  })
+
+  it('people who need nothing do not use up the limit', async () => {
+    state.ended.add('waiting')
+    state.memberOps = ['matrix', 'nextcloud'].map((subsystem) => ({ user_keycloak_id: 'gone', subsystem, status: 'pending', first_failed_at: null }))
+    const report = await reconcileRemovals('unit', { ...withFolder([], ['gone', 'waiting']), limit: 1 })
+    expect(report).toMatchObject({ queued: ['waiting'], truncated: false })
   })
 })

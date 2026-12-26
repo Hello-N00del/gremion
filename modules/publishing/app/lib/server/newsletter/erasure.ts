@@ -16,9 +16,11 @@
 //            newsletter_audit: delivery evidence under the audit window (RC-NWS-ISSUE,
 //            RC-MAIL-EVID), (c) newsletters.created_by of newsletters the subject
 //            wrote. (a)-(c) are NOT reachable through the leaf's HTTP surface (the
-//            port exposes no pseudonymise operation for them); the leaf's own
-//            retention sweep ages them out. Named residual until the leaf offers an
-//            erase endpoint.
+//            port exposes no pseudonymise operation for them). By time, the leaf only
+//            removes send_tokens, 90 days after their newsletter was sent (its
+//            scheduler's weekly purge; those of a newsletter never marked sent stay).
+//            Nothing removes the other rows yet. Named residual until the leaf offers
+//            an erase endpoint.
 //   kept     (d) the leaf's outbox: as `actor`, the id of the person a send was made
 //            for (for the audit log). A delivered row is removed 7 days after the
 //            send, one still waiting stays until it is delivered.
@@ -41,15 +43,17 @@ export interface PublishingErasureDeps {
 const norm = (email: string) => email.trim().toLowerCase()
 
 const LEAF_RECORD =
-  'newsletter leaf database: not reachable through the leaf HTTP surface (no erase endpoint); aged out by the leaf retention sweep'
+  'newsletter leaf database: not reachable through the leaf HTTP surface (no erase endpoint)'
+const KEPT = `${LEAF_RECORD}; nothing removes these rows yet`
+const PURGED_BY_TIME = `${LEAF_RECORD}; removed 90 days after the newsletter was sent (those of a newsletter never marked sent stay)`
 
 /** What stays in the leaf (header (a)-(d)). The kernel cannot count it, hence rows: null. Never carries the subject. */
 export const PUBLISHING_RESIDUALS: readonly ErasureResidual[] = [
-  { table: 'unsubscribes', column: 'email', rows: null, reason: `${LEAF_RECORD}; suppression / consent evidence (RC-NWS-SUB)` },
-  { table: 'send_tokens', column: 'email', rows: null, reason: `${LEAF_RECORD}; delivery evidence (RC-MAIL-EVID)` },
-  { table: 'deliveries', column: 'email', rows: null, reason: `${LEAF_RECORD}; delivery evidence (RC-NWS-ISSUE, RC-MAIL-EVID)` },
-  { table: 'newsletter_audit', column: 'actor_sub', rows: null, reason: `${LEAF_RECORD}; delivery evidence (RC-MAIL-EVID)` },
-  { table: 'newsletters', column: 'created_by', rows: null, reason: `${LEAF_RECORD}; authorship of newsletters the subject wrote` },
+  { table: 'unsubscribes', column: 'email', rows: null, reason: `${KEPT}; suppression / consent evidence (RC-NWS-SUB)` },
+  { table: 'send_tokens', column: 'email', rows: null, reason: `${PURGED_BY_TIME}; delivery evidence (RC-MAIL-EVID)` },
+  { table: 'deliveries', column: 'email', rows: null, reason: `${KEPT}; delivery evidence (RC-NWS-ISSUE, RC-MAIL-EVID)` },
+  { table: 'newsletter_audit', column: 'actor_sub', rows: null, reason: `${KEPT}; delivery evidence (RC-MAIL-EVID)` },
+  { table: 'newsletters', column: 'created_by', rows: null, reason: `${KEPT}; authorship of newsletters the subject wrote` },
   {
     table: 'outbox',
     column: 'payload',

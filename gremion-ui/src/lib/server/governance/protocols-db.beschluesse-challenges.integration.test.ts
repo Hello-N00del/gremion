@@ -92,6 +92,27 @@ describe('beschluesse challenge read side (T6)', () => {
     })
   })
 
+  describe('what the register lists', () => {
+    it('every resolution of a published protocol, with its result, rule and protocol', async () => {
+      await seedPublishedProtocolWithResolutions(3)
+      const sql = getDb()
+      await sql`UPDATE protocol_resolutions SET result = 'rejected' WHERE sequence_nr = 2`
+      await sql`UPDATE protocol_resolutions SET result = 'withdrawn' WHERE sequence_nr = 3`
+      const [protocol] = await sql<{ id: string }[]>`SELECT id::text AS "id" FROM protocols`
+      const rows = await listBeschluesse()
+      expect(rows.map((r) => r.result)).toEqual(['passed', 'rejected', 'withdrawn'])
+      expect(rows.map((r) => r.requiredMajority)).toEqual(['simple', 'simple', 'simple'])
+      expect(new Set(rows.map((r) => r.protocolId))).toEqual(new Set([protocol!.id]))
+    })
+
+    it.each(['draft', 'submitted'])('nothing of a %s protocol', async (status) => {
+      await seedPublishedProtocolWithResolutions(2)
+      const sql = getDb()
+      await sql`UPDATE protocols SET status = ${status}`
+      expect(await listBeschluesse()).toEqual([])
+    })
+  })
+
   describe('listChallengesForBeschluesse (admin disposition data)', () => {
     it('returns each register row\'s challenges with disposition data', async () => {
       const [res1] = await seedPublishedProtocolWithResolutions(1)

@@ -11,8 +11,9 @@
 // What is exported:
 //   kernel   KERNEL_EXPORT_TABLES: org units, role definitions and
 //            assignments (+ history), committee membership, elections,
-//            caucuses, protocols with attendance, resolutions, action items
-//            and challenges, the audit log. config_store is NOT exported
+//            caucuses, protocols with their internal part and attendance,
+//            resolutions (with the copies released for the portal), action
+//            items and challenges, the audit log. config_store is NOT exported
 //            (it may hold credentials) and is listed under excluded_tables;
 //            so is every other base table of the kernel database that is not
 //            in the list (calendar, boards, notifications, ...), read from
@@ -64,8 +65,10 @@ export const KERNEL_EXPORT_TABLES = [
   'caucus',
   'caucus_membership',
   'protocols',
+  'protocol_internal',
   'protocol_attendance',
   'protocol_resolutions',
+  'portal_resolutions',
   'protocol_action_items',
   'resolution_challenges',
   'audit_log',

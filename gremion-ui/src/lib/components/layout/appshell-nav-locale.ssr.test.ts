@@ -71,13 +71,13 @@ async function shell(opts: { request: Locale; locale?: Locale; pageLocale?: Loca
 describe('the shell navigation follows the interface locale (server render)', () => {
   test('en: section and item labels are English', async () => {
     const html = await shell({ request: 'en', locale: 'en' })
-    for (const label of ['Workspace', 'Overview', 'Calendar', 'Tasks', 'Documents', 'Committees', 'Minutes &amp; resolutions', 'Settings', 'System status', 'Administration', 'Members']) {
+    for (const label of ['Workspace', 'Overview', 'Calendar', 'Tasks', 'Documents', 'Committees', 'Minutes', 'Resolutions', 'Settings', 'System status', 'Administration', 'Members']) {
       expect(html, label).toContain(`>${label}<`)
     }
     // The rail itself (the top bar's breadcrumbs are a separate area).
     const rail = html.slice(html.indexOf('<nav class="sb-nav'), html.indexOf('</nav>', html.indexOf('<nav class="sb-nav')))
     expect(rail.length).toBeGreaterThan(200)
-    for (const german of ['Arbeitsbereich', 'Übersicht', 'Kalender', 'Einstellungen', 'Systemstatus', 'Verwaltung', 'Mitglieder', 'Protokolle &amp; Beschlüsse']) {
+    for (const german of ['Arbeitsbereich', 'Übersicht', 'Kalender', 'Einstellungen', 'Systemstatus', 'Verwaltung', 'Mitglieder', 'Protokolle', 'Beschlüsse']) {
       expect(rail, german).not.toContain(`>${german}<`)
     }
   })

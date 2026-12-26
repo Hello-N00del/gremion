@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=README.md sha256=4403b534dc2a0f9362a44ce4b57923f6923cb06e421e440895c7a7e066ae0977 -->
+<!-- i18n-sync: source=README.md sha256=688ec9af008ce129f00c3c3e8d37b6ff3cdc52816b24e7b61d4a46a373f0c01d -->
 [English](./README.md) | **Deutsch**
 
 # publishing
@@ -46,14 +46,29 @@ Kernel-App (`app/routes/`):
 
 Leaf (`src/http/routes.ts`), Shared-Secret-Guard außer für `/healthz`: `/api/v1/lists` (und
 `/:id`, `/:id/members`, `/:id/members/:memberId`), `/api/v1/newsletters` (`GET`, `POST`,
-`/:id` GET und PATCH, `/:id/recipients` GET und PUT, `/:id/schedule`, `/:id/send`,
+`/:id` GET und PATCH, `/:id/recipients` GET und PUT, `/:id/schedule` POST und DELETE, `/:id/send`,
 `/:id/audit`), `POST /api/v1/unsubscribe`, `GET /api/v1/stats`, `GET /healthz/tenants`.
 
 Ein Newsletter ist erst `sent`, wenn er allen Empfängern zugestellt wurde. Schlägt der Versand an
 einen Empfänger fehl, bleibt dieser 15 Minuten lang reserviert. Ein Versand in dieser Zeit erreicht
 die übrigen, endet mit `failed` und lässt sich wiederholen; danach erreicht er auch den Rest. Eine
-Adresse, die der Mailserver dauerhaft ablehnt, hält den Newsletter deshalb auf `failed`.
-`/:id/schedule` antwortet mit 409, wenn ein Newsletter gerade verschickt wird oder verschickt wurde.
+Adresse, die der Mailserver dauerhaft ablehnt, hält den Newsletter deshalb auf `failed`. Ein
+Versand, der 30 Minuten dauert, wird als `failed` aufgegeben und kann neu gestartet werden, während
+der erste noch läuft. Keiner der beiden nennt ihn `sent`, solange der andere einen Empfänger
+hält, dem er noch nicht zugestellt hat. Hat einer ihn als `sent` abgeschlossen, bleibt er `sent`,
+außer der andere scheitert danach und jemand auf dessen Liste hat ihn nicht bekommen: Dann ist er
+`failed` und lässt sich erneut versenden.
+
+„Jetzt senden“ (`POST /:id/send`) reserviert den Newsletter, bevor es mit 202 antwortet. Wird er
+bereits verschickt oder wurde er nach Eingang der Anfrage zurückgenommen oder verlegt, lautet die
+Antwort 409, und niemand bekommt eine Mail. Nennt der Kernel nicht binnen 3 Sekunden eine brauchbare
+Link-Basis, lautet die Antwort 503, und der Newsletter bleibt, wie er war.
+
+Ein geplanter Newsletter lässt sich auf eine andere Zeit verlegen (`POST /:id/schedule`) oder zum
+Entwurf zurücknehmen (`DELETE /:id/schedule`), bis der Versand beginnt; danach antworten beide mit 409. Der
+Scheduler verschickt nur, was im Moment des Versandbeginns noch geplant und fällig ist. In der App
+laufen beide über `POST /api/newsletter/[id]/schedule`, wobei `scheduled_at: null` den Newsletter
+zurücknimmt, mit denselben Rechten wie das Planen.
 
 ## Migrationen
 

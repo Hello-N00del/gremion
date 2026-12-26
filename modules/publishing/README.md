@@ -45,14 +45,28 @@ Kernel app (`app/routes/`):
 
 Leaf (`src/http/routes.ts`), shared-secret guard except `/healthz`: `/api/v1/lists` (and
 `/:id`, `/:id/members`, `/:id/members/:memberId`), `/api/v1/newsletters` (`GET`, `POST`,
-`/:id` GET and PATCH, `/:id/recipients` GET and PUT, `/:id/schedule`, `/:id/send`,
+`/:id` GET and PATCH, `/:id/recipients` GET and PUT, `/:id/schedule` POST and DELETE, `/:id/send`,
 `/:id/audit`), `POST /api/v1/unsubscribe`, `GET /api/v1/stats`, `GET /healthz/tenants`.
 
 A newsletter is `sent` only when every recipient has been delivered. A send that failed for a
 recipient holds that recipient for 15 minutes. A send inside that time reaches the others, ends
 `failed` and can be repeated; after that time it reaches the rest. An address the mail server
-keeps refusing therefore keeps the newsletter `failed`. `/:id/schedule` answers 409 for a
-newsletter that is being sent or was sent.
+keeps refusing therefore keeps the newsletter `failed`. A send that takes 30 minutes is given up as
+`failed` and can be started again while the first one still runs. Neither calls it `sent` while
+the other holds a recipient it has not delivered to yet. Once one of them has finished it as `sent`,
+it stays `sent`, unless the other then fails and someone on its list has not received it: then it is
+`failed` and can be sent again.
+
+Send now (`POST /:id/send`) claims the newsletter before it answers 202. If the newsletter is
+already being sent, or was taken back or moved after the request arrived, it answers 409 and mails
+nobody. If the kernel gives no usable link base within 3 seconds, it answers 503 and the newsletter
+stays as it was.
+
+A scheduled newsletter can be moved to another time (`POST /:id/schedule`) or taken back to a
+draft (`DELETE /:id/schedule`) until sending begins; after that both answer 409. The scheduler
+sends only what is still scheduled and due at the moment it starts. In the app both go through
+`POST /api/newsletter/[id]/schedule`, where `scheduled_at: null` takes the newsletter back, with
+the same rights as scheduling.
 
 ## Migrations
 

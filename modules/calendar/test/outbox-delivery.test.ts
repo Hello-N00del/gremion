@@ -171,6 +171,20 @@ describe('runRelayPass', () => {
     expect(statuses()).toEqual(['ok', 'ok'])
   })
 
+  it('reads the due rows: new ones and refused ones whose back-off has run out, oldest first', async () => {
+    await runRelayPass(pool(), CUSTOMER, app(refused).send)
+
+    const due = statements.find((s) => /^SELECT .* FROM outbox /.test(s.text))!
+    expect(due.text).toContain(
+      "FROM outbox WHERE status = 'pending' " +
+        "OR (status = 'failed' AND (next_attempt_at IS NULL OR next_attempt_at <= now())) " +
+        'ORDER BY created_at LIMIT ?',
+    )
+    expect(due.values).toEqual([50])
+    // The time the WHERE waits for is the one a refusal sets.
+    expect(marks()[0]!.text).toContain('next_attempt_at = now() + make_interval(')
+  })
+
   it('has no time after which a row is given up', async () => {
     await runRelayPass(pool(), CUSTOMER, app().send)
 
