@@ -1363,6 +1363,19 @@
       ]
     },
     {
+      "site": "modules/messaging/app/lib/server/messages/poll-actions/target.ts#fn:meetingTarget:1",
+      "module": "messaging",
+      "right": "cal.event.create",
+      "scope": "customer",
+      "oldGate": "hasRole member",
+      "differingSubjects": 4,
+      "differingSetSha256": "d082de5d3cfbac082e6b5d0b9a06b4aeed6d2a01ce0a9d03d7638e1da7d91e9d",
+      "differences": [
+        { "subject": "participation: non_voting_helper in any unit", "old": true, "new": false },
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
       "site": "modules/messaging/app/routes/api/video/meeting-room/+server.ts#POST:POST:1",
       "module": "messaging",
       "right": "messages.use",
