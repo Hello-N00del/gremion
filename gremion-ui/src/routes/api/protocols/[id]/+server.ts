@@ -7,6 +7,7 @@ import {
   listAttendance, listResolutions, listActionItems, deleteProtocol,
 } from '$lib/server/protocols/protocol-db'
 import { sanitizeRichHtml } from '$lib/server/security/html-sanitize'
+import { removeMarkedText } from '$lib/server/protocols/struck-html'
 import { resolveTenantProtocolDocumentPort } from '$lib/server/protocols/document-port'
 import { requireUuidParams } from '$lib/server/protocols/route-ids'
 import { getOrgUnit } from '$lib/server/governance/org-units-db'
@@ -95,7 +96,8 @@ export async function PATCH(event: RequestEvent) {
   let bodyHtml: string | undefined
   if (typeof body.bodyHtml === 'string') {
     if (protocol.status !== 'draft') throw error(403, m['api.minutesTextCanOnly']())
-    bodyHtml = sanitizeRichHtml(body.bodyHtml)
+    // struck and deleted words go before the filter, which would drop the mark and keep them
+    bodyHtml = sanitizeRichHtml(removeMarkedText(body.bodyHtml))
   }
 
   const updated = await updateProtocol(protocol.id, {
