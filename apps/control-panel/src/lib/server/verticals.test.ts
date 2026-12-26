@@ -5,7 +5,8 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { VERTICAL_ID } from '../members'
-import { isKnownVertical, VERTICALS, verticalsOf } from './verticals'
+import { checkStructure, DEFAULT_STRUCTURE_KINDS } from '../structure-rules'
+import { isKnownVertical, startingPointsOf, STARTING_POINTS, VERTICALS, verticalsOf } from './verticals'
 
 const APP = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
 const DIR = join(APP, '..', '..', 'verticals')
@@ -44,5 +45,67 @@ describe('the verticals the panel offers', () => {
     expect(build).toBeGreaterThan(-1)
     expect(copy).toBeGreaterThan(-1)
     expect(copy).toBeLessThan(build)
+  })
+})
+
+describe('the starting points of a new customer', () => {
+  const json = (id: string, file: string) => JSON.parse(readFileSync(join(DIR, id, file), 'utf8'))
+  const startOf = (id: string) => json(id, (json(id, 'vertical.json') as { start: string }).start)
+
+  it('are one per vertical, read from the file its manifest names as the start', () => {
+    expect(STARTING_POINTS.map((p) => p.id)).toEqual(folders)
+    for (const p of STARTING_POINTS) {
+      const start = startOf(p.id) as { orgUnits: { name: string }[]; seats: { name: string }[]; orgSchema?: unknown }
+      expect(p.units.map((u) => u.name).sort(), p.id).toEqual(start.orgUnits.map((u) => u.name).sort())
+      expect(p.offices.map((o) => o.title), p.id).toEqual(start.seats.map((s) => s.name))
+      expect(p.kinds, p.id).toEqual(start.orgSchema ?? DEFAULT_STRUCTURE_KINDS)
+    }
+  })
+
+  it('each passes the rules as it stands, with chat and files on', () => {
+    for (const p of STARTING_POINTS) {
+      const checked = checkStructure({ start: p.id, units: p.units, offices: p.offices }, { kinds: p.kinds, messaging: true, files: true })
+      expect(checked.ok ? [] : checked.problems, p.id).toEqual([])
+      expect(p.units[0]!.parent, p.id).toBeNull()
+    }
+  })
+
+  it('puts a parent before its units whatever the order of the file, and reads the offices', () => {
+    const unit = (key: string, parentKey: string | null, over: Record<string, unknown> = {}) => ({
+      key, name: key.toUpperCase(), kind: parentKey === null ? 'council' : 'committee', parentKey, visibility: 'all_members' as 'all_members' | 'committee_only', wantsMatrixRoom: false, wantsNextcloudFolder: true, childTerm: null, ...over,
+    })
+    const [point] = startingPointsOf(
+      { '../verticals/zz/vertical.json': { id: 'zz', name: 'Z', start: 'start.json' } },
+      {
+        '../verticals/zz/start.json': {
+          orgUnits: [
+            unit('audit', 'board'),
+            unit('board', 'top', { visibility: 'committee_only', kindLabel: 'Panel', authority: 'advisory' }),
+            unit('top', null),
+            unit('circle', 'top', { kind: 'group', wantsNextcloudFolder: false }),
+          ],
+          seats: [
+            { orgUnitKey: 'board', name: 'Chair', electionMethod: 'helios', isElected: true },
+            { orgUnitKey: 'top', name: 'Clerk', electionMethod: 'manual', isElected: false },
+            // elected only where both say so
+            { orgUnitKey: 'top', name: 'Deputy', electionMethod: 'manual', isElected: true },
+            { orgUnitKey: 'top', name: 'Steward', electionMethod: 'helios', isElected: false },
+          ],
+        },
+      },
+    )
+    expect(point!.units.map((u) => [u.name, u.parent])).toEqual([['TOP', null], ['BOARD', 0], ['AUDIT', 1], ['CIRCLE', 0]])
+    expect(point!.units[3]).toMatchObject({ kind: 'group', folder: false })
+    expect(point!.units[1]).toEqual({ name: 'BOARD', kind: 'committee', parent: 0, visibility: 'committee_only', room: false, folder: true, childTerm: null, kindLabel: 'Panel', authority: 'advisory' })
+    expect(point!.offices).toEqual([
+      { unit: 1, title: 'Chair', by: 'election' },
+      { unit: 0, title: 'Clerk', by: 'appointment' },
+      { unit: 0, title: 'Deputy', by: 'appointment' },
+      { unit: 0, title: 'Steward', by: 'appointment' },
+    ])
+  })
+
+  it('a manifest that names a start file the build does not hold is refused', () => {
+    expect(() => startingPointsOf({ '../verticals/zz/vertical.json': { id: 'zz', name: 'Z', start: 'start.json' } }, {})).toThrow('verticals/zz')
   })
 })

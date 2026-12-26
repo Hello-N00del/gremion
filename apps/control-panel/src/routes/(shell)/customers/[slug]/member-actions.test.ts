@@ -70,6 +70,8 @@ let statusError: unknown = null
 let submitError: unknown = null
 /** When set, the panel has no platform database configured. */
 let noPlatformDb = false
+/** Whether a creation request of the customer carried committees; an error: that read throws it. */
+let createdWithOwn: boolean | Error = false
 const fakeSql = Object.assign(
   async (strings: TemplateStringsArray, ...vals: unknown[]) => {
     const text = strings.join('?')
@@ -78,6 +80,10 @@ const fakeSql = Object.assign(
       if (submitError) throw submitError
       submits.push(vals)
       return [{ id: '0192f0c4-0000-7000-8000-0000000000bb' }]
+    }
+    if (text.includes("args -> 'structure'")) {
+      if (createdWithOwn instanceof Error) throw createdWithOwn
+      return createdWithOwn ? [{ one: 1 }] : []
     }
     if (text.includes("IN ('queued'")) return rows.filter((r) => r.state === 'queued' || r.state === 'running')
     if (text.includes("kind = 'import_members'")) return newestImport ? [newestImport] : []
@@ -161,6 +167,7 @@ beforeEach(() => {
   submitError = null
   noPlatformDb = false
   wired = true
+  createdWithOwn = false
 })
 
 describe('the member section is shown only when an action can be queued', () => {
@@ -535,5 +542,42 @@ describe('a read that fails is said to fail (and logged), never turned into a fa
     expect(spy).toHaveBeenCalled()
     expect(logged(spy)).not.toContain(MARKER)
     spy.mockRestore()
+  })
+})
+describe('a customer created with committees of its own', () => {
+  it('the load says so, and a customer created without them keeps the seed offer', async () => {
+    expect((await loadFor()).memberSection.structured).toBe(false)
+    createdWithOwn = true
+    expect((await loadFor()).memberSection.structured).toBe(true)
+  })
+  it('seedVertical is refused, 409, and nothing is written: it would add the example committees', async () => {
+    createdWithOwn = true
+    const res = await act('seedVertical', { vertical: 'stura' })
+    expect(res.status).toBe(409)
+    expect(res.data.memberError).toContain('eigenen Gremien')
+    expect(submits).toHaveLength(0)
+  })
+  it('where that cannot be read, nothing is offered and nothing written', async () => {
+    createdWithOwn = Object.assign(new Error('x'), { code: '42501' })
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    expect((await loadFor()).memberSection.structured).toBeNull()
+    const res = await act('seedVertical', { vertical: 'stura' })
+    expect(res.status).toBe(503)
+    expect(submits).toHaveLength(0)
+    spy.mockRestore()
+  })
+  it('a member list is still checked and applied as for every customer', async () => {
+    createdWithOwn = true
+    await expect(act('importValidate', { vertical: 'stura', list: csvFile(CSV) })).rejects.toMatchObject({ status: 303 })
+  })
+  it('not wired yet: the warning names the step that brings rooms and folders, not the vertical', async () => {
+    createdWithOwn = true
+    wired = false
+    const { wiringWarning } = (await loadFor()).memberSection
+    expect(wiringWarning).toContain('gremion-services wire')
+    expect(wiringWarning).toContain('Chat-Räume und Dateiordner')
+    expect(wiringWarning).not.toContain('einspielen')
+    wired = true
+    expect((await loadFor()).memberSection.wiringWarning).toBeNull()
   })
 })
