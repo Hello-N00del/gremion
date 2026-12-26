@@ -179,13 +179,13 @@ async function queueOutsideRemovals(unitId: string, subject: string): Promise<{ 
   }
 }
 
-/** Customer and unit whose line below has been written: per process, so that it is not repeated on every visit. */
+/** Customer, unit and person whose line below has been written: per process and in memory only, so that it is not repeated on every visit. */
 const toldPutBack = new Set<string>()
 
 /** The folder holds a person whose removal from it is recorded as done since their membership ended. They are left there: put
  *  back by hand, which is allowed, or the removal did not hold, which only an operator can tell. No account id in the log. */
-function tellPutBack(unitId: string): void {
-  const key = `${requireTenant().id}/${unitId}`
+function tellPutBack(unitId: string, subject: string): void {
+  const key = `${requireTenant().id}/${unitId}/${subject}`
   if (toldPutBack.has(key)) return
   toldPutBack.add(key)
   console.warn(`[provisioning-reconcile] ${unitId}: the folder holds a person whose removal is recorded as done after their membership ended; they are left there`)
@@ -362,7 +362,7 @@ export async function reconcileRemovals(unitId: string, deps: ReconcileRemovalsD
         report.reason = reasonOf(err, [subject])
         continue
       }
-      if (outside.folderDone) tellPutBack(unitId)
+      if (outside.folderDone) tellPutBack(unitId, subject)
       const { rows } = outside
       // a row is on its way, or one has run since the membership ended (whoever is there again was put back by hand)
       if (rows.length === 0) continue

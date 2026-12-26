@@ -504,6 +504,15 @@ describe('NextcloudClient administration changes read the result code of the ans
     ['removeUserFromGroup of an account that is gone', 103, (c) => c.removeUserFromGroup('account-7', 'ou-1')],
     ['deleteGroupFolder of a folder that is gone', 404, (c) => c.deleteGroupFolder(7)]
   ]
+  // the group folder app answers a folder it does not know with HTTP 404 and no result code
+  it('deleteGroupFolder of a folder that is gone is a success when the answer is HTTP 404 too', async () => {
+    const answer = (status: number) =>
+      clientWithFetch((async () => new Response('{"message":"Groupfolder not found"}', { status })) as typeof fetch)
+    await expect(answer(404).deleteGroupFolder(7)).resolves.toBeUndefined()
+    await expect(answer(403).deleteGroupFolder(7)).rejects.toThrow(/403/)
+    await expect(answer(404).renameGroupFolder(7, 'Finance')).rejects.toThrow(/404/)
+  })
+
   it.each(alreadySo)('%s is a success (code %i)', async (_name, statuscode, change) => {
     await expect(change(answering(coded(statuscode)).client)).resolves.toBeUndefined()
   })

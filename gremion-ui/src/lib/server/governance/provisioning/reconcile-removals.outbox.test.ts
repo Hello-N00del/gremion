@@ -358,6 +358,20 @@ describe('reconcileRemovals: the folder is looked at too', () => {
     warn.mockRestore()
   })
 
+  it('says it again for another person of the same unit', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const done = (user: string) => ({ user_keycloak_id: user, subsystem: 'nextcloud', status: 'ok', first_failed_at: null, updated_at: '2026-03-02T00:00:00Z' })
+    state.ended.add('former')
+    for (const user of ['gone', 'former']) state.lastEnd.set(user, new Date('2026-03-01T00:00:00Z'))
+    state.memberOps = [done('gone'), done('former')]
+    await reconcileRemovals('unit-two-people', withFolder([], ['gone']))
+    expect(warn).toHaveBeenCalledTimes(1)
+    for (let visit = 0; visit < 2; visit++) await reconcileRemovals('unit-two-people', withFolder([], ['gone', 'former']))
+    expect(warn).toHaveBeenCalledTimes(2)
+    expect(warn.mock.calls.flat().join(' ')).not.toMatch(/gone|former/)
+    warn.mockRestore()
+  })
+
   it('says nothing of the kind while the removal from the folder is still to run', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     state.lastEnd.set('gone', new Date('2026-03-01T00:00:00Z'))

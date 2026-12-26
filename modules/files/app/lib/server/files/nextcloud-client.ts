@@ -226,7 +226,8 @@ export class NextcloudClient {
   /**
    * An administration call that changes something; returns the data of the answer. The OCS v1 endpoints and the group
    * folder routes answer a refusal with HTTP 200 and name it in the answer, so the result code is read there: 100 and
-   * 200 are success, as is a code in `alreadySo` (what the call asks for holds already). Anything else throws, an
+   * 200 are success, as is a code in `alreadySo` (what the call asks for holds already), also when it comes as the HTTP
+   * status: the group folder routes answer a folder they do not know that way. Anything else throws, an
    * answer without a code too. The error names `what` and the code and nothing else: a path can carry an account id,
    * and a text of the server could read as "not found", which the removal outbox passes over.
    */
@@ -236,7 +237,13 @@ export class NextcloudClient {
     path: string,
     opts: { headers?: Record<string, string>; body?: string; signal?: AbortSignal; alreadySo?: readonly number[] } = {}
   ): Promise<unknown> {
-    const res = await this.request(method, `${path}?format=json`, opts)
+    let res: Response
+    try {
+      res = await this.request(method, `${path}?format=json`, opts)
+    } catch (err) {
+      if (err instanceof NextcloudResponseError && opts.alreadySo?.includes(err.status)) return undefined
+      throw err
+    }
     const answer = (await res.json().catch(() => null)) as { ocs?: { meta?: { statuscode?: unknown }; data?: unknown } } | null
     const code = answer?.ocs?.meta?.statuscode
     if (typeof code !== 'number') throw new Error(`Nextcloud ${what}: the answer has no result code`)
