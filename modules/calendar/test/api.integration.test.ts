@@ -500,7 +500,7 @@ describe('removals that overlap another call', () => {
       ),
     )
 
-    expect(removed).toEqual([(before.body as { id: string }).id])
+    expect(removed.map((gone) => gone.id)).toEqual([(before.body as { id: string }).id])
     const left = await sql1<{ id: string }[]>`SELECT id FROM calendar_events WHERE external_id = 'ext-between'`
     expect(left.map((row) => row.id)).toEqual([between])
     const queued = await sql1<{ caldav_uid: string }[]>`
@@ -529,7 +529,7 @@ describe('removals that overlap another call', () => {
 
     // What the route does in its transaction: remove, then one message per removed id.
     const removed = await overlapping(sql1, async (tx) => {
-      const ids = await deleteEventsByExternalId(tx, 'helios', 'ext-twice')
+      const ids = (await deleteEventsByExternalId(tx, 'helios', 'ext-twice')).map((gone) => gone.id)
       for (const eventDbId of ids) {
         await enqueueOutbox(tx, 'event.deleted', { eventDbId, externalId: 'ext-twice' }, eventDbId)
       }

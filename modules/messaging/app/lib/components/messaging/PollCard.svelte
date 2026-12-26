@@ -1,11 +1,15 @@
 <script lang="ts">
   // One chat poll in the conversation: the question and its answers from the message, the result from the
-  // result route, and the own vote. Which counts and names there are is decided by the server.
+  // result route, and the own vote. Which counts and names there are is decided by the server, and so is what a
+  // date poll has still to do or has done with its result.
   import { onDestroy, onMount, tick, untrack } from 'svelte'
   import { toast } from 'svelte-sonner'
+  import { page } from '$app/state'
   import { t } from '$lib/i18n'
   import { currentIntlTag } from '$lib/i18n/format'
   import { Button } from '$lib/components/ui/button'
+  import { differsFromGermanTime } from './poll-meeting'
+  import type { NavItem } from '$lib/components/layout/nav-schema'
   import type { PollInfo } from '$lib/server/messages/polls/poll-events'
   import type { PollResult } from '$lib/server/messages/polls/poll-tally'
 
@@ -28,6 +32,9 @@
   // The longest single wait for the end of a poll. A browser cannot set a timer of more than about 24 days,
   // and a computer that slept notices the end within this.
   const END_STEP_MS = 60_000
+  // How often the card of an ended date poll asks for what happened, a minute apart. The job looks within two
+  // minutes of the end; a later entry shows when the conversation is opened again.
+  const ASK_AFTER_END = 10
 
   let result = $state.raw<PollResult | null>(null)
   // Whether the room was archived when the result on screen was asked for.
@@ -71,6 +78,45 @@
   const reason = (err: unknown) => (err instanceof Error ? err.message : String(err))
   // Something is chosen that is not the counted vote.
   const unsent = $derived(selected.length > 0 && !sameChoice(selected, mine))
+
+  // The navigation holds the pages this person may open.
+  const offers = (items: NavItem[], href: string): boolean =>
+    items.some((item) => (item.kind === 'item' ? item.href === href : offers(item.children, href)))
+  const calendarOpen = $derived(offers((page.data as { nav?: NavItem[] } | undefined)?.nav ?? [], '/calendar'))
+  const action = $derived(result?.action?.kind === 'meeting' ? result.action : null)
+  // The answers of a date poll are German time, the end below them is the viewer's own.
+  const germanTime = $derived(!!action && differsFromGermanTime([]))
+  // The one line about it. It names no person.
+  const actionLine = $derived.by(() => {
+    if (!action) return null
+    const { outcome, title } = action
+    if (!outcome) {
+      if (readonly) return $t('messaging.poll.actionArchived')
+      if (result?.ended) return title ? $t('messaging.poll.actionDoing', { title }) : $t('messaging.poll.actionCounting')
+      return title ? $t('messaging.poll.actionWill', { title }) : $t('messaging.poll.actionUnknown')
+    }
+    const when = poll.answers.find((answer) => answer.id === action.answerId)?.text
+    const nothing = $t('messaging.poll.actionNothing')
+    // The winning answer is kept before anything is written: only without one is it sure that nothing was entered.
+    const decided = action.answerId !== undefined
+    const chosen = when ? $t('messaging.poll.actionChosen', { when }) : null
+    const look = $t('messaging.poll.actionLook')
+    const all = (...parts: (string | null)[]) => parts.filter(Boolean).join(' ')
+    switch (outcome) {
+      case 'entered': return when ? $t('messaging.poll.actionEntered', { when }) : $t('messaging.poll.actionEnteredNoDate')
+      case 'too_few': return `${$t('messaging.poll.actionTooFew')} ${nothing}`
+      case 'room_gone': return all($t('messaging.poll.actionRoomGone'), ...(decided ? [chosen, look] : [nothing]))
+      case 'no_result': return `${$t('messaging.poll.actionNoResult')} ${nothing}`
+      case 'past': return when ? `${$t('messaging.poll.actionPast', { when })} ${nothing}` : nothing
+      case 'module_off': return all(chosen, $t('messaging.poll.actionModuleOff'))
+      case 'failed': return when ? $t('messaging.poll.actionFailed', { when }) : look
+      case 'not_entered': return when ? $t('messaging.poll.actionNotEntered', { when }) : nothing
+      default: return decided ? all(chosen, look) : nothing
+    }
+  })
+  const actionLink = $derived(action?.outcome === 'entered' && action.day && calendarOpen ? `/calendar?date=${encodeURIComponent(action.day)}` : null)
+  // The job enters the date a little after the end, and nothing in the conversation says when.
+  const stillToCome = $derived(!readonly && !!result?.ended && !!action && !action.outcome)
 
   /** The element that scrolls the card. */
   function scroller(): Element {
@@ -294,6 +340,16 @@
     return () => clearTimeout(wait)
   })
 
+  $effect(() => {
+    if (!stillToCome) return
+    let asked = 0
+    const wait = setInterval(() => {
+      if (++asked === ASK_AFTER_END) clearInterval(wait)
+      void load()
+    }, END_STEP_MS)
+    return () => clearInterval(wait)
+  })
+
   // The first values are asked for when the card appears; only later changes count.
   let seenRefresh = untrack(() => refresh)
   let seenReadonly = untrack(() => readonly)
@@ -327,12 +383,18 @@
        was. With a result it stands at the end, below everything that can be pressed. -->
   {#if failed && !result}{@render loadFailed()}{/if}
   <!-- inert: while the question about the end is open it may cover answers, and no vote is taken. -->
-  <fieldset inert={controls && confirming} aria-describedby={poll.showVoters ? `${uid}-with-names` : undefined}>
+  <fieldset
+    inert={controls && confirming}
+    aria-describedby={[poll.showVoters && `${uid}-with-names`, germanTime && `${uid}-zone`, actionLine && `${uid}-action`].filter(Boolean).join(' ') || undefined}
+  >
     <legend>{poll.question}</legend>
     {#if poll.showVoters}
       <p class="poll-note" id="{uid}-with-names">
         {poll.hidden ? $t('messaging.poll.namesShownWithResult') : $t('messaging.poll.namesShown')}
       </p>
+    {/if}
+    {#if germanTime}
+      <p class="poll-note" id="{uid}-zone">{$t('messaging.poll.actionZone')}</p>
     {/if}
     <ul>
       {#each poll.answers as answer, i (answer.id)}
@@ -383,6 +445,13 @@
   {/if}
   {#if result && !result.ended && !result.hidden && readonly}
     <p class="poll-note">{$t('messaging.poll.archivedNotEnded')}</p>
+  {/if}
+  <!-- Above the buttons: what will happen is read before the vote. -->
+  {#if actionLine}
+    <p class="poll-action" id="{uid}-action">
+      {actionLine}
+      {#if actionLink}<a href={actionLink}>{$t('messaging.poll.actionLink')}</a>{/if}
+    </p>
   {/if}
 
   {#if open && (result || !failed)}
@@ -560,6 +629,20 @@
   .poll-voters,
   .poll-until {
     min-height: 1.5em;
+  }
+  .poll-action {
+    margin: 0;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    font-size: 12.5px;
+  }
+  .poll-action a {
+    display: inline-block;
+    /* A target of its own for a finger. */
+    min-height: 24px;
+    color: var(--accent-ink, var(--accent));
+    text-decoration: underline;
   }
   .poll-ended {
     margin-left: 8px;

@@ -52,7 +52,7 @@ const isModuleSlot = (e: NavTemplateEntry): e is ModuleNavSlot =>
   'slot' in e && e.slot === 'module';
 
 // The kernel rail: the governance core (the workspace overview, the Gremien section with
-// committees + protokolle/beschlüsse, the portal admin, the Verwaltung section) plus the rail entries of the
+// committees, protokolle and beschlüsse, the portal admin, the Verwaltung section) plus the rail entries of the
 // module halves the build composes (TASK-205: calendar, tasks, files, chat inline in Arbeitsbereich as in the
 // source; the votes and Räume entries at `{ slot:'module' }` anchors that resolve to nothing when the module
 // is absent). Entries of modules that are not built (finance, vault) are not declared here;
@@ -81,15 +81,14 @@ export const baseNavSchema: NavTemplateEntry[] = [
     { kind: 'item', href: '/messages',  label: 'Chat',          icon: 'chat',      role: Role.Member, badge: 'unread', moduleId: 'messages' },
   ] },
   { kind: 'section', label: 'Gremien', termKey: 'gremien', children: [
-    // committees + protokolle are guest-readable (council structure is
+    // committees, protokolle and beschlüsse are guest-readable (council structure is
     // transparent to any visitor), so the whole Gremien section surfaces for a
     // guest.
     // #289: the committees rail label re-terms per tenant (Ausschüsse & Fraktionen
     // for a Gemeinderat); StuRa tenant #1 has no override → 'Gremien & Referate'.
     { kind: 'item', href: '/committees',  label: 'Gremien & Referate',     icon: 'users', role: Role.Guest, termKey: 'navCommittees' },
-    // Merged: the dedicated /beschluesse route still exists, but Protokolle and
-    // Beschlüsse share one rail entry (Protokolle's landing surfaces both).
-    { kind: 'item', href: '/protokolle',  label: 'Protokolle & Beschlüsse', icon: 'file', role: Role.Guest },
+    { kind: 'item', href: '/protokolle',  label: 'Protokolle', icon: 'file', role: Role.Guest },
+    { kind: 'item', href: '/beschluesse', label: 'Beschlüsse', icon: 'check', role: Role.Guest },
     // The votes module owns the merged /votes rail entry (Abstimmungen + Umfragen + Wahlen); spliced in here.
     // A votes-OFF tenant has no entry; an elections-OFF tenant still has it (polls only).
     { slot: 'module', moduleId: 'votes' },

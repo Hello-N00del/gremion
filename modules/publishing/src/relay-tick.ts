@@ -6,8 +6,8 @@
 // whose store refuses (TenantIdentityMismatchError, a pool that cannot open, ...)
 // threw out of the loop and the tenants listed AFTER it were never drained that
 // tick: one bad tenant starved the rest of the fleet. Each tenant now has its own
-// try/catch, so a refusal is logged (the tenant id and the error class only - the
-// message of a refusal can carry the slug) and the loop moves on.
+// try/catch, so a refusal is logged (the tenant id, the error class and its code
+// only - the message of a refusal can carry the slug) and the loop moves on.
 //
 // A failure of listTenants() itself is NOT swallowed here: no tenant can be
 // processed without the list, and the caller's tick-level handler logs it.
@@ -19,7 +19,7 @@ export interface RelayTickDeps {
   listTenants(): Promise<TenantRef[]>
   /** The tenant's own store (production: the injected storeFor). May throw per tenant. */
   storeFn(tenant: TenantRef): Promise<Sql>
-  /** One relay pass for the tenant (production: runRelayPass on the broker). */
+  /** One relay pass for the tenant (production: runRelayPass, which sends the due rows to the app). */
   pass(sql: Sql, tenant: TenantRef): Promise<unknown>
 }
 
@@ -31,9 +31,12 @@ export async function runRelayTick(deps: RelayTickDeps): Promise<void> {
       const sql = await deps.storeFn(tenant)
       await deps.pass(sql, tenant)
     } catch (err) {
+      // The code is a database's SQLSTATE, or the constant of a refusal.
+      const code = (err as { code?: unknown } | null)?.code
       console.warn(
         `[relay] tenant ${tenant.id} skipped this tick:`,
         err instanceof Error ? err.name : 'non-Error throw',
+        ...(typeof code === 'string' ? [code] : []),
       )
     }
   }

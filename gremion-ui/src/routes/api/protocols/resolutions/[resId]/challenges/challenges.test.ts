@@ -189,6 +189,16 @@ describe('POST /api/protocols/resolutions/[resId]/challenges — member files a 
     })
   })
 
+  it.each(['draft', 'submitted'])('a member off the roster is told there is no such resolution while the minutes are %s', async (status) => {
+    h.getProtocol.mockResolvedValue({ id: 'p-1', committee_id: 'c-1', status })
+    await expect(POST(postEvent({ grounds: 'Verstoß gegen §7' }))).rejects.toMatchObject({ status: 404 })
+    expect(h.fileChallenge).not.toHaveBeenCalled()
+    // a person on the roster reads them, and the service's own rule about adoption answers
+    h.isMemberOf.mockResolvedValue(true)
+    h.fileChallenge.mockRejectedValueOnce(new ResolutionNotAdoptedError('123e4567-e89b-12d3-a456-426614174002'))
+    await expect(POST(postEvent({ grounds: 'Verstoß gegen §7' }))).rejects.toMatchObject({ status: 403 })
+  })
+
   it('(g) filing against a resolution that was never adopted → 403', async () => {
     // #437: only an ADOPTED resolution can be contested. The service refuses
     // when decided_at IS NULL (protocol still draft/submitted); the route must

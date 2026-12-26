@@ -5,9 +5,15 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 //   - a different member may not
 //   - only a submitted protocol can be withdrawn
 //   - the write is the single guarded statement of withdrawSubmission (it clears the submitter)
+//   - the answer carries the record only for somebody who may read the draft it becomes
 
 const h = vi.hoisted(() => ({
-  getProtocol: vi.fn(), withdraw: vi.fn(), isAdmin: vi.fn(),
+  getProtocol: vi.fn(), withdraw: vi.fn(), isAdmin: vi.fn(), isMemberOf: vi.fn(),
+}))
+vi.mock('$lib/server/governance/org-units-db', () => ({
+  getOrgUnit: vi.fn(async (id: string) => ({ id, visibility: 'all_members' })),
+  isMemberOf: h.isMemberOf,
+  getOrgUnitIdsForUser: vi.fn(),
 }))
 vi.mock('$lib/server/protocols/protocol-db', () => ({
   getProtocol: h.getProtocol, withdrawSubmission: h.withdraw,
@@ -37,6 +43,7 @@ describe('POST /api/protocols/[id]/withdraw', () => {
   beforeEach(() => {
     Object.values(h).forEach((m) => m.mockReset())
     h.isAdmin.mockReturnValue(false)
+    h.isMemberOf.mockResolvedValue(true)
     h.getProtocol.mockResolvedValue(submitted)
     h.withdraw.mockResolvedValue({ ...submitted, status: 'draft', submitted_by: null, submitted_at: null })
   })
@@ -48,6 +55,24 @@ describe('POST /api/protocols/[id]/withdraw', () => {
     expect(body.protocol.status).toBe('draft')
     expect(body.protocol.submitted_by).toBeNull()
     expect(h.withdraw).toHaveBeenCalledWith('p1', 'submitter')
+  })
+
+  it('gives a submitter who is no longer on the roster the new state and nothing of the record', async () => {
+    h.isMemberOf.mockResolvedValue(false)
+    h.withdraw.mockResolvedValue({ ...submitted, status: 'draft', submitted_by: null, body_html: '<p>internal</p>' })
+    const res = await POST(ev('submitter'))
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ protocol: { id: 'p1', status: 'draft' } })
+    expect(h.withdraw).toHaveBeenCalledWith('p1', 'submitter')
+  })
+
+  it('answers with the state alone when the roster cannot be read after the withdrawal', async () => {
+    h.isMemberOf.mockRejectedValue(new Error('down'))
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const res = await POST(ev('submitter'))
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ protocol: { id: 'p1', status: 'draft' } })
+    logged.mockRestore()
   })
 
   it('lets an admin withdraw a protocol somebody else submitted', async () => {

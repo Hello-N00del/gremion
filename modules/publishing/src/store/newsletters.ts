@@ -187,18 +187,92 @@ export async function claimNewsletterForSending(sql: Sql, id: number): Promise<b
 }
 
 /**
- * Schedule a newsletter, unless it is being sent or was sent. The status check and the write are one
- * statement, so a send that starts or finishes in between is not overwritten. False when refused.
+ * The scheduler's claim: as claimNewsletterForSending, but only for a newsletter that is still
+ * scheduled and due. The scheduler reads the due list first and claims later; one that was taken back
+ * or moved in between is not sent.
+ */
+export async function claimDueNewsletter(sql: Sql, id: number): Promise<boolean> {
+  const rows = await sql<{ id: number }[]>`
+    UPDATE newsletters
+    SET status = 'sending'
+    WHERE id = ${id}
+      AND status = 'scheduled' AND scheduled_at <= now()
+    RETURNING id
+  `
+  return rows.length > 0
+}
+
+/** A newsletter's status, and which version of its row that was read from. */
+export interface SendState {
+  status: Newsletter['status']
+  /** updated_at as the database writes it (a Date would drop the microseconds); bumped by every UPDATE. */
+  version: string
+}
+
+export async function getSendState(sql: Sql, id: number): Promise<SendState | null> {
+  const rows = await sql<SendState[]>`
+    SELECT status, updated_at::text AS version FROM newsletters WHERE id = ${id}
+  `
+  return rows[0] ?? null
+}
+
+/**
+ * Send now's claim: as claimNewsletterForSending, but only while the row is still the version seen
+ * when the request arrived. One that was taken back, moved or otherwise written since is not sent.
+ */
+export async function claimUnchangedNewsletter(sql: Sql, id: number, seen: SendState): Promise<boolean> {
+  const rows = await sql<{ id: number }[]>`
+    UPDATE newsletters
+    SET status = 'sending'
+    WHERE id = ${id}
+      AND status NOT IN ('sending', 'sent')
+      AND updated_at::text = ${seen.version}
+    RETURNING id
+  `
+  return rows.length > 0
+}
+
+/**
+ * Schedule a draft, or move a scheduled newsletter to another time. The status check and the write are
+ * one statement, so it is refused once sending has begun, also if that happens in between. False when
+ * refused.
  */
 export async function scheduleNewsletter(sql: Sql, id: number, scheduledAt: string): Promise<boolean> {
   const rows = await sql<{ id: number }[]>`
     UPDATE newsletters
     SET status = 'scheduled', scheduled_at = ${scheduledAt}
     WHERE id = ${id}
-      AND status NOT IN ('sending', 'sent')
+      AND status IN ('draft', 'scheduled')
     RETURNING id
   `
   return rows.length > 0
+}
+
+/**
+ * Take a scheduled newsletter back to a draft. One statement against the same row as the claims for
+ * sending, so of a take-back and a claim exactly one wins. False when the newsletter is not scheduled
+ * (any more).
+ */
+export async function unscheduleNewsletter(sql: Sql, id: number): Promise<boolean> {
+  const rows = await sql<{ id: number }[]>`
+    UPDATE newsletters
+    SET status = 'draft', scheduled_at = NULL, error = NULL
+    WHERE id = ${id}
+      AND status = 'scheduled'
+    RETURNING id
+  `
+  return rows.length > 0
+}
+
+/**
+ * The newsletter's status, with its row locked until the transaction ends. A send pass reads it this
+ * way before it writes its outcome, so two passes that end at once write one after the other.
+ */
+export async function lockNewsletterStatus(sql: Sql, id: number): Promise<Newsletter['status'] | null> {
+  const rows = await sql<{ status: Newsletter['status'] }[]>`
+    SELECT status FROM newsletters WHERE id = ${id} FOR UPDATE
+  `
+  return rows[0]?.status ?? null
 }
 
 /**

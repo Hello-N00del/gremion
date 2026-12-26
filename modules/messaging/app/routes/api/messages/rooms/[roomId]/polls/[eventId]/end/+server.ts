@@ -5,6 +5,7 @@ import { json } from '@sveltejs/kit'
 import type { RequestHandler } from './$types'
 import { pollEndContent } from '$lib/server/messages/polls/poll-content'
 import { POLL_END } from '$lib/server/messages/polls/poll-events'
+import { wakeAction } from '$lib/server/messages/poll-actions/state'
 import { chatFailure, joinedPoll, pollCaller, refuse, resultAfterSending } from '$lib/server/messages/polls/poll-request'
 import { buildPollResult } from '$lib/server/messages/polls/poll-result'
 import { tallyPoll } from '$lib/server/messages/polls/poll-tally'
@@ -21,7 +22,7 @@ export const POST: RequestHandler = async (event) => {
     if (data instanceof Response) return data
     if (data.sender !== userId) return refuse(403, 'forbidden')
     // Ended already: nothing to send, the answer is its result.
-    if (data.endedAt !== null) return json({ success: true, data: await buildPollResult(data, userId, roomId) })
+    if (data.endedAt !== null) return json({ success: true, data: await buildPollResult(data, userId, roomId, eventId) })
 
     // The text of the end event needs the counts before the end exists. The third argument of tallyPoll makes
     // the result visible, also for a hidden poll, which is right because this call ends the poll. Only the
@@ -32,5 +33,7 @@ export const POST: RequestHandler = async (event) => {
   } catch (err) {
     return chatFailure(err)
   }
+  // A poll with an action is carried out as soon as it is over.
+  await wakeAction(roomId, eventId)
   return resultAfterSending(caller, roomId, eventId)
 }

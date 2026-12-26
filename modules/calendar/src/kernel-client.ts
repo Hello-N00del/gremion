@@ -15,8 +15,9 @@
 // NEXTCLOUD_ADMIN_PASSWORD / CALDAV_SHARED_USER / CALDAV_SHARED_CALENDAR) — it
 // does NOT import the kernel's files/nextcloud-client, and it does NOT call
 // back into the kernel to push/pull calendar data. There is therefore no
-// render/resolveGroup/sendMail/portalPublish method on this client, and no
-// callback route on the kernel side for calendar to hit.
+// render/resolveGroup/sendMail/portalPublish method on this client. The one
+// call the leaf makes to the app, the audit relay (relay.ts), does not go
+// through it.
 //
 // What THIS file exists for: the header-plumbing seam, kept identical in SHAPE
 // to newsletter's (so a future kernel callback — if one is ever needed — slots in

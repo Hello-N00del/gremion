@@ -1861,7 +1861,7 @@ check('n2 the migrations ledger lists every shipped file and calls none of them 
 // F1-FIX-02-K: 0059, the INV-1 chain anchor (the product numbers its own port
 // of the same fix separately).
 // TRD-196: 0060, the per-module erasure report, is written here too (not ported).
-const KERNEL_ONLY_DATA_PLANE_FILES = ['0059_audit_log_chain_anchor.sql', '0060_erasure_report.sql', '0061_audit_log_actor_uuid_check.sql', '0062_vorstand_role_backfill.sql', '0063_module_switch_request.sql', '0064_module_karenz.sql', '0065_module_switch_pending.sql', '0066_board_location.sql', '0067_protocol_approval.sql', '0068_rollout_and_shadow.sql', '0069_audit_scope_index.sql', '0070_member_invite.sql', '0071_public_reader_rows.sql', '0072_public_reader_columns.sql', '0073_term_reminder_sent.sql', '0074_poll_action.sql']
+const KERNEL_ONLY_DATA_PLANE_FILES = ['0059_audit_log_chain_anchor.sql', '0060_erasure_report.sql', '0061_audit_log_actor_uuid_check.sql', '0062_vorstand_role_backfill.sql', '0063_module_switch_request.sql', '0064_module_karenz.sql', '0065_module_switch_pending.sql', '0066_board_location.sql', '0067_protocol_approval.sql', '0068_rollout_and_shadow.sql', '0069_audit_scope_index.sql', '0070_member_invite.sql', '0071_public_reader_rows.sql', '0072_public_reader_columns.sql', '0073_term_reminder_sent.sql', '0074_poll_action.sql', '0075_portal_resolutions_and_internal_minutes.sql']
 
 check('n3 the "absent from the kernel" arithmetic is the product chain minus what ships', () => {
   const wrong = []

@@ -492,6 +492,33 @@ describe('nextcloud subsystem', () => {
     expect(nc.membership).toEqual([['uuid-1', 'ou-k1-abc'], ['uuid-2', 'ou-k1-abc']])
   })
 
+  it('listMembers answers who is in the group the row records, and fails where that cannot be read', async () => {
+    const nc = fakeNc()
+    nc.inGroup.set('ou-k1-abc', new Set(['uuid-1', 'uuid-2']))
+    await expect(subsystem(nc).listMembers!('77:ou-k1-abc')).resolves.toEqual(['uuid-1', 'uuid-2'])
+    nc.listGroupMembers = async () => { throw new Error('Nextcloud group members: no answer') }
+    await expect(subsystem(nc).listMembers!('77:ou-k1-abc')).rejects.toThrow('no answer')
+  })
+
+  it('logs every person who could not be added, without an account id, and throws the first failure', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const nc = fakeNc()
+    const add = nc.addUserToGroup.bind(nc)
+    nc.addUserToGroup = async (u: string, g: string) => {
+      if (u === 'uuid-1') throw new NextcloudResponseError({ method: 'POST', path: '/users/uuid-1/groups', status: 500, contentType: null, bodySnippet: 'uuid-1' })
+      // an error of another service may quote the account in its text
+      if (u === 'uuid-3') throw new TypeError('no answer for /users/uuid-3, uuid-3 unknown')
+      await add(u, g)
+    }
+    await expect(subsystem(nc).reconcileMembers('77:ou-k1-abc', ['uuid-1', 'uuid-2', 'uuid-3'])).rejects.toThrow('500')
+    expect(nc.membership).toEqual([['uuid-2', 'ou-k1-abc']])
+    const line = '[nextcloud] group folder 77: adding an account to its group failed'
+    expect(log.mock.calls).toEqual([
+      [line, { error: 'NextcloudResponseError', status: 500 }],
+      [line, { error: 'TypeError', message: 'no answer for /users/<account>, <account> unknown' }],
+    ])
+  })
+
   describe('one Nextcloud shared by several customers (per-customer namespace)', () => {
     const ctx = { parentKeycloakGroupId: null }
 

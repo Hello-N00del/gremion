@@ -79,10 +79,10 @@ export const POST: RequestHandler = async ({ params, locals }) => {
     // NotSupportedViaServiceError for it, which previously produced an uncaught
     // 500 on the primary admin action.
     //
-    // dispatchNow() (→ POST /send) resolving means the leaf accepted the send and
-    // will claim atomically; it throwing NewsletterServiceError(409) means the
-    // leaf rejected it as already sending/sent. We map that 409 to the SAME body
-    // the SQLite path returns for a lost claim, and a 404 to the route's 404.
+    // dispatchNow() (→ POST /send) resolving means the leaf has claimed the
+    // newsletter; it throwing NewsletterServiceError(409) means it is already
+    // sending or sent, or was changed meanwhile. That 409 carries the status the
+    // newsletter has now, so the page can say what happened; a 404 stays a 404.
     //
     // Audit ordering: the leaf's dispatch records only the send.succeeded/failed
     // OUTBOX event, NOT a newsletter_audit row, so there is NO double audit. We
@@ -93,8 +93,10 @@ export const POST: RequestHandler = async ({ params, locals }) => {
     } catch (err) {
       if (err instanceof NewsletterServiceError) {
         if (err.status === 409) {
+          // Sent, taken back or moved since it was read above: name the status it has now.
+          const status = (await backend.getNewsletter(id))?.status ?? newsletter.status
           return json(
-            { success: false, error: `Cannot send newsletter with status '${newsletter.status}'` },
+            { success: false, error: `Cannot send newsletter with status '${status}'`, newsletter_status: status },
             { status: 409 }
           )
         }

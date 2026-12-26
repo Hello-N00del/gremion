@@ -22,6 +22,8 @@ vi.mock('../synapse-admin', () => ({
 }))
 vi.mock('../admin/room-admin', () => ({ getRoomArchiveMarker: h.getRoomArchiveMarker }))
 vi.mock('../matrix-client', () => ({ getMatrixClient: vi.fn() }))
+// none of these polls has an action
+vi.mock('../poll-actions/store', () => ({ stateOf: async () => null, wake: vi.fn() }))
 vi.mock('$lib/server/db', () => ({ getDb: vi.fn() }))
 vi.mock('$lib/server/erasure/erased-people', () => ({ erasedSubjects: async () => new Set() }))
 vi.mock('$lib/server/audit-db', () => ({ writeAuditEntry: vi.fn() }))
@@ -59,7 +61,7 @@ function data(voters: string[], poll: Partial<PollInfo> = {}, endedAt: number | 
 }
 
 const withoutChoice = (voters: string[]) => data(voters, { showVoters: undefined as never })
-const build = (d: PollData, viewer = 'zoe') => buildPollResult(d, id(viewer), ROOM)
+const build = (d: PollData, viewer = 'zoe') => buildPollResult(d, id(viewer), ROOM, '$poll:matrix.test')
 const first = async (d: PollData) => (await build(d)).answers[0]
 
 const marker = { org_unit_id: 'u1', archived_at: '2026-09-01T00:00:00Z' }

@@ -28,6 +28,7 @@ gremion-ui/src/lib/components/layout/nav-schema.ts#nav:/files | files | files.us
 gremion-ui/src/lib/components/layout/nav-schema.ts#nav:/messages | messaging | messages.use | customer | hasRole member
 gremion-ui/src/lib/components/layout/nav-schema.ts#nav:/committees | kernel | idt.public.read | customer | any signed-in caller
 gremion-ui/src/lib/components/layout/nav-schema.ts#nav:/protokolle | kernel | idt.public.read | customer | any signed-in caller
+gremion-ui/src/lib/components/layout/nav-schema.ts#nav:/beschluesse | kernel | idt.public.read | customer | any signed-in caller
 gremion-ui/src/lib/components/layout/nav-schema.ts#nav:/portal | kernel | idt.portal.manage | customer | hasRole council-admin
 gremion-ui/src/lib/components/layout/nav-schema.ts#nav:/content | content | content.news.manage | customer | hasRole council-admin
 gremion-ui/src/lib/components/layout/nav-schema.ts#nav:/members | kernel | idt.members.view | customer | hasRole member
@@ -203,6 +204,7 @@ modules/handover/app/lib/server/handover/screen-actions.ts#fn:sessionOf:1 | hand
 modules/handover/app/lib/server/handover/track-screens.ts#fn:screenLoad:1 | handover | handover.use | customer | hasRole member
 modules/handover/app/lib/server/handover/tracks-route.ts#fn:guarded:1 | handover | handover.use | customer | hasRole member
 modules/messaging/app/lib/server/messages/auto-join.ts#fn:autoJoinOwnUnitRooms:1 | messaging | messages.use | customer | hasRole member
+modules/messaging/app/lib/server/messages/poll-actions/target.ts#fn:meetingTarget:1 | messaging | cal.event.create | customer | hasRole member
 modules/messaging/app/routes/api/messages/rooms/+server.ts#POST:POST:1 | messaging | messages.rooms.manage | unit | hasRole council-admin
 modules/messaging/app/routes/api/messages/rooms/[roomId]/+server.ts#PATCH:PATCH:1 | messaging | messages.rooms.manage | unit | hasRole council-admin
 modules/messaging/app/routes/api/messages/rooms/[roomId]/+server.ts#DELETE:DELETE:1 | messaging | messages.rooms.delete | customer | hasRole it-admin

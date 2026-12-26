@@ -95,7 +95,7 @@ export async function resultAfterSending(caller: Caller, roomId: string, eventId
   let result: PollResult | null = null
   try {
     const data = await caller.mc.getPoll(caller.accessToken, roomId, eventId)
-    if (data) result = await buildPollResult(data, caller.userId, roomId)
+    if (data) result = await buildPollResult(data, caller.userId, roomId, eventId)
   } catch (err) {
     console.error('[messages] reading a poll after a write failed', err instanceof Error ? err.message : String(err))
   }

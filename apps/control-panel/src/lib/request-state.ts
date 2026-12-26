@@ -11,6 +11,7 @@
 //   "<kind> <slug>: failed in <step> (exit N); ..." -> step_failed:<step>
 //   "refused: evidence: ..." / "refused: a panel request without its signed
 //     evidence"                                    -> refused_evidence
+//   "refused: structure refused: the program on the host ..." -> host_outdated
 //   "refused: <other reason>"                      -> refused
 //   "no handler for <kind>"                        -> no_handler
 // A `succeeded` outcome can carry what the handler said while it went on, as the
@@ -177,6 +178,10 @@ export function describeRequest(r: RequestStateInput): RequestDescription {
       // the sign-in evidence (request-verify "evidence: ..." and a missing token): a fresh sign-in can fix it
       if (reason.startsWith('evidence: ') || reason.startsWith('a panel request without its signed evidence')) {
         return d('refused', 'Abgelehnt', 'Der Anmeldenachweis wurde nicht akzeptiert. Mit einer frischen Anmeldung kann die Anfrage erneut gestellt werden.', { ...retry(), code: 'refused_evidence', detail })
+      }
+      // request-verify (tenant-provision-requests.ts): the host program is older than the structure, the request is fine
+      if (reason.startsWith('structure refused: the program on the host')) {
+        return d('refused', 'Abgelehnt', 'Das Programm auf dem Host (gremion-executor) ist zu alt für eine Struktur; an den Angaben liegt es nicht. Wenn die installierte Kopie dort aktualisiert und neu gestartet wurde, kann dieselbe Anfrage erneut gestellt werden.', { ...retry(), code: 'host_outdated', detail })
       }
       return d('refused', 'Abgelehnt', 'Die Anfrage wurde bei der Prüfung abgelehnt.', { code: 'refused', detail, retryNote: fixForm() })
     }

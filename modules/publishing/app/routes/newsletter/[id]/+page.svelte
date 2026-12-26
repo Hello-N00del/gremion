@@ -36,10 +36,37 @@
       })
       const json = await res.json()
       if (json.success) { success = $t('news.scheduled'); await invalidateAll() }
-      else error = json.error ?? $t('content.errorWhileScheduling')
+      else await showRefusal(json, $t('content.errorWhileScheduling'))
     } catch {
       error = $t('content.networkErrorPleaseTry')
     }
+  }
+
+  async function backToDraft() {
+    error = ''
+    success = ''
+    try {
+      const res = await fetch(`/api/newsletter/${data.newsletter.id}/schedule`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ scheduled_at: null }),
+      })
+      const json = await res.json()
+      if (json.success) { success = $t('news.backToDraftDone'); await invalidateAll() }
+      else await showRefusal(json, $t('content.errorWhileScheduling'))
+    } catch {
+      error = $t('content.networkErrorPleaseTry')
+    }
+  }
+
+  // A send, move or take-back refused because of the newsletter's state names the status it has now.
+  async function showRefusal(json: { error?: string; newsletter_status?: string }, otherwise: string) {
+    const now = json.newsletter_status
+    if (now === 'sent') error = $t('news.tooLateSent')
+    else if (now === 'sending' || now === 'failed') error = $t('news.tooLateSending')
+    else if (now) error = $t('news.changedMeanwhile')
+    else error = json.error ?? otherwise
+    if (now) await invalidateAll()
   }
 
   async function sendNow() {
@@ -49,7 +76,7 @@
       const res = await fetch(`/api/newsletter/${data.newsletter.id}/send-now`, { method: 'POST' })
       const json = await res.json()
       if (json.success) { success = $t('content.sendingStartedStatusBeing'); await invalidateAll() }
-      else error = json.error ?? $t('settings.errorWhileSending')
+      else await showRefusal(json, $t('settings.errorWhileSending'))
     } catch {
       error = $t('content.networkErrorPleaseTry')
     }
@@ -71,7 +98,8 @@
   {#if success}
     <div class="rounded-md border border-green-600 bg-green-50 p-3 mb-4 text-sm text-green-800">{success}</div>
   {/if}
-  {#if data.newsletter.error}
+  <!-- What an attempt left behind holds only while the newsletter is 'failed'. -->
+  {#if data.newsletter.status === 'failed' && data.newsletter.error}
     <div class="rounded-md border border-rust bg-rust-soft p-3 mb-4 text-sm text-rust-ink">
       {#if data.newsletter.error === RECIPIENTS_PENDING}
         {$t('news.sendRecipientsPending')}
@@ -101,13 +129,18 @@
       <div class="nl-schedule rounded-md border p-4 space-y-3">
         <h2 class="font-medium">{$t('content.scheduleSending')}</h2>
         <input type="datetime-local" bind:value={scheduledAt} class="rounded-md border px-3 py-2 text-sm" />
-        <div class="flex gap-3">
+        <div class="flex flex-wrap gap-3">
           <button onclick={scheduleNewsletter} class="rounded-md bg-accent text-paper px-4 py-2 text-sm font-medium hover:bg-accent/90">
             {$t('content.schedule')}
           </button>
           <button onclick={sendNow} class="rounded-md border px-4 py-2 text-sm font-medium hover:bg-surface-2">
             {$t('content.sendNow')}
           </button>
+          {#if data.newsletter.status === 'scheduled'}
+            <button onclick={backToDraft} class="rounded-md border px-4 py-2 text-sm font-medium hover:bg-surface-2">
+              {$t('news.backToDraft')}
+            </button>
+          {/if}
         </div>
       </div>
     {:else if data.newsletter.status === 'sent'}

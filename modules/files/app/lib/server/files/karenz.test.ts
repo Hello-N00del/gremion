@@ -451,8 +451,8 @@ describe('filesKarenz', () => {
     expect(itemOf('7:ou-a')?.state).toBe('restored')
     // exactly one removal, from exactly that group; no folder, no group, no account and no file is deleted
     const deletes = ncCalls().filter((c) => c.startsWith('DELETE '))
-    expect(deletes).toEqual(['DELETE http://nextcloud/ocs/v1.php/cloud/users/bob/groups'])
-    expect(ncCalls().some((c) => /groupfolders|\/remote\.php\/|\/cloud\/groups$/.test(c))).toBe(false)
+    expect(deletes).toEqual(['DELETE http://nextcloud/ocs/v1.php/cloud/users/bob/groups?format=json'])
+    expect(ncCalls().some((c) => /groupfolders|\/remote\.php\/|\/cloud\/groups(\?|$)/.test(c))).toBe(false)
   })
 
   it('restore runs the regular provisioning pass for a bound unit, which adds the people who joined while the binding was released', async () => {

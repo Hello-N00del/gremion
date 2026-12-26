@@ -1,6 +1,20 @@
 // The result of a poll, counted as MSC3381 says it. Pure: the caller reads the poll and says whether its
 // room is archived. The counts and the voters per answer come from one step, so they cannot differ.
+import type { PollOutcome } from '../poll-actions/message'
 import type { PollData } from './poll-events'
+
+/** What a poll whose result does something has still to do, or has done. */
+export interface PollActionState {
+  kind: 'meeting' | 'task'
+  /** Only while the job has still to act: the chosen title, '' once its creator is erased. */
+  title?: string
+  /** Set once it is known what happened. 'not_entered': nothing was entered, and why is not said to the room. */
+  outcome?: Exclude<PollOutcome, 'creator_gone'> | 'not_entered'
+  /** The winning answer, once it is decided. */
+  answerId?: string
+  /** YYYY-MM-DD of the entered date, where the link goes. */
+  day?: string
+}
 
 export interface PollResult {
   /** In the order of the poll. votes is null while the result is hidden. names and unnamed are filled by
@@ -18,6 +32,8 @@ export interface PollResult {
   /** Only for an open poll with an end date: milliseconds until then by the clock of the server, filled by
    *  the caller. */
   endsIn?: number
+  /** Only for a poll whose result does something, filled by the caller. */
+  action?: PollActionState
 }
 
 type Vote = PollData['votes'][number]

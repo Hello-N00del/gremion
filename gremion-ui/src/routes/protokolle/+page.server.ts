@@ -32,12 +32,13 @@ function summarize(err: unknown): string {
 // access: a non-admin reaching the editor route directly still only gets the
 // read view that route already allows.
 //
-// R29-F104-KTWIN (kernel twin of F1-FIX-04 / H19, operator decision D-3): the
-// page is Guest-reachable, so the rows go through the ONE visibility rule
-// (governance/visibility.ts): a Guest sees only published protocols of
-// all_members units, a Member additionally the all_members drafts and their own
-// units, a CouncilAdmin everything. A failed membership lookup fails CLOSED
-// (only the rows that need no membership stay) and is logged, never swallowed.
+// R29-F104-KTWIN (kernel twin of F1-FIX-04 / H19): the page is Guest-reachable,
+// so the rows go through the ONE visibility rule (governance/visibility.ts):
+// published protocols of all_members units for everybody signed in, everything
+// of their own units for a unit member, everything for a CouncilAdmin. The
+// counts of a row (attendance, resolutions and tasks) go with the row. A failed
+// membership lookup fails CLOSED (only the rows that need no membership stay)
+// and is logged, never swallowed.
 export const load: PageServerLoad = async (event) => {
   const rows = await listProtocols().catch((err) => {
     console.error('[protokolle] listProtocols failed, degrading to empty:', summarize(err))

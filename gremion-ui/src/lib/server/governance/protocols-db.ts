@@ -2,8 +2,8 @@
 // Read-side aggregation for the two top-level governance surfaces that draw
 // from the meeting-minutes schema (migrations/0007_protocols.sql):
 //   • /protokolle  — every protocol across all committees (listProtocols)
-//   • /beschluesse — passed resolutions across all published protocols
-//                    (listBeschluesse) — the canonical Beschlussbuch source.
+//   • /beschluesse — the resolutions of all published protocols (listBeschluesse)
+//                    — the canonical Beschlussbuch source.
 // `committees` was renamed to `org_units` (migration 010), so
 // `protocols.committee_id` joins `org_units.id` 1:1.
 import { getDb } from '../db'
@@ -21,7 +21,12 @@ export interface BeschlussRow {
   // 'tally' = counted vote (verdict computed); 'acclamation' = declared by the
   // chair. Values match the DB column (migration 054) 1:1.
   adoptionMode: 'tally' | 'acclamation'
+  requiredMajority: string
+  // The stored value. For a resolution nobody voted on it is the rule engine's
+  // placeholder 'rejected' (lib/governance/resolution-vote-state.ts).
+  result: 'passed' | 'rejected' | 'withdrawn'
   meetingDate: string // YYYY-MM-DD
+  protocolId: string
   protocolTitle: string
   committeeId: string
   committeeName: string
@@ -35,9 +40,8 @@ export interface BeschlussRow {
   openChallengeCount: number
 }
 
-// Passed resolutions from published protocols, newest meeting first. Drafts and
-// rejected/withdrawn resolutions are excluded — the Beschlussbuch only carries
-// binding, published decisions.
+// Every resolution of the published protocols (passed, rejected, withdrawn),
+// newest meeting first. Draft and submitted protocols are excluded.
 // UNFILTERED across units: a caller that renders this to a user must pass it
 // through governance/visibility.ts filterVisiblePublished (R29-F104-KTWIN,
 // D-3), or a Guest reads every committee_only unit's resolutions.
@@ -51,7 +55,10 @@ export async function listBeschluesse(): Promise<readonly BeschlussRow[]> {
            r.votes_no                                AS "votesNo",
            r.votes_abstain                           AS "votesAbstain",
            r.adoption_mode                           AS "adoptionMode",
+           r.required_majority                       AS "requiredMajority",
+           r.result                                  AS "result",
            to_char(p.meeting_date, 'YYYY-MM-DD')     AS "meetingDate",
+           p.id::text                                AS "protocolId",
            p.title                                   AS "protocolTitle",
            ou.id::text                               AS "committeeId",
            ou.name                                   AS "committeeName",
@@ -61,8 +68,8 @@ export async function listBeschluesse(): Promise<readonly BeschlussRow[]> {
     FROM protocol_resolutions r
     JOIN protocols  p  ON p.id = r.protocol_id
     JOIN org_units  ou ON ou.id = p.committee_id
-    WHERE r.result = 'passed' AND p.status = 'published'
-    ORDER BY p.meeting_date DESC, r.sequence_nr ASC`
+    WHERE p.status = 'published'
+    ORDER BY p.meeting_date DESC, p.id, r.sequence_nr ASC`
 }
 
 // T6 (#320 contestability): one challenge row for the admin disposition
@@ -81,10 +88,10 @@ export interface BeschlussChallengeRow {
   createdAt: string
 }
 
-// Companion to listBeschluesse for CouncilAdmin viewers: every challenge whose
-// resolution is IN the register universe (passed + published — same predicate
-// as listBeschluesse, so a challenge can never reference a row the page does
-// not render). Open challenges first, newest first within each group.
+// Companion to listBeschluesse for CouncilAdmin viewers: every challenge of a
+// passed resolution of a published protocol. Only a passed resolution can be
+// contested, and each of these is a row of the register. Open challenges first,
+// newest first within each group.
 export async function listChallengesForBeschluesse(): Promise<readonly BeschlussChallengeRow[]> {
   return getDb()<BeschlussChallengeRow[]>`
     SELECT c.id::text            AS "id",

@@ -19,7 +19,7 @@
  * Fail-closed guard: refuses to run unless host is localhost/127.0.0.1
  * and all test DBs use the newsletter_test_ prefix.
  */
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vitest'
 import postgres from 'postgres'
 import { storeFor, _resetTenantStoreForTests, type TenantRef } from '../src/tenant-store.ts'
 import {
@@ -40,6 +40,16 @@ import {
   getNewsletterRecipients,
   getScheduledDueNewsletters,
   claimNewsletterForSending,
+  claimDueNewsletter,
+  claimUnchangedNewsletter,
+  getSendState,
+  scheduleNewsletter,
+  unscheduleNewsletter,
+  lockNewsletterStatus,
+  claimRecipient,
+  markSent,
+  hasOpenClaimSince,
+  deliveredAddresses,
   resetStuckSending,
   countNewsletterRecipients,
   // tokens
@@ -300,6 +310,126 @@ describe('claimNewsletterForSending', () => {
     // The status must be 'sending' (not double-written or reverted).
     const got = await getNewsletter(sql, n.id)
     expect(got!.status).toBe('sending')
+  })
+})
+
+// ── move and take back ────────────────────────────────────────────────────────
+describe('move and take back', () => {
+  const draft = () => createNewsletter(sql, { title: 'T', odt_path: '/t.odt', subject: 'S', created_by: 'u' })
+  const PAST = '2020-01-01T00:00:00Z'
+  const LATER = '2099-01-01T00:00:00Z'
+
+  it('claimDueNewsletter takes only a scheduled newsletter that is due', async () => {
+    const n = await draft()
+    expect(await claimDueNewsletter(sql, n.id)).toBe(false)
+    await scheduleNewsletter(sql, n.id, LATER)
+    expect(await claimDueNewsletter(sql, n.id)).toBe(false)
+    await scheduleNewsletter(sql, n.id, PAST)
+    expect(await claimDueNewsletter(sql, n.id)).toBe(true)
+    expect((await getNewsletter(sql, n.id))!.status).toBe('sending')
+  })
+
+  it('neither moves nor takes back once sending has begun', async () => {
+    const n = await draft()
+    await claimNewsletterForSending(sql, n.id)
+    for (const status of ['sending', 'sent', 'failed'] as const) {
+      await updateNewsletter(sql, n.id, { status })
+      expect(await scheduleNewsletter(sql, n.id, LATER)).toBe(false)
+      expect(await unscheduleNewsletter(sql, n.id)).toBe(false)
+      expect((await getNewsletter(sql, n.id))!.status).toBe(status)
+    }
+  })
+
+  it('when the claim and the take-back come at once, exactly one wins', async () => {
+    for (let round = 0; round < 10; round += 1) {
+      const n = await draft()
+      await scheduleNewsletter(sql, n.id, PAST)
+      const [claimed, takenBack] = await Promise.all([
+        claimDueNewsletter(sql, n.id),
+        unscheduleNewsletter(sql, n.id),
+      ])
+      expect(claimed).not.toBe(takenBack)
+      expect((await getNewsletter(sql, n.id))!.status).toBe(claimed ? 'sending' : 'draft')
+    }
+  })
+})
+
+// ── what a finishing send pass reads ──────────────────────────────────────────
+describe('what a finishing send pass reads', () => {
+  it('lockNewsletterStatus gives the status inside a transaction, null for a missing id', async () => {
+    const n = await createNewsletter(sql, { title: 'T', odt_path: '/t.odt', subject: 'S', created_by: 'u' })
+    const read = await sql.begin(async (tx) => {
+      const txSql = tx as unknown as typeof sql
+      return [await lockNewsletterStatus(txSql, n.id), await lockNewsletterStatus(txSql, 999999)]
+    })
+    expect(read).toEqual(['draft', null])
+  })
+
+  it('lockNewsletterStatus keeps another connection from writing the row until the transaction ends', async () => {
+    const n = await createNewsletter(sql, { title: 'T', odt_path: '/t.odt', subject: 'S', created_by: 'u' })
+    const order: string[] = []
+    let written: Promise<unknown> = Promise.resolve()
+    await sql.begin(async (tx) => {
+      const txSql = tx as unknown as typeof sql
+      await lockNewsletterStatus(txSql, n.id)
+      // On a second connection of the pool. then() is what sends a postgres-js query.
+      written = sql`UPDATE newsletters SET status = 'failed' WHERE id = ${n.id}`.then(() => order.push('write'))
+      // Until the write waits for a lock, or has gone through.
+      await vi.waitFor(async () => {
+        const waiting = await txSql`SELECT 1 FROM pg_locks WHERE NOT granted`
+        expect(waiting.length > 0 || order.length > 0).toBe(true)
+      })
+      order.push('transaction ends')
+    })
+    await written
+    expect(order).toEqual(['transaction ends', 'write'])
+  })
+
+  it('claimUnchangedNewsletter takes the newsletter only while nothing has written it since getSendState', async () => {
+    const n = await createNewsletter(sql, { title: 'T', odt_path: '/t.odt', subject: 'S', created_by: 'u' })
+    const draft = (await getSendState(sql, n.id))!
+    expect(draft.status).toBe('draft')
+    expect(await getSendState(sql, 999999)).toBeNull()
+
+    await scheduleNewsletter(sql, n.id, '2098-01-01T10:00:00.000Z')
+    expect(await claimUnchangedNewsletter(sql, n.id, draft)).toBe(false)
+    const planned = (await getSendState(sql, n.id))!
+    expect(planned.status).toBe('scheduled')
+
+    // Moved to the time it already had: still a write.
+    await scheduleNewsletter(sql, n.id, '2098-01-01T10:00:00.000Z')
+    expect(await claimUnchangedNewsletter(sql, n.id, planned)).toBe(false)
+
+    const again = (await getSendState(sql, n.id))!
+    expect(await claimUnchangedNewsletter(sql, n.id, again)).toBe(true)
+    expect(await claimUnchangedNewsletter(sql, n.id, (await getSendState(sql, n.id))!)).toBe(false)
+  })
+
+  it('deliveredAddresses gives the delivered recipients of that newsletter only', async () => {
+    const n = await createNewsletter(sql, { title: 'T', odt_path: '/t.odt', subject: 'S', created_by: 'u' })
+    const other = await createNewsletter(sql, { title: 'T', odt_path: '/t.odt', subject: 'S', created_by: 'u' })
+    await claimRecipient(sql, n.id, 'sent@example.org')
+    await markSent(sql, n.id, 'sent@example.org', '<m@test>')
+    await claimRecipient(sql, n.id, 'open@example.org')
+    await claimRecipient(sql, other.id, 'else@example.org')
+    await markSent(sql, other.id, 'else@example.org', '<n@test>')
+
+    expect([...(await deliveredAddresses(sql, n.id))]).toEqual(['sent@example.org'])
+  })
+
+  it('hasOpenClaimSince sees a claim that is open and recent, not a delivered or an older one', async () => {
+    const n = await createNewsletter(sql, { title: 'T', odt_path: '/t.odt', subject: 'S', created_by: 'u' })
+    expect(await hasOpenClaimSince(sql, n.id, 60)).toBe(false)
+
+    await claimRecipient(sql, n.id, 'a@example.org')
+    expect(await hasOpenClaimSince(sql, n.id, 60)).toBe(true)
+
+    await sql`UPDATE deliveries SET claimed_at = now() - interval '2 minutes' WHERE newsletter_id = ${n.id}`
+    expect(await hasOpenClaimSince(sql, n.id, 60)).toBe(false)
+    expect(await hasOpenClaimSince(sql, n.id, 180.5)).toBe(true)
+
+    await markSent(sql, n.id, 'a@example.org', '<m@test>')
+    expect(await hasOpenClaimSince(sql, n.id, 180)).toBe(false)
   })
 })
 

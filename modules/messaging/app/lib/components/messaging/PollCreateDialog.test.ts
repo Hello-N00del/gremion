@@ -18,9 +18,15 @@ type Answer = { ok: boolean; status: number; json: () => Promise<unknown> }
 const created: Answer = { ok: true, status: 200, json: async () => ({ success: true, data: { eventId: '$poll:matrix.test' } }) }
 const refused = (status: number, error: string): Answer => ({ ok: false, status, json: async () => ({ success: false, error }) })
 
+// The dialog also asks what the room allows (PollCreateDialog.meeting.test.ts). The stubs here answer that
+// apart, so that they see the create requests alone.
+const noCommittee: Answer = { ok: true, status: 200, json: async () => ({ success: true, data: { meeting: { possible: false, reason: 'no_committee' } } }) }
+const stubPosts = (posted: (url: string, init?: RequestInit) => Promise<Answer>) =>
+  vi.stubGlobal('fetch', (url: string, init?: RequestInit) => (init?.method ? posted(url, init) : Promise.resolve(noCommittee)))
+
 function serve(answer: () => Promise<Answer> = async () => created) {
   const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => answer())
-  vi.stubGlobal('fetch', fetchMock)
+  stubPosts(fetchMock)
   return fetchMock
 }
 
@@ -542,7 +548,7 @@ describe('create a poll: no answer', () => {
           init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))
         }),
     )
-    vi.stubGlobal('fetch', fetchMock)
+    stubPosts(fetchMock)
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const { onClose } = await open()
     await fill('Wann?', 'Montag\nDienstag')

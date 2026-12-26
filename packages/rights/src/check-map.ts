@@ -98,6 +98,7 @@ const DECLARATIONS: CheckSite[] = [
   nav(NAV_SCHEMA, '/messages', 'messaging', 'messages.use', MEMBER),
   nav(NAV_SCHEMA, '/committees', 'kernel', 'idt.public.read', GUEST),
   nav(NAV_SCHEMA, '/protokolle', 'kernel', 'idt.public.read', GUEST),
+  nav(NAV_SCHEMA, '/beschluesse', 'kernel', 'idt.public.read', GUEST),
   nav(NAV_SCHEMA, '/portal', 'kernel', 'idt.portal.manage', COUNCIL),
   nav(NAV_SCHEMA, '/content', 'content', 'content.news.manage', COUNCIL),
   nav(NAV_SCHEMA, '/members', 'kernel', 'idt.members.view', MEMBER),
@@ -367,6 +368,7 @@ const msg = (p: string): Gate => file(`${mod('messaging')}${p}`)
 const rooms = 'routes/api/messages/rooms/'
 const messagingSites: CheckSite[] = [
   msg('lib/server/messages/auto-join.ts')('fn:autoJoinOwnUnitRooms:1', 'messaging', 'messages.use', 'customer', MEMBER),
+  msg('lib/server/messages/poll-actions/target.ts')('fn:meetingTarget:1', 'messaging', 'cal.event.create', 'customer', MEMBER, 'who may set a chat poll to enter its date into the calendar, as by hand'),
   msg(`${rooms}+server.ts`)('POST:POST:1', 'messaging', 'messages.rooms.manage', 'unit', COUNCIL),
   msg(`${rooms}[roomId]/+server.ts`)('PATCH:PATCH:1', 'messaging', 'messages.rooms.manage', 'unit', COUNCIL),
   msg(`${rooms}[roomId]/+server.ts`)('DELETE:DELETE:1', 'messaging', 'messages.rooms.delete', 'customer', IT),

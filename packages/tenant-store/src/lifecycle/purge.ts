@@ -158,6 +158,18 @@ export const PURGE_RULES: readonly PurgeRule[] = [
     kernelTriggers: [],
   },
   {
+    id: 'RC-MSG-ACTION/poll_action',
+    catalogueRow: 'RC-MSG-ACTION',
+    profile: 'rp-msg-pollaction',
+    scope: 'kernel',
+    table: 'poll_action',
+    columns: ['run_at', 'give_up_at'],
+    startEvent: 'CASE WHEN run_at IS NULL THEN give_up_at END',
+    windowDays: 90,
+    note: 'chat polls whose result does something: 90 days after the row closed, an operational default and not a legal period. A closed row has no run_at; give_up_at dates it: a day after the job first took the row, or an hour after what happened was kept where that was later. An open row has no start event and is never purged',
+    kernelTriggers: [],
+  },
+  {
     id: 'RC-OPS-RUN/plt.job_run',
     catalogueRow: 'RC-OPS-RUN',
     windowFrom: 'RC-LOG-APP',

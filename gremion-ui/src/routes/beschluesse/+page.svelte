@@ -2,17 +2,20 @@
   import { t } from '$lib/i18n'
   import PageTitle from '$lib/components/PageTitle.svelte'
   // Aggregate Beschlüsse (resolution book) surface. v4 nav links here from the
-  // Gremien section. Beschlüsse are passed resolutions from published protocols
-  // (the canonical 0007_protocols source); the table renders when rows exist,
-  // otherwise the first-class empty state.
+  // Gremien section. It lists the resolutions of published protocols (the
+  // canonical 0007_protocols source): a passed one bold, a rejected, withdrawn
+  // or never voted one in the faded colour and named in words. The search is a
+  // GET form, so it can be linked and works without JavaScript.
   //
-  // T6 (#320 contestability): every member sees the 'Anfechten' affordance
-  // (POST /api/protocols/resolutions/[resId]/challenges) and the
-  // $t('minutes.objectionOpen') badge; the disposition controls (stattgeben/abweisen +
+  // T6 (#320 contestability): the member role and above sees the 'Anfechten'
+  // affordance on a passed resolution (the server refuses anyone else and any
+  // other result: POST /api/protocols/resolutions/[resId]/challenges); everyone
+  // sees the $t('minutes.objectionOpen') badge; the disposition controls (stattgeben/abweisen +
   // Anmerkung, PATCH …/challenges/[challengeId]) render ONLY for CouncilAdmin
   // (data.isAdmin, gated server-side in +page.server.ts).
   import type { PageData } from './$types'
   import Icon from '$lib/components/ui/Icon.svelte'
+  import Pill from '$lib/components/pills/Pill.svelte'
   import { deriveHue } from '$lib/governance/committee-color'
   import { moduleHref } from '$lib/modules/registry'
   import {
@@ -23,6 +26,8 @@
   import { invalidateAll } from '$app/navigation'
 
   let { data }: { data: PageData } = $props()
+
+  type Entry = PageData['beschluesse'][number]
 
   // Only point at /votes when a registered module owns it — the empty state is
   // exactly what a fresh instance shows, so a dead link here is the first thing
@@ -127,21 +132,58 @@
     withdrawn: $t('minutes.withdrawn'),
   }
 
+  const OUTCOME_LABELS: Record<Entry['outcome'], string> = {
+    passed: $t('members.adopted'),
+    rejected: $t('members.rejected'),
+    withdrawn: $t('protocols.withdrawn'),
+    untallied: $t('members.noVote'),
+  }
+
+  interface Option {
+    value: string
+    label: string
+  }
+  // A value from the address that the list does not hold stays selected, as
+  // unknown: the field must not read "all" while the list is filtered.
+  function options(all: string, list: Option[], selected: string): Option[] {
+    const known = !selected || list.some((o) => o.value === selected)
+    const unknown = known ? [] : [{ value: selected, label: $t('status.unknown') }]
+    return [{ value: '', label: all }, ...list, ...unknown]
+  }
+
+  const selects = $derived.by(() => {
+    const outcomes = (Object.keys(OUTCOME_LABELS) as Entry['outcome'][])
+      .filter((o) => o !== 'untallied' || data.hasUntallied)
+      .map((o) => ({ value: o, label: OUTCOME_LABELS[o] }))
+    const committees = data.committees.map((c) => ({ value: c.id, label: c.name }))
+    const years = data.years.map((y) => ({ value: y, label: y }))
+    const { committee, result, year } = data.filters
+    return [
+      { name: 'committee', label: $t('committee.kind.generic'), selected: committee, options: options($t('minutes.allCommittees'), committees, committee) },
+      { name: 'result', label: $t('members.result'), selected: result, options: options($t('minutes.allResults'), outcomes, result) },
+      { name: 'year', label: $t('minutes.year'), selected: year, options: options($t('minutes.allYears'), years, year) },
+    ]
+  })
+
+  function pageHref(page: number): string {
+    const query = new URLSearchParams(Object.entries(data.filters).filter(([, value]) => value))
+    query.set('page', String(page))
+    return `?${query}`
+  }
+
   function fmtDate(iso: string): string {
     // iso is YYYY-MM-DD (already date-only from the DB).
     const [y, m, d] = iso.split('-')
     return `${d}.${m}.${y}`
   }
 
-  // Beschluss-Nr: prefer the published global_nr (B-YYYY-NNN); fall back to a
-  // synthesized number from the meeting year + per-protocol sequence.
-  function beschlussNr(b: PageData['beschluesse'][number]): string {
-    if (b.globalNr) return b.globalNr
-    const year = b.meetingDate.slice(0, 4)
-    return `B-${year}-${String(b.sequenceNr).padStart(3, '0')}`
+  // No count to show: nobody voted, or it was withdrawn before a count.
+  function noCount(b: Entry): boolean {
+    if (b.outcome === 'untallied') return true
+    return b.outcome === 'withdrawn' && !((b.votesYes ?? 0) + (b.votesNo ?? 0) + (b.votesAbstain ?? 0))
   }
 
-  function unanimous(b: PageData['beschluesse'][number]): boolean {
+  function unanimous(b: Entry): boolean {
     // Acclamation rows carry NO tally (null, not 0) — a null tally can never
     // read as 'einstimmig'; those rows render the 'per Akklamation' pill instead.
     if (b.votesYes === null || b.votesNo === null || b.votesAbstain === null) return false
@@ -156,7 +198,7 @@
     <div class="eyebrow">{$t('minutes.resolutionBook')}</div>
     <h1 class="display">{$t('minutes.resolutions')}</h1>
     <p class="page-sub">
-      {$t('minutes.bindingResolutionsAllCommittees')}
+      {$t('minutes.resolutionsFromPublishedMinutes')}
     </p>
   </header>
 
@@ -168,7 +210,7 @@
       <div class="ttl">{$t('minutes.resolutionsCouldNotBe')}</div>
       <div class="sub">{$t('minutes.pleaseReloadPageLater')}</div>
     </div>
-  {:else if beschluesse.length === 0}
+  {:else if data.available === 0}
     <div class="empty-state">
       <div class="glyph"><Icon name="check" size={22} /></div>
       <div class="ttl">{$t('minutes.noResolutionsYet')}</div>
@@ -178,164 +220,252 @@
       </div>
     </div>
   {:else}
-    <div class="card tbl">
-      <div class="tbl-row tbl-head">
-        <div>{$t('minutes.resolutionNo')}</div>
-        <div>{$t('minutes.subject')}</div>
-        <div>{$t('minutes.committeeDate')}</div>
-        <div>{$t('minutes.majority')}</div>
-        <div>{$t('minutes.objection')}</div>
+    <form class="card card-pad filters no-print" method="GET" action="/beschluesse" role="search" data-sveltekit-keepfocus>
+      <div class="field field-q">
+        <label for="res-q">{$t('minutes.searchTerm')}</label>
+        <input id="res-q" type="search" name="q" value={data.filters.q} />
       </div>
-      {#each beschluesse as b (b.id)}
-        {@const hue = deriveHue(b.committeeId)}
-        <div class="tbl-row">
-          <div class="mono td-nr">{beschlussNr(b)}</div>
-          <div class="td-trunc">
-            <div class="td-primary td-trunc">{b.text}</div>
-            <div class="td-muted td-trunc">{b.protocolTitle}</div>
-          </div>
-          <div>
-            <span class="com-mono" style="--c-hue: {hue};">
-              <span class="bar"></span>{b.committeeName}
-            </span>
-            <div class="mono td-muted td-date">{fmtDate(b.meetingDate)}</div>
-          </div>
-          <div>
-            {#if b.adoptionMode === 'acclamation'}
-              <!-- Acclamation Beschluss: outcome declared by the chair, no tally
-                   to show — never 'einstimmig', never a ja:nein:enthaltung line. -->
-              <span class="pill">{$t('minutes.byAcclamation')}</span>
-            {:else if unanimous(b)}
-              <span class="pill pill-success">{$t('minutes.unanimous')}</span>
-            {:else}
-              <span class="mono td-muted">{b.votesYes}:{b.votesNo}:{b.votesAbstain}</span>
-            {/if}
-          </div>
-          <div class="td-challenge">
-            {#if b.openChallengeCount > 0}
-              <!-- Pill-icon contract (§16 finding 2): warn tone carries its
-                   clock glyph so the badge stays tellable in cb-by mode. -->
-              <span class="pill pill-warn">
-                <Icon name="clock" size={11} />
-                {b.openChallengeCount === 1
-                  ? $t('minutes.objectionOpen')
-                  : $t('minutes.objectionsOpen', { count: b.openChallengeCount })}
-              </span>
-            {/if}
-            <button
-              type="button"
-              class="btn btn-ghost btn-sm"
-              aria-expanded={expandedId === b.id}
-              onclick={() => togglePanel(b.id)}
-            >
-              {$t('minutes.challenge')}
-            </button>
-          </div>
+      {#each selects as select (select.name)}
+        <div class="field">
+          <label for="res-{select.name}">{select.label}</label>
+          <select id="res-{select.name}" name={select.name}>
+            {#each select.options as o (o.value)}
+              <option value={o.value} selected={o.value === select.selected}>{o.label}</option>
+            {/each}
+          </select>
         </div>
-        {#if expandedId === b.id}
-          <div class="tbl-detail">
-            <!-- Member affordance: every authenticated member may file. -->
-            <div class="challenge-form">
-              <div class="detail-ttl">{$t('minutes.challengeResolution')}</div>
-              <p class="detail-sub">
-                {$t('minutes.objectionRecordedResolutionRegister')}
-              </p>
-              <textarea
-                class="grounds-input mono"
-                rows="4"
-                maxlength={CHALLENGE_GROUNDS_MAX}
-                placeholder={$t('minutes.reasonsObjection')}
-                aria-label={$t('minutes.reasons')}
-                bind:value={grounds}
-                disabled={submitting}
-              ></textarea>
-              <div class="form-foot">
-                <span class="mono td-muted">{$t('minutes.requiredAtMostCharacters', { v: CHALLENGE_GROUNDS_MAX })}</span>
-                <div class="form-actions">
-                  <button type="button" class="btn btn-sm" onclick={() => togglePanel(b.id)}>
-                    {$t('members.new.cancel')}
-                  </button>
-                  <button
-                    type="button"
-                    class="btn btn-primary btn-sm"
-                    disabled={submitting}
-                    onclick={() => submitChallenge(b.id)}
-                  >
-                    {submitting ? $t('minutes.submitting') : $t('minutes.submitObjection')}
-                  </button>
-                </div>
-              </div>
-              {#if formError}
-                <p class="form-error" role="alert">{formError}</p>
-              {/if}
-            </div>
+      {/each}
+      {#if data.filters.objections}
+        <input type="hidden" name="objections" value={data.filters.objections} />
+      {/if}
+      <button type="submit" class="btn btn-primary">{$t('members.search')}</button>
+    </form>
 
-            {#if isAdmin}
-              <!-- CouncilAdmin disposition controls — same gate as the page's
-                   surroundings (votes/+page.server.ts:129); the data itself is
-                   only loaded for admins in +page.server.ts. -->
-              {@const rowChallenges = challengesByResolution.get(b.id) ?? []}
-              <div class="disposition">
-                <div class="detail-ttl">{$t('minutes.decideObjections')}</div>
-                {#if data.challengesUnavailable}
-                  <p class="form-error" role="alert">{$t('minutes.objectionsCouldNotBe')}</p>
-                {:else if rowChallenges.length === 0}
-                  <p class="detail-sub">{$t('minutes.noObjectionsResolution')}</p>
-                {:else}
-                  {#each rowChallenges as c (c.id)}
-                    <div class="challenge-item">
-                      <div class="challenge-meta mono td-muted">
-                        <span>{c.raisedBy}</span>
-                        <span>·</span>
-                        <span>{$t('minutes.status', { status: CHALLENGE_STATUS_LABELS[c.status] ?? c.status })}</span>
-                        {#if c.resolvedBy}
-                          <span>·</span>
-                          <span>{$t('minutes.decidedBy', { resolvedBy: c.resolvedBy })}</span>
-                        {/if}
-                      </div>
-                      <div class="challenge-grounds">{c.grounds}</div>
-                      {#if c.status === 'open'}
-                        <div class="disposition-controls">
-                          <input
-                            type="text"
-                            class="note-input mono"
-                            placeholder={$t('minutes.noteDecisionOptional')}
-                            aria-label={$t('minutes.noteDecision')}
-                            bind:value={dispositionNotes[c.id]}
-                            disabled={decidingId === c.id}
-                          />
-                          <button
-                            type="button"
-                            class="btn btn-sm"
-                            disabled={decidingId === c.id}
-                            onclick={() => decideChallenge(b.id, c.id, 'upheld')}
-                          >
-                            {$t('minutes.uphold')}
-                          </button>
-                          <button
-                            type="button"
-                            class="btn btn-sm"
-                            disabled={decidingId === c.id}
-                            onclick={() => decideChallenge(b.id, c.id, 'dismissed')}
-                          >
-                            {$t('minutes.reject')}
-                          </button>
-                        </div>
+    <p class="found" role="status">
+      {data.found === 1 ? $t('minutes.resolutionFound') : $t('minutes.resolutionsFound', { count: data.found })}
+    </p>
+    {#if data.filters.objections}
+      <p class="objections-line">
+        {$t('minutes.onlyWithOpenObjection')} <a class="line-link" href="/beschluesse">{$t('minutes.showAllResolutions')}</a>
+      </p>
+    {:else if data.objectionsNotice > 0}
+      <p class="objections-line no-print">
+        {$t('minutes.openObjectionsCount', { count: data.objectionsNotice })}
+        <a class="line-link" href="/beschluesse?objections=open">{$t('minutes.showOpenObjections')}</a>
+      </p>
+    {/if}
+
+    {#if data.found === 0}
+      <div class="empty-state">
+        <div class="glyph"><Icon name="search" size={22} /></div>
+        <div class="ttl">{$t('minutes.noMatches')}</div>
+        <div class="sub">
+          {$t('minutes.noResolutionMatches')} <a class="line-link" href="/beschluesse">{$t('minutes.resetSearch')}</a>
+        </div>
+      </div>
+    {:else}
+      <div class="card tbl">
+        <table class="table-cards">
+          <thead>
+            <tr>
+              <th>{$t('minutes.resolutionNo')}</th>
+              <th>{$t('minutes.subject')}</th>
+              <th>{$t('minutes.committeeDate')}</th>
+              <th>{$t('minutes.majority')}</th>
+              <th>{$t('members.result')}</th>
+              <th>{$t('minutes.objection')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {#each beschluesse as b (b.id)}
+              {@const passed = b.outcome === 'passed'}
+              <tr class={passed ? 'res-passed' : 'res-not-passed'}>
+                <td class="mono td-nr" data-label={$t('minutes.resolutionNo')}>{b.nr}</td>
+                <td class="td-subject" data-label={$t('minutes.subject')}>
+                  <div class="res-text">{b.text}</div>
+                  <div class="td-muted">
+                    {#if data.hasMemberRole}
+                      <a class="minutes-link" href="/members/committees/{b.committeeId}/protokolle/{b.protocolId}">{b.protocolTitle}</a>
+                    {:else}
+                      {b.protocolTitle}
+                    {/if}
+                  </div>
+                </td>
+                <td data-label={$t('minutes.committeeDate')}>
+                  <span class="com-mono" style="--c-hue: {deriveHue(b.committeeId)};">
+                    <span class="bar"></span>{b.committeeName}
+                  </span>
+                  <div class="mono td-muted td-date">{fmtDate(b.meetingDate)}</div>
+                </td>
+                <td data-label={$t('minutes.majority')}>
+                  {#if noCount(b)}
+                    <span aria-hidden="true">—</span>
+                  {:else if b.adoptionMode === 'acclamation'}
+                    <!-- Acclamation Beschluss: outcome declared by the chair, no tally
+                         to show — never 'einstimmig', never a ja:nein:enthaltung line. -->
+                    <span class="pill">{$t('minutes.byAcclamation')}</span>
+                  {:else if passed && unanimous(b)}
+                    <span class="pill pill-success">{$t('minutes.unanimous')}</span>
+                  {:else}
+                    <span class="mono td-muted">{b.votesYes}:{b.votesNo}:{b.votesAbstain}</span>
+                  {/if}
+                </td>
+                <td data-label={$t('members.result')}>
+                  <!-- The marks of an entry; a further pill goes here. -->
+                  <div class="marks">
+                    <Pill tone={passed ? 'success' : 'neutral'} icon={null}>{OUTCOME_LABELS[b.outcome]}</Pill>
+                  </div>
+                </td>
+                <td data-label={$t('minutes.objection')}>
+                  {#if b.result === 'passed' && (data.hasMemberRole || b.openChallengeCount > 0)}
+                    <div class="td-challenge">
+                      {#if b.openChallengeCount > 0}
+                        <!-- Pill-icon contract (§16 finding 2): warn tone carries its
+                             clock glyph so the badge stays tellable in cb-by mode. -->
+                        <span class="pill pill-warn">
+                          <Icon name="clock" size={11} />
+                          {b.openChallengeCount === 1
+                            ? $t('minutes.objectionOpen')
+                            : $t('minutes.objectionsOpen', { count: b.openChallengeCount })}
+                        </span>
+                      {/if}
+                      {#if data.hasMemberRole}
+                        <button
+                          type="button"
+                          class="btn btn-ghost btn-sm"
+                          aria-expanded={expandedId === b.id}
+                          onclick={() => togglePanel(b.id)}
+                        >
+                          {$t('minutes.challenge')}
+                        </button>
                       {/if}
                     </div>
-                  {/each}
-                  {#if dispositionError}
-                    <p class="form-error" role="alert">{dispositionError}</p>
+                  {:else}
+                    <span aria-hidden="true">—</span>
                   {/if}
-                {/if}
-              </div>
-            {/if}
-          </div>
-        {/if}
-      {/each}
-    </div>
+                </td>
+              </tr>
+              {#if expandedId === b.id}
+                <tr>
+                  <td class="tbl-detail" colspan="6">
+                    <!-- Member affordance: every authenticated member may file. -->
+                    <div class="challenge-form">
+                      <div class="detail-ttl">{$t('minutes.challengeResolution')}</div>
+                      <p class="detail-sub">
+                        {$t('minutes.objectionRecordedResolutionRegister')}
+                      </p>
+                      <textarea
+                        class="grounds-input mono"
+                        rows="4"
+                        maxlength={CHALLENGE_GROUNDS_MAX}
+                        placeholder={$t('minutes.reasonsObjection')}
+                        aria-label={$t('minutes.reasons')}
+                        bind:value={grounds}
+                        disabled={submitting}
+                      ></textarea>
+                      <div class="form-foot">
+                        <span class="mono td-muted">{$t('minutes.requiredAtMostCharacters', { v: CHALLENGE_GROUNDS_MAX })}</span>
+                        <div class="form-actions">
+                          <button type="button" class="btn btn-sm" onclick={() => togglePanel(b.id)}>
+                            {$t('members.new.cancel')}
+                          </button>
+                          <button
+                            type="button"
+                            class="btn btn-primary btn-sm"
+                            disabled={submitting}
+                            onclick={() => submitChallenge(b.id)}
+                          >
+                            {submitting ? $t('minutes.submitting') : $t('minutes.submitObjection')}
+                          </button>
+                        </div>
+                      </div>
+                      {#if formError}
+                        <p class="form-error" role="alert">{formError}</p>
+                      {/if}
+                    </div>
 
-    <p class="tbl-foot mono">{$t('minutes.resolutionsFormatYesNo', { length: beschluesse.length })}</p>
+                    {#if isAdmin}
+                      <!-- CouncilAdmin disposition controls — same gate as the page's
+                           surroundings (votes/+page.server.ts:129); the data itself is
+                           only loaded for admins in +page.server.ts. -->
+                      {@const rowChallenges = challengesByResolution.get(b.id) ?? []}
+                      <div class="disposition">
+                        <div class="detail-ttl">{$t('minutes.decideObjections')}</div>
+                        {#if data.challengesUnavailable}
+                          <p class="form-error" role="alert">{$t('minutes.objectionsCouldNotBe')}</p>
+                        {:else if rowChallenges.length === 0}
+                          <p class="detail-sub">{$t('minutes.noObjectionsResolution')}</p>
+                        {:else}
+                          {#each rowChallenges as c (c.id)}
+                            <div class="challenge-item">
+                              <div class="challenge-meta mono td-muted">
+                                <span>{c.raisedBy}</span>
+                                <span>·</span>
+                                <span>{$t('minutes.status', { status: CHALLENGE_STATUS_LABELS[c.status] ?? c.status })}</span>
+                                {#if c.resolvedBy}
+                                  <span>·</span>
+                                  <span>{$t('minutes.decidedBy', { resolvedBy: c.resolvedBy })}</span>
+                                {/if}
+                              </div>
+                              <div class="challenge-grounds">{c.grounds}</div>
+                              {#if c.status === 'open'}
+                                <div class="disposition-controls">
+                                  <input
+                                    type="text"
+                                    class="note-input mono"
+                                    placeholder={$t('minutes.noteDecisionOptional')}
+                                    aria-label={$t('minutes.noteDecision')}
+                                    bind:value={dispositionNotes[c.id]}
+                                    disabled={decidingId === c.id}
+                                  />
+                                  <button
+                                    type="button"
+                                    class="btn btn-sm"
+                                    disabled={decidingId === c.id}
+                                    onclick={() => decideChallenge(b.id, c.id, 'upheld')}
+                                  >
+                                    {$t('minutes.uphold')}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    class="btn btn-sm"
+                                    disabled={decidingId === c.id}
+                                    onclick={() => decideChallenge(b.id, c.id, 'dismissed')}
+                                  >
+                                    {$t('minutes.reject')}
+                                  </button>
+                                </div>
+                              {/if}
+                            </div>
+                          {/each}
+                          {#if dispositionError}
+                            <p class="form-error" role="alert">{dispositionError}</p>
+                          {/if}
+                        {/if}
+                      </div>
+                    {/if}
+                  </td>
+                </tr>
+              {/if}
+            {/each}
+          </tbody>
+        </table>
+      </div>
+
+      <p class="tbl-foot mono">{$t('minutes.majorityFormatYesNo')}</p>
+
+      {#if data.pages > 1}
+        <nav class="pager" aria-label={$t('minutes.pages')}>
+          {#if data.page > 1}
+            <a class="btn btn-sm" href={pageHref(data.page - 1)}>{$t('minutes.previousPage')}</a>
+          {/if}
+          <span>{$t('minutes.pageOf', { page: data.page, pages: data.pages })}</span>
+          {#if data.page < data.pages}
+            <a class="btn btn-sm" href={pageHref(data.page + 1)}>{$t('minutes.nextPage')}</a>
+          {/if}
+        </nav>
+      {/if}
+    {/if}
   {/if}
 </div>
 
@@ -363,48 +493,121 @@
     text-decoration: underline;
   }
 
-  .tbl {
-    overflow: hidden;
-  }
-  .tbl-row {
-    display: grid;
-    grid-template-columns: 130px 1fr 200px 100px 150px;
+  .filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
     gap: 12px;
+  }
+  .field {
+    display: grid;
+    gap: 4px;
+    font-size: 12px;
+    color: var(--ink-muted);
+  }
+  .field-q {
+    flex: 1 1 240px;
+  }
+  .field input,
+  .field select {
+    min-width: 0;
+    border: 1px solid var(--input);
+    border-radius: 6px;
+    background: var(--surface);
+    color: var(--ink);
+    font-size: 13px;
+    padding: 7px 10px;
+  }
+  .found {
+    margin: 12px 0 8px;
+    font-size: 12.5px;
+    color: var(--ink-muted);
+  }
+  .objections-line {
+    display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    padding: 11px 16px;
-    border-bottom: 1px solid var(--border);
+    column-gap: 8px;
+    margin: 0 0 8px;
+    font-size: 12.5px;
+    color: var(--ink);
+  }
+  .line-link {
+    color: var(--accent-ink);
+    text-decoration: underline;
+  }
+
+  .tbl {
+    overflow-x: auto;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
     font-size: 13px;
     color: var(--ink);
   }
-  .tbl-row:last-child {
-    border-bottom: none;
-  }
-  .tbl-head {
+  th {
+    text-align: left;
+    padding: 9px 12px;
     background: var(--surface-2);
     font-family: var(--font-mono);
     font-size: 10px;
+    font-weight: 500;
     letter-spacing: 0.08em;
     text-transform: uppercase;
     color: var(--ink-muted);
   }
-  .td-primary {
-    font-weight: 500;
+  td {
+    padding: 11px 12px;
+    vertical-align: top;
+  }
+  tbody tr {
+    border-top: 1px solid var(--border);
+  }
+
+  /* Passed stands out: bold, full text colour. Not passed reads as not passed:
+     normal weight in the faded colour (its contrast is measured in
+     beschluesse-render.test.ts). The colour, never the opacity of the row. */
+  .res-passed .res-text {
+    color: var(--ink);
+    font-weight: 700;
+  }
+  .res-not-passed {
+    color: var(--ink-muted);
+  }
+  .res-not-passed .res-text {
+    font-weight: 400;
+  }
+  .res-not-passed .pill,
+  .res-not-passed :global(.pill),
+  .res-not-passed .com-mono {
+    color: var(--ink-muted);
+  }
+
+  .td-subject {
+    width: 40%;
+    overflow-wrap: anywhere;
   }
   .td-muted {
     color: var(--ink-muted);
     font-size: 12px;
   }
-  .td-trunc {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  .minutes-link {
+    color: inherit;
+    text-decoration: underline;
   }
   .td-nr {
     font-size: 11.5px;
     font-weight: 500;
+    white-space: nowrap;
   }
   .td-date {
     margin-top: 2px;
+  }
+  .marks {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
   }
   .td-challenge {
     display: flex;
@@ -417,17 +620,46 @@
     align-items: center;
     gap: 4px;
   }
+  .pager {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    margin-top: 12px;
+    font-size: 12.5px;
+    color: var(--ink-muted);
+  }
+
+  /* Phones: 44 x 44 touch targets (operator rule below 640 px). */
+  @media (max-width: 639.98px) {
+    .td-subject {
+      width: auto;
+    }
+    .field {
+      flex: 1 1 100%;
+    }
+    .field input,
+    .field select,
+    .filters .btn,
+    .pager .btn,
+    .line-link,
+    .minutes-link {
+      min-height: var(--touch-target-min);
+    }
+    .line-link,
+    .minutes-link {
+      display: inline-flex;
+      align-items: center;
+    }
+  }
 
   /* Expanded challenge panel (member form + admin disposition list). */
   .tbl-detail {
-    border-bottom: 1px solid var(--border);
     background: var(--surface-2);
     padding: 14px 16px;
-    display: grid;
-    gap: 16px;
   }
-  .tbl-detail:last-child {
-    border-bottom: none;
+  .tbl-detail .disposition {
+    margin-top: 16px;
   }
   .detail-ttl {
     font-size: 12.5px;
@@ -513,6 +745,10 @@
     gap: 6px;
     font-size: 11.5px;
     color: var(--ink-2);
+  }
+  .res-not-passed .com-mono .bar,
+  :global(.dark) .res-not-passed .com-mono .bar {
+    background: var(--ink-faint);
   }
   .com-mono .bar {
     width: 3px;

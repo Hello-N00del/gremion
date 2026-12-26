@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 import { getDb } from '$lib/server/db'
 import type { PollActionPlan } from './rule'
-import { claim, close, decide, insert, recordOutcome, remove, renew, renewToWrite, wake } from './store'
+import { claim, close, decide, insert, recordOutcome, remove, renew, renewToWrite, stateOf, wake } from './store'
 
 const PLAN: PollActionPlan = {
   kind: 'meeting',
@@ -70,7 +70,7 @@ describe('insert', () => {
 
   it('holds one row per poll', async () => {
     const { roomId, eventId } = await poll()
-    await expect(insert({ roomId, eventId, unitId: UNIT, createdBy: 'creator-b', plan: PLAN, endsAt: new Date() })).rejects.toMatchObject({ code: '23505' })
+    await expect(insert({ roomId, eventId, unitId: UNIT, createdBy: 'creator-b', plan: PLAN, endsAt: new Date() })).rejects.toMatchObject({ code: '23505', table_name: 'poll_action' })
   })
 
   it('is undone with the transaction it was part of', async () => {
@@ -153,6 +153,23 @@ describe('a claim that has run out', () => {
     expect(await row(id)).toMatchObject({ claim: next.claim, decision: null, outcome: null, created_by: 'creator-a' })
 
     expect(await decide(id, next.claim, '2')).toBe('2')
+  })
+
+  it('gives the message an hour once what happened is kept, and never takes time away', async () => {
+    const { id } = await poll()
+    const taken = (await claim())!
+    await getDb()`UPDATE poll_action SET give_up_at = now() - interval '1 second' WHERE id = ${id}`
+
+    expect(await recordOutcome(id, taken.claim, meetingOutcome)).toBe(true)
+
+    expect((await row(id))!.give_up_in).toBeGreaterThan(3590)
+    expect((await row(id))!.give_up_in).toBeLessThanOrEqual(3600)
+
+    const early = await poll()
+    const second = (await claim())!
+    expect(second.id).toBe(early.id)
+    await recordOutcome(early.id, second.claim, meetingOutcome)
+    expect((await row(early.id))!.give_up_in).toBeGreaterThan(23 * 3600)
   })
 
   it('keeps the 24 hours that started at the first attempt', async () => {
@@ -273,6 +290,26 @@ describe('wake', () => {
     await close(id, taken.claim)
     await wake(roomId, eventId)
     expect((await row(id))!.due_in).toBeNull()
+  })
+})
+
+describe('stateOf', () => {
+  it('gives the card the title while the row is open, and what happened once it is closed', async () => {
+    const { id, roomId, eventId } = await poll()
+    expect(await stateOf(roomId, eventId)).toStrictEqual({ kind: 'meeting', title: 'Haushaltsrunde', outcome: null, decision: null, targetDay: null })
+
+    const taken = (await claim())!
+    await decide(id, taken.claim, '1')
+    await recordOutcome(id, taken.claim, meetingOutcome)
+    await close(id, taken.claim)
+
+    expect(await stateOf(roomId, eventId)).toStrictEqual({ kind: 'meeting', title: null, outcome: 'entered', decision: '1', targetDay: '2027-01-12' })
+  })
+
+  it('finds nothing for a poll without a row', async () => {
+    const { roomId } = await poll()
+
+    expect(await stateOf(roomId, '$another:matrix.test')).toBeNull()
   })
 })
 

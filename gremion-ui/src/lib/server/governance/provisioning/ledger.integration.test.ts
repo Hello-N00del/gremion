@@ -5,7 +5,7 @@ import {
   ensureResourceRow, getResource, getResources, detachResource,
   markResourceOk, markResourceOkIfUnchanged, getResourceMark, markResourceFailed, recordResourceExternalId, listDueOrgUnitIds,
   postponeResource, requestResync, GIVE_UP_AFTER_SECONDS, keepResourceDue,
-  claimResourceExternalId, resourceHeldByAnotherUnit, otherUnitResources
+  claimResourceExternalId, resourceHeldByAnotherUnit, otherUnitResources, unitIdsHolding
 } from './ledger'
 
 async function freshUnit() {
@@ -258,6 +258,17 @@ describe('what other units hold', () => {
   beforeEach(async () => {
     await getDb()`TRUNCATE org_units RESTART IDENTITY CASCADE`
     await getDb()`DELETE FROM provisioning_resources`
+  })
+
+  it('finds the units that hold a room, by subsystem and exact id', async () => {
+    const [mine, other] = [await freshUnit(), await freshUnit()]
+    await ensureResourceRow(mine.id, 'matrix')
+    await ensureResourceRow(other.id, 'nextcloud')
+    await markResourceOk(mine.id, 'matrix', '!a:s')
+    await markResourceOk(other.id, 'nextcloud', '!a:s')
+
+    expect(await unitIdsHolding('matrix', '!a:s')).toEqual([mine.id])
+    expect(await unitIdsHolding('matrix', '!b:s')).toEqual([])
   })
 
   it('lists the other rows of the subsystem that hold an id, and no row of the unit itself', async () => {

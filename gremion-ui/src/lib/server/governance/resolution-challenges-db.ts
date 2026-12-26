@@ -98,9 +98,9 @@ export async function fileChallenge(input: {
       // check and the INSERT see the same snapshot.
       //
       // Only a PASSED adopted resolution is a binding decision to contest: the
-      // Beschlussbuch and the admin disposition list (listChallengesForBeschluesse)
-      // both show `result = 'passed'` rows only, so a challenge against a
-      // rejected/withdrawn row would be an open challenge with a tamper-evident
+      // Beschlussbuch offers objections on `result = 'passed'` rows only and the
+      // admin disposition list (listChallengesForBeschluesse) holds only those, so
+      // a challenge against a rejected/withdrawn row would be an open challenge with a tamper-evident
       // 'raised' entry that no admin could ever see or decide (R28 review).
       const [resolution] = await tx<{ decided_at: string | null; result: string }[]>`
         SELECT decided_at, result FROM protocol_resolutions WHERE id = ${input.resolutionId}

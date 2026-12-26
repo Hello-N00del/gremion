@@ -218,3 +218,7 @@ the Anfechten affordance is shown to guests; the recall dialog shows the
 route's English validation messages; reconcile calls Keycloak even when no
 resolver is registered; assign does not validate `userKeycloakId` as a UUID;
 `financeRoleLabelsForTenant` tolerates a missing tenant context.
+
+Note 2026-12-25: the item "the Anfechten affordance is shown to guests" above is
+closed. `/beschluesse` offers Anfechten to the member role and above, as the
+server's objection rule does. The other items of that list were not rechecked.

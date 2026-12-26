@@ -176,21 +176,39 @@ starting point, and the default ones where it brings none. A unit is
 `visibility`, `room`, `folder`, `childTerm`, `kindLabel` and `authority`; an office is `{unit, title, by}` with `by`
 `election` or `appointment`. `bodyName` has to be sent too and has to equal the name of the top unit. request-verify
 checks all of it before anything exists (`structure-rules.ts` in `@gremion/provisioning`; a room needs the module
-messaging in `enable`, a folder needs files) and refuses with the rule and the position, never a name. The control
-panel's form does not send the field yet. A request without it is created as before.
+messaging in `enable`, a folder needs files) and refuses with the rule and the position, never a name. A request without
+it is created as before.
+
+In the control panel this is the section "Struktur" of the form "Neuer Mandant". Its starting point is "Nur ein Gremium"
+by default, which sends no `structure`; the others are an empty list, the starting point of each vertical, and the
+committees of an earlier creation request. The committees are typed or pasted as a list, one name a line, indentation
+meaning "below"; "Liste übernehmen" shows one row of settings for each and creates nothing. Every committee below the
+top one starts not public (`committee_only`), for a typed list and for the starting point of a vertical, whatever that
+vertical's file says, and so does a committee that starts afresh after a rename or a move; the committees of an earlier
+creation request keep what that request held. The top committee is always public. Two buttons set every committee
+below the top one public or not public at once; they work without JavaScript and create nothing. A request that leaves a unit's
+`visibility` out means `all_members`, so the panel sends the field for every committee that is not public. Taking a changed list over
+again keeps the settings of the committees whose name and place are the same and names, in its note, those that start
+with the default settings. The form sends the rows only while the list, the starting point and the choice of chat and
+files are those they were taken with, and refuses a request over the 16384 bytes the database takes. The panel carries an identical copy of `structure-rules.ts`, so it
+refuses what request-verify would refuse; request-verify still decides. For a customer created this way the customer
+page offers no vertical seed, which would add the vertical's example committees. Rooms and folders are made after
+`gremion-services wire`.
 
 `create.sh` hands the checked structure to `customer_create`, which runs `apply-structure` after the new user management
 and before the router. It is no ledger step: running it again completes what a stop left. If what the customer already
 holds does not match, nothing is written, the creation goes on and the request ends `succeeded, open: ...`; the
 structure is then set up in the app. If the step fails, the request fails in `structure` and the customer is not live; a
 new request (the panel's "Erneut versuchen" sends the same structure) resumes. For a customer that has been live the
-step writes nothing, and the outcome says that the units and offices were not checked or written. An outcome holds one
+step writes nothing, and the outcome says that this run did not check or write the units and offices. An outcome holds one
 line: where the user management has something to say too, both are in it, and the command to repeat comes last.
 
 request-verify accepts a structure only when the host program says that it can apply one. `gremion-executor` keeps the
-library and the handlers it loaded at its start, while request-verify runs in the image of the current release; so after
-the release that brought this, restart `gremion-executor`. Until then a request with a structure is refused and nothing
-is created.
+library and the handlers it loaded at its start, while request-verify runs in the image of the current release; and the
+program itself is an installed copy, which is what writes an open point or a note into the outcome. So after the release
+that brought this, update the installed copy (bootstrap stage `executor`) and restart `gremion-executor`. A program that
+was not restarted has a request with a structure refused, with nothing created; the control panel offers to send that
+request again.
 
 The order and the ledger live in `@gremion/provisioning` (`steps.ts`,
 `plt.provisioning_step`). Each of the nine steps is ledger-marked, so a retry
@@ -1207,8 +1225,9 @@ sudo gremion-tenant export <slug> <absolute-dir>
 
 Writes `<dir>` (created 0700; refused when it already holds anything) with
 `kernel/<table>.csv|json` for the org units, roles, assignments (+ history),
-memberships, elections, caucuses, protocols with attendance, resolutions,
-action items and challenges and the audit log, `<module>/<table>.csv|json`
+memberships, elections, caucuses, protocols with their internal part and
+attendance, resolutions (with the copies released for the portal), action
+items and challenges and the audit log, `<module>/<table>.csv|json`
 for every enabled module whose `module.json` declares `runtime.export`, and
 `manifest.json` (schema version, tenant slug, `generated_at`, every file with
 sha256, bytes and row count, `modules` and `excluded_systems` /

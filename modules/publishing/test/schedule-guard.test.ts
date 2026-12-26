@@ -1,5 +1,5 @@
 /**
- * Scheduling is refused for a newsletter that is being sent or was sent, by the statement that writes:
+ * Scheduling, moving and taking back are refused once sending has begun, by the statement that writes:
  * a send that starts or finishes after the route has read the row is not overwritten.
  *
  * PG-free: the real HTTP server, router and store over a stand-in database that applies an UPDATE only
@@ -26,17 +26,23 @@ let current: string
 async function run(text: string): Promise<unknown[]> {
   const statement = text.replace(/\s+/g, ' ')
   if (statement.includes('SELECT * FROM newsletters WHERE id')) {
+    if (!exists) return []
     return [{ id: 5, title: 'T', odt_path: '/t', subject: 'S', status: seen, created_by: 'c' }]
   }
-  if (statement.includes('UPDATE newsletters')) {
-    const guarded = statement.includes("status NOT IN ('sending', 'sent')")
-    if (guarded && (current === 'sending' || current === 'sent')) return []
+  if (statement.includes("UPDATE newsletters SET status = 'scheduled'")) {
+    if (statement.includes("status IN ('draft', 'scheduled')") && !['draft', 'scheduled'].includes(current)) return []
     current = 'scheduled'
+    return [{ id: 5 }]
+  }
+  if (statement.includes("UPDATE newsletters SET status = 'draft', scheduled_at = NULL")) {
+    if (statement.includes("status = 'scheduled' RETURNING") && current !== 'scheduled') return []
+    current = 'draft'
     return [{ id: 5 }]
   }
   throw new Error(`unexpected statement: ${statement}`)
 }
 const database = Object.assign((strings: TemplateStringsArray) => run(strings.join('?')), { unsafe: run })
+let exists: boolean
 
 let server: Server
 
@@ -50,6 +56,7 @@ afterAll(async () => {
 })
 
 beforeEach(() => {
+  exists = true
   seen = 'draft'
   current = 'draft'
 })
@@ -82,5 +89,56 @@ describe('POST /api/v1/newsletters/:id/schedule', () => {
 
     expect(await schedule()).toBe(409)
     expect(current).toBe(status)
+  })
+
+  it('moves a scheduled newsletter to another time', async () => {
+    seen = current = 'scheduled'
+
+    expect(await schedule()).toBe(200)
+    expect(current).toBe('scheduled')
+  })
+
+  it('refuses to move one whose sending has begun and failed since the route read it', async () => {
+    seen = 'scheduled'
+    current = 'failed'
+
+    expect(await schedule()).toBe(409)
+    expect(current).toBe('failed')
+  })
+})
+
+async function takeBack(headers: Record<string, string> = HEADERS): Promise<number> {
+  const { port } = server.address() as AddressInfo
+  const res = await fetch(`http://127.0.0.1:${port}/api/v1/newsletters/5/schedule`, { method: 'DELETE', headers })
+  return res.status
+}
+
+describe('DELETE /api/v1/newsletters/:id/schedule', () => {
+  beforeEach(() => {
+    seen = current = 'scheduled'
+  })
+
+  it('takes a scheduled newsletter back to a draft', async () => {
+    expect(await takeBack()).toBe(200)
+    expect(current).toBe('draft')
+  })
+
+  it.each(['sending', 'sent', 'failed'])('refuses when it became %s after the route read it', async (status) => {
+    current = status
+
+    expect(await takeBack()).toBe(409)
+    expect(current).toBe(status)
+  })
+
+  it('answers 404 for a newsletter that does not exist', async () => {
+    exists = false
+
+    expect(await takeBack()).toBe(404)
+    expect(current).toBe('scheduled')
+  })
+
+  it('needs the internal secret, like its neighbours', async () => {
+    expect(await takeBack({ ...HEADERS, 'x-internal-auth': 'another' })).toBe(403)
+    expect(current).toBe('scheduled')
   })
 })

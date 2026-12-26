@@ -2,6 +2,7 @@
 // poll without an end, and the names of voters where the creator chose to show who voted.
 import { getRoomArchiveMarker } from '../admin/room-admin'
 import { isRefused } from '../admin/message-moderation'
+import { actionState, wakeAction } from '../poll-actions/state'
 import { voterNames } from '../sender-names'
 import type { PollData } from './poll-events'
 import { pollVoters, tallyPoll, type PollResult } from './poll-tally'
@@ -20,12 +21,18 @@ async function isArchived(roomId: string): Promise<boolean> {
   }
 }
 
-export async function buildPollResult(data: PollData, viewerId: string, roomId: string): Promise<PollResult> {
+export async function buildPollResult(data: PollData, viewerId: string, roomId: string, eventId: string): Promise<PollResult> {
   // Only a hidden poll without an end depends on the archive.
   const archived = data.poll.hidden && data.endedAt === null && (await isArchived(roomId))
   const { endsAt } = data.poll
+  const action = await actionState(roomId, eventId)
+  // An early end by another chat app is noticed here, so the job looks now and not only at the end date.
+  if (action && !action.outcome && data.endedAt !== null && endsAt !== undefined && data.endedAt < endsAt) {
+    await wakeAction(roomId, eventId)
+  }
   const result: PollResult = {
     ...tallyPoll(data, viewerId, archived),
+    ...(action ? { action } : {}),
     // A time span and not the date, so that the clock of the viewer decides nothing.
     ...(endsAt !== undefined && data.endedAt === null ? { endsIn: Math.max(0, endsAt - Date.now()) } : {}),
   }

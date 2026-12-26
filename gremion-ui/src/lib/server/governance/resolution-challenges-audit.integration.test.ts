@@ -121,8 +121,8 @@ describe('resolution-challenges same-tx INV-1 audit coupling', () => {
     "(0b) filing against an adopted but '%s' resolution is refused and writes NOTHING",
     async (result) => {
       // R28 house review MEDIUM: the admin disposition surface
-      // (listChallengesForBeschluesse) and the Beschlussbuch list only PASSED
-      // resolutions. A challenge filed against a rejected/withdrawn row would be
+      // (listChallengesForBeschluesse) lists only PASSED resolutions, and the
+      // Beschlussbuch offers objections on those alone. A challenge filed against a rejected/withdrawn row would be
       // an open challenge plus a tamper-evident 'raised' entry that no admin can
       // ever see or decide. Contestability is scoped to binding decisions.
       const resolution = await seedResolution()

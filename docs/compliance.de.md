@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=compliance.md sha256=52fdbf6c3b146d8c71c75838ca0c8a0d6825597eacd2919cb2e0f01a7a4bc7ec -->
+<!-- i18n-sync: source=compliance.md sha256=d312977c767c53b9299e9a74167b18be213ddbe1bf5cf93deedd10e7b60c1f0f -->
 [English](./compliance.md) | **Deutsch**
 
 # Compliance: Aufbewahrung, Löschung und Crypto-Shredding-Vertrag für Mandanten
@@ -188,6 +188,19 @@ Büroklammer-Menü eines Raums an (Eintrag „Umfrage“).
   Enddatum ist erreicht: Dann bleibt sie beendet.
 - **Stimme zurückziehen.** Ein Mitglied kann seine Stimme zurückziehen. Sie zählt dann nicht mehr.
   Die Ereignisse der früheren Stimmen bleiben auf dem Chat-Server.
+- **Eine Terminumfrage, die ihr Ergebnis einträgt.** Ein Mitglied des Gremiums, das den Raum hält, kann
+  beim Anlegen einer Umfrage wählen, dass der gewählte Termin in den Kalender eingetragen wird, solange
+  der Kalender eingeschaltet ist. Der Dialog sagt vor dem Senden, für welches Gremium eingetragen wird,
+  wer das lesen kann und dass niemand es noch einmal bestätigt. Für eine solche Umfrage hält die App eine
+  Zeile (Raum, Umfrage, Gremium, die Konto-ID der erstellenden Person sowie der gewählte Titel, Ort und
+  die Termine) und schreibt Audit-Einträge mit IDs und dem Ergebnis, ohne Titel, Antworten oder
+  Stimmenzahlen. Haben mindestens zwei Personen abgestimmt, wird nach dem Ende der Termin mit den meisten
+  Stimmen eingetragen, als Termin des Gremiums im Namen der erstellenden Person. Er ist nie öffentlich;
+  Titel, Ort und Zeit kann jede angemeldete Person lesen, auch Gäste. Der Raum erhält eine Nachricht, die
+  keine Person und keine Stimmenzahl nennt. Ist die erstellende Person nicht mehr im Gremium oder ihr
+  Konto ausgeschaltet, wird nichts eingetragen, und der Raum erfährt den Grund nicht. Wird die Umfrage vor
+  dem Ende gelöscht, wird nichts eingetragen; ein schon eingetragener Termin bleibt. Die Zeile fällt unter
+  RC-MSG-ACTION des [Aufbewahrungskatalogs](./compliance/retention-catalogue.md).
 - **Umfrage löschen.** Eine Umfrage wird wie eine Nachricht gelöscht, von denselben Personen (§1.1).
   Frage und Antworten verschwinden aus der Ansicht. Der Chat-Server behandelt das Start-Ereignis wie
   eine gelöschte Nachricht und die Ende-Ereignisse der Umfrage ebenso, sodass deren Frage, Antworten

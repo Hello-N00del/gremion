@@ -16,11 +16,12 @@
 // dispatch(tenant, newsletterId, actor, deps):
 //   1. claimNewsletterForSending — newsletter-LEVEL single-flight: a second
 //      concurrent (or post-'sent') dispatch loses the claim and returns a no-op.
-//      This is the FIRST of two duplicate-send gates.
-//   2. kernel.render(odtPath) → HTML body.
-//   3. recipient assembly (buildRecipientList semantics): own mailing lists from
+//      This is the FIRST of two duplicate-send gates. claimDispatch() is this step
+//      on its own, for Send now, which answers only once it holds the claim.
+//   2. recipient assembly (buildRecipientList semantics): own mailing lists from
 //      PG + kernel.resolveGroup() per KC-group recipient; dedupe by lowercased
 //      email; filter unsubscribed.
+//   3. kernel.render(odtPath) → HTML body.
 //   4. per recipient: claimRecipient (the SECOND, recipient-LEVEL gate — the
 //      deliveries ledger) → only when 'fresh': addSendToken → transport.sendMail
 //      → markSent. A per-recipient SMTP throw is isolated (try/catch), counted,
@@ -28,6 +29,20 @@
 //   5. finish: in ONE tx, updateNewsletter(status sent|failed) co-committed with
 //      enqueueOutbox('send.succeeded'|'send.failed') so the outbox row and the
 //      status transition are atomic (no phantom/missed publish on crash).
+//
+// ── two passes over one newsletter ────────────────────────────────────────────
+// A pass that runs for 30 minutes is given up by the scheduler ('failed'), and a
+// second pass may start while the first still runs. So the finishing transaction
+// locks the newsletter row and reads what is there:
+//   newsletter is 'sent', and this pass succeeded, or failed although everyone on its own list has
+//   been delivered         → this pass writes nothing;
+//   newsletter is 'sent', this pass failed and someone on its list has not got it
+//                          → 'failed', so it can be sent again;
+//   all delivered here, but a claim made since this pass began is still open
+//                          → 'failed' with RECIPIENTS_PENDING, not 'sent';
+//   otherwise              → this pass's own outcome.
+// The list is assembled before the body is rendered, so that a failed render has one to compare. A
+// pass that cannot even assemble it leaves a 'sent' newsletter as it is.
 //
 // ── bounded at-least-once (DoD-c documentation) ───────────────────────────────
 // The leaf's deliveries.ts (Task 6) deliberately exposes NO releaseDeliveryClaim
@@ -66,7 +81,13 @@ import {
   releaseClaim,
   markSent,
   claimNewsletterForSending,
+  claimDueNewsletter,
+  claimUnchangedNewsletter,
+  lockNewsletterStatus,
+  hasOpenClaimSince,
+  deliveredAddresses,
   type NewsletterRecipient,
+  type SendState,
 } from './store/index.js'
 import { enqueueOutbox } from './outbox.js'
 import { isLoginRefused, mailCauseText, mailErrorFields } from './mail-error.js'
@@ -128,6 +149,15 @@ export interface DispatchDeps {
    * production behaviour.
    */
   allowLoopbackLinks?: boolean
+  /**
+   * Set by the scheduler: send only if the newsletter is still scheduled and due at the moment of the
+   * claim. Send now leaves it unset and sends a draft or a failed newsletter too.
+   */
+  onlyIfDue?: boolean
+  /** Set by Send now: claim only while the newsletter's row is still this version. */
+  ifStill?: SendState
+  /** How long the kernel may take to answer the link base. Unset: as long as it takes. */
+  linkBaseDeadlineMs?: number
   /**
    * T16 (P1 correlation-id): the correlation id for this dispatch.
    * Injected by the HTTP send-route from the inbound x-correlation-id header
@@ -499,6 +529,20 @@ export function injectUnsubscribeFooter(html: string, unsubscribeUrl: string): s
 
 // ── dispatch ──────────────────────────────────────────────────────────────────
 
+/** `work`, or an error after `ms`. A later answer is ignored. */
+async function withinDeadline<R>(work: Promise<R>, ms: number | undefined): Promise<R> {
+  if (ms === undefined) return work
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error(`no answer within ${ms} ms`)), ms)
+  })
+  try {
+    return await Promise.race([work, late])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 /**
  * Dispatch one newsletter. See the module header for the full contract.
  *
@@ -513,7 +557,21 @@ export async function dispatch(
   actor: string,
   deps: DispatchDeps,
 ): Promise<void> {
-  const { sql, kernel, transport } = deps
+  const send = await claimDispatch(tenant, newsletterId, actor, deps)
+  await send?.()
+}
+
+/**
+ * The first half of dispatch(): ask the link base, then claim the newsletter. Returns the sending of
+ * the claimed newsletter, which the caller has to run, or null when the claim was lost.
+ */
+export async function claimDispatch(
+  tenant: TenantRef,
+  newsletterId: number,
+  actor: string,
+  deps: DispatchDeps,
+): Promise<(() => Promise<void>) | null> {
+  const { sql, kernel } = deps
   // Fail closed BEFORE anything is claimed or rendered: a send with a relative
   // origin would mail an unresolvable unsubscribe link to every recipient, and
   // the pre-T05R3 code did exactly that with no signal beyond one boot warn.
@@ -525,7 +583,7 @@ export async function dispatch(
   const sendContext = `newsletter #${newsletterId} (tenant ${tenant.slug})`
   let origin: string
   try {
-    const answered = await kernel.linkBase()
+    const answered = await withinDeadline(kernel.linkBase(), deps.linkBaseDeadlineMs)
     if (answered === null) {
       throw new LinkBaseUnusableError(
         `[newsletter] the kernel has no public host for tenant ${tenant.slug} — refusing ` +
@@ -555,28 +613,46 @@ export async function dispatch(
   //    newsletter is already 'sending' or 'sent' — another dispatch owns it (or
   //    it is finished). Return a no-op; this is what makes a concurrent OR fast
   //    sequential second dispatch send nothing.
-  const claimed = await claimNewsletterForSending(sql, newsletterId)
+  const startedAt = performance.now()
+  const claim = deps.onlyIfDue === true ? claimDueNewsletter : claimNewsletterForSending
+  const claimed = deps.ifStill
+    ? await claimUnchangedNewsletter(sql, newsletterId, deps.ifStill)
+    : await claim(sql, newsletterId)
   if (!claimed) {
     console.info(
       `[dispatch] newsletter #${newsletterId} (tenant ${tenant.slug}) not claimable ` +
-        `(already sending/sent) — skipping`,
+        `(already sending/sent, changed meanwhile, or no longer scheduled and due) — skipping`,
     )
     span.end()
-    return
+    return null
   }
+  return () => sendClaimed(newsletterId, actor, deps, { origin, correlationId, span, startedAt })
+}
 
-  let recipientCount = 0
+/** The rest of dispatch(), for a newsletter whose claim the caller holds. */
+async function sendClaimed(
+  newsletterId: number,
+  actor: string,
+  { sql, kernel, transport }: DispatchDeps,
+  { origin, correlationId, span, startedAt }: {
+    origin: string
+    correlationId: string
+    span: ReturnType<TracerPort['startSpan']>
+    startedAt: number
+  },
+): Promise<void> {
+  let addresses: string[] = []
   try {
     const newsletter = await getNewsletter(sql, newsletterId)
     if (!newsletter) throw new Error(`newsletter ${newsletterId} not found`)
 
-    // 2. Render the body via the kernel callback.
-    const html = await kernel.render(newsletter.odt_path)
-
-    // 3. Assemble the recipient list (dedupe + unsubscribe filter).
+    // 2. Assemble the recipient list (dedupe + unsubscribe filter).
     const recipientRows = await getNewsletterRecipients(sql, newsletterId)
     const recipients = await buildRecipientList(sql, recipientRows, kernel)
-    recipientCount = recipients.length
+    addresses = recipients.map((recipient) => recipient.email)
+
+    // 3. Render the body via the kernel callback.
+    const html = await kernel.render(newsletter.odt_path)
 
     // 4. Per-recipient claim → send → mark-sent. Each send is isolated so one
     //    recipient's SMTP failure never aborts the loop or re-sends the others.
@@ -651,10 +727,12 @@ export async function dispatch(
     if (pending > 0) throw new Error(RECIPIENTS_PENDING)
 
     // 5a. SUCCESS finish: status 'sent' + send.succeeded outbox in ONE tx.
-    await finish(sql, newsletterId, correlationId, {
+    const written = await finish(sql, newsletterId, correlationId, {
       ok: true,
-      payload: { newsletterId, recipientCount, deliveredCount: delivered, actor },
+      startedAt,
+      payload: { newsletterId, recipientCount: addresses.length, deliveredCount: delivered, actor },
     })
+    if (!written) throw new Error(RECIPIENTS_PENDING)
     span.end()
   } catch (err) {
     // 5b. FAILURE finish: status 'failed' + send.failed outbox in ONE tx.
@@ -662,7 +740,8 @@ export async function dispatch(
     await finish(sql, newsletterId, correlationId, {
       ok: false,
       error: message,
-      payload: { newsletterId, recipientCount, error: message, actor },
+      addresses,
+      payload: { newsletterId, recipientCount: addresses.length, error: message, actor },
     })
     span.end(err)
     throw err
@@ -674,6 +753,10 @@ export async function dispatch(
 /**
  * Co-commit the newsletter status transition with its outbox row.
  *
+ * A newsletter that is already 'sent' stays as it is, and nothing is published for it, unless this pass
+ * failed and someone on its list has still not got it. Returns false, having written nothing, when a
+ * successful pass may not say 'sent' because another pass's claim is still open.
+ *
  * The status UPDATE and the outbox INSERT happen in the SAME postgres-js
  * transaction so an interrupted finish never leaves a 'sent' newsletter without
  * its send.succeeded row (or vice versa) — the atomic-publish guarantee the
@@ -684,12 +767,26 @@ async function finish(
   newsletterId: number,
   correlationId: string,
   outcome:
-    | { ok: true; payload: unknown }
-    | { ok: false; error: string; payload: unknown },
-): Promise<void> {
-  await sql.begin(async (tx) => {
+    | { ok: true; startedAt: number; payload: unknown }
+    | { ok: false; error: string; addresses: string[]; payload: unknown },
+): Promise<boolean> {
+  return sql.begin(async (tx) => {
     const txSql = tx as unknown as Sql
+    if ((await lockNewsletterStatus(txSql, newsletterId)) === 'sent') {
+      let keep = outcome.ok
+      if (!outcome.ok) {
+        const delivered = await deliveredAddresses(txSql, newsletterId)
+        keep = outcome.addresses.every((address) => delivered.has(address))
+      }
+      if (keep) {
+        console.info(`[dispatch] newsletter #${newsletterId} is already sent — this pass leaves it so`)
+        return true
+      }
+    }
     if (outcome.ok) {
+      if (await hasOpenClaimSince(txSql, newsletterId, (performance.now() - outcome.startedAt) / 1000)) {
+        return false
+      }
       await updateNewsletter(txSql, newsletterId, {
         status: 'sent',
         sent_at: new Date().toISOString(),
@@ -704,5 +801,6 @@ async function finish(
       })
       await enqueueOutbox(txSql, 'send.failed', outcome.payload, correlationId)
     }
+    return true
   })
 }

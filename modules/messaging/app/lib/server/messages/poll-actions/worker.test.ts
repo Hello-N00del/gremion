@@ -103,6 +103,7 @@ vi.mock('./store', () => ({
       const row = held(id, claim)
       if (!row || row.outcome !== null) return false
       row.outcome = result.outcome
+      row.giveUpAt = Math.max(row.giveUpAt ?? 0, inMinutes(60))
       row.targetId = result.targetId ?? null
       row.targetDay = result.targetDay ?? null
       return true
@@ -194,6 +195,7 @@ const PLAN: Extract<PollActionPlan, { kind: 'meeting' }> = {
 }
 const WHEN = 'Di., 12.01.2027, 18:00 bis 19:30 Uhr'
 const NOTE = 'Meinungsbild, kein Beschluss.'
+const OFF = 'Der Kalender ist ausgeschaltet. Bitte nach dem Einschalten nachsehen und den Termin von Hand eintragen, falls er fehlt.'
 const ENTERED = `Umfrage beendet: Der Termin 'Haushaltsrunde' steht am ${WHEN} im Kalender. ${NOTE}`
 const MINUTE = 60_000
 
@@ -241,6 +243,8 @@ const outcomes = () => h.audit.map((entry) => entry.newValue.split(':').slice(-2
 const called = (name: string) => h.calls.filter((call) => call === name).length
 const later = (minutes: number) => vi.setSystemTime(Date.now() + minutes * MINUTE)
 const fail = (name: string, error = 'no answer') => h.instead.set(name, () => Promise.reject(new Error(error)))
+/** The log lines of a row that was closed although the room may not have been told. */
+const givingUp = () => vi.mocked(console.error).mock.calls.map(([line]) => String(line)).filter((line) => line.includes('may not have been told'))
 
 beforeEach(() => {
   vi.useFakeTimers()
@@ -459,6 +463,18 @@ describe('the room and the poll', () => {
     expect(called('create')).toBe(0)
   })
 
+  it('ends without a word when the event under its id is no poll', async () => {
+    row()
+    h.start = { type: 'm.room.message', deleted: false, sender: '@creator:matrix.test' }
+
+    await runPollActions()
+
+    expect(stored()).toMatchObject({ outcome: 'poll_gone', runAt: null })
+    expect(called('readPoll')).toBe(0)
+    expect(h.events).toEqual([])
+    expect(h.messages).toEqual([])
+  })
+
   it('tells a poll that is not found from a deleted one: it looks again, for 24 hours', async () => {
     row()
     h.start = null
@@ -521,7 +537,7 @@ describe('the calendar', () => {
     await runPollActions()
 
     expect(called('find')).toBe(0)
-    expect(bodies()).toEqual([`Umfrage beendet: Gewählt wurde ${WHEN}. Der Kalender ist ausgeschaltet, es wurde nichts eingetragen. ${NOTE}`])
+    expect(bodies()).toEqual([`Umfrage beendet: Gewählt wurde ${WHEN}. ${OFF} ${NOTE}`])
   })
 
   it('whose switch cannot be read is not taken as off', async () => {
@@ -563,6 +579,36 @@ describe('the calendar', () => {
 
     expect(stored().outcome).toBe('entered')
     expect(bodies()).toEqual([ENTERED])
+  })
+
+  it('that was out until the winning date had passed gets no event in the past', async () => {
+    row()
+    fail('find')
+    await runPollActions()
+    h.instead.clear()
+    vi.setSystemTime(new Date('2027-01-20T12:00:00Z'))
+
+    await runPollActions()
+
+    expect(h.events).toEqual([])
+    expect(stored()).toMatchObject({ outcome: 'past', runAt: null })
+    expect(bodies()).toEqual([`Umfrage beendet: Der gewählte Termin (${WHEN}) liegt schon in der Vergangenheit. Es wurde nichts eingetragen. ${NOTE}`])
+  })
+
+  // The create worked and its answer was lost: the message must not say that the date is not there.
+  it('that is switched off before a lost create is looked up is not said to hold nothing', async () => {
+    row()
+    h.after.set('create', () => {
+      throw new Error('timeout')
+    })
+    await runPollActions()
+    h.module = { served: false, reason: 'level2-off' }
+    later(5)
+
+    await runPollActions()
+
+    expect(h.events).toHaveLength(1)
+    expect(bodies()).toEqual([`Umfrage beendet: Gewählt wurde ${WHEN}. ${OFF} ${NOTE}`])
   })
 
   it('keeps the first answer, whatever the poll reads as on a later attempt', async () => {
@@ -660,6 +706,51 @@ describe('the message to the room', () => {
 
     expect(stored().runAt).toBeNull()
     expect(h.events).toHaveLength(1)
+    expect(givingUp()).toEqual([expect.stringContaining('"id":"row-1","outcome":"entered"')])
+  })
+
+  // the day of a row counts from its first attempt, which can be long over when the outcome is kept
+  it('is tried again also when what happened was kept after the day was over', async () => {
+    row(1, { giveUpAt: NOW - 1 })
+    fail('send', 'HTTP 500')
+    await runPollActions()
+    expect(stored()).toMatchObject({ outcome: 'entered', runAt: NOW + 5 * MINUTE })
+    h.instead.clear()
+    later(5)
+
+    await runPollActions()
+
+    expect(bodies()).toEqual([ENTERED])
+    expect(stored().runAt).toBeNull()
+  })
+
+  it('about a row that was given up is tried for an hour and then dropped, with a line in the log', async () => {
+    row()
+    fail('find')
+    await runPollActions()
+    later(24 * 60)
+    await runPollActions()
+    expect(stored().outcome).toBe('failed')
+    fail('send', 'HTTP 500')
+
+    for (let minute = 5; minute <= 120; minute += 5) {
+      later(5)
+      await runPollActions()
+    }
+
+    expect(called('send')).toBe(12)
+    expect(stored().runAt).toBeNull()
+    expect(givingUp()).toEqual([expect.stringContaining('"id":"row-1","outcome":"failed"')])
+  })
+
+  it('that was never sent is named in the log when the room has gone for good', async () => {
+    row(1, { giveUpAt: NOW - 1, decision: '1', outcome: 'entered' })
+    h.roomOf.set('unit-1', null)
+
+    await runPollActions()
+
+    expect(stored().runAt).toBeNull()
+    expect(givingUp()).toEqual([expect.stringContaining('"id":"row-1","outcome":"entered"')])
   })
 })
 
@@ -694,6 +785,17 @@ describe('the tick', () => {
 
     expect(h.calls).toContain('renewToWrite')
     expect(h.events).toEqual([])
+  })
+
+  it('keeps no audit entry and tells the room nothing when its claim is taken over after the create', async () => {
+    row()
+    h.after.set('create', () => (stored().claim = 'another-run'))
+
+    await runPollActions()
+
+    expect(h.audit).toEqual([])
+    expect(h.messages).toEqual([])
+    expect(stored()).toMatchObject({ outcome: null, claim: 'another-run' })
   })
 
   it('writes nothing for a row whose claim another run has taken over', async () => {

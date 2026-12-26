@@ -1,5 +1,9 @@
 import { describe, it, expect, vi } from 'vitest'
 import { NextcloudClient } from './nextcloud-client'
+import { isNotFound } from '$lib/server/governance/provisioning/not-found'
+
+/** What Nextcloud answers to an administration call that went through. */
+const DONE = JSON.stringify({ ocs: { meta: { status: 'ok', statuscode: 100, message: 'OK' }, data: [] } })
 
 function clientWithFetch(fetchImpl: typeof fetch) {
   vi.stubGlobal('fetch', fetchImpl)
@@ -11,7 +15,7 @@ describe('NextcloudClient group methods', () => {
     const calls: Array<{ url: string; body: string }> = []
     const c = clientWithFetch((async (url: string, init: RequestInit) => {
       calls.push({ url: String(url), body: String(init.body) })
-      return new Response('<ocs></ocs>', { status: 200 })
+      return new Response(DONE, { status: 200 })
     }) as typeof fetch)
     await c.createGroup('ou-123')
     expect(calls[0].url).toContain('/ocs/v1.php/cloud/groups')
@@ -22,7 +26,7 @@ describe('NextcloudClient group methods', () => {
     const calls: string[] = []
     const c = clientWithFetch((async (url: string) => {
       calls.push(String(url))
-      return new Response('<ocs></ocs>', { status: 200 })
+      return new Response(DONE, { status: 200 })
     }) as typeof fetch)
     await c.addUserToGroup('user-1', 'ou-123')
     expect(calls[0]).toContain('/ocs/v1.php/cloud/users/user-1/groups')
@@ -118,7 +122,7 @@ describe('NextcloudClient groupfolders methods', () => {
     await c.renameGroupFolder(42, 'Präsidium (k1-0a1b2c3d)')
     expect(calls).toHaveLength(1)
     expect(calls[0].method).toBe('POST')
-    expect(calls[0].url).toBe('http://nc/index.php/apps/groupfolders/folders/42/mountpoint')
+    expect(calls[0].url).toBe('http://nc/index.php/apps/groupfolders/folders/42/mountpoint?format=json')
     expect(calls[0].url).not.toContain('/ocs/v2.php/apps/groupfolders/')
     expect(calls[0].body).toBe(`mountpoint=${encodeURIComponent('Präsidium (k1-0a1b2c3d)')}`)
   })
@@ -148,7 +152,7 @@ describe('NextcloudClient.provisionOidcUser', () => {
         headers: init.headers as Record<string, string>
       })
       return new Response(
-        JSON.stringify({ ocs: { meta: { status: 'ok' }, data: { user_id: 'uuid-9' } } }),
+        JSON.stringify({ ocs: { meta: { status: 'ok', statuscode: 200 }, data: { user_id: 'uuid-9' } } }),
         { status: 200 }
       )
     }) as typeof fetch)
@@ -380,5 +384,158 @@ describe('NextcloudClient storage figures', () => {
   it('sizeOf counts a folder that is not scanned yet as 0 and throws only when no size is reported at all', async () => {
     expect(await sized('<oc:size>-1</oc:size>')).toBe(0)
     await expect(sized('<d:getcontentlength/>')).rejects.toThrow('no size')
+  })
+})
+
+describe('NextcloudClient time limits', () => {
+  /** A client whose calls record the signal they were sent with; `limits` holds the time limits that were made. */
+  function recording(answer: (signal: AbortSignal | undefined) => Promise<Response> = async () => new Response(DONE, { status: 200 })) {
+    const signals: Array<AbortSignal | undefined> = []
+    const limits: Array<{ ms: number; abort: AbortController }> = []
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms: number) => {
+      const abort = new AbortController()
+      limits.push({ ms, abort })
+      return abort.signal
+    })
+    const client = clientWithFetch((async (_url: string, init: RequestInit) => {
+      signals.push(init.signal ?? undefined)
+      return answer(init.signal ?? undefined)
+    }) as typeof fetch)
+    return { client, signals, limits }
+  }
+
+  it('a request to the administration interfaces ends after a minute without an answer', async () => {
+    const r = recording((signal) => new Promise((_resolve, reject) => signal?.addEventListener('abort', () => reject(new Error('timed out')))))
+    const pending = r.client.listGroupMembers('ou-1')
+    expect(r.limits.map((l) => l.ms)).toEqual([60_000])
+    r.limits[0]!.abort.abort()
+    await expect(pending).rejects.toThrow('timed out')
+    vi.restoreAllMocks()
+  })
+
+  it('a change of membership and a group folder request have the limit too', async () => {
+    const r = recording()
+    await r.client.addUserToGroup('user-1', 'ou-1')
+    await r.client.removeUserFromGroup('user-1', 'ou-1')
+    await r.client.renameGroupFolder(7, 'Finance')
+    expect(r.limits.map((l) => l.ms)).toEqual([60_000, 60_000, 60_000])
+    expect(r.signals).toEqual(r.limits.map((l) => l.abort.signal))
+    vi.restoreAllMocks()
+  })
+
+  // Nextcloud deletes the files before it answers
+  it('removing a group folder or an account is given longer', async () => {
+    const r = recording()
+    await r.client.deleteGroupFolder(7)
+    await r.client.deleteUser('user-1')
+    expect(r.limits.map((l) => l.ms)).toEqual([300_000, 300_000])
+    expect(r.signals).toEqual(r.limits.map((l) => l.abort.signal))
+    vi.restoreAllMocks()
+  })
+
+  // a limit on the request would also cut off the bytes that are still on their way
+  it('a download of a file has none', async () => {
+    const r = recording()
+    await r.client.download('/remote.php/dav/files/user-1/a.pdf', 'user-1')
+    expect(r.signals).toEqual([undefined])
+    expect(r.limits).toEqual([])
+    vi.restoreAllMocks()
+  })
+})
+
+// Nextcloud names the result of an OCS call in the answer. Its v1 endpoints and the group folder routes answer HTTP 200
+// for a refusal too.
+describe('NextcloudClient administration changes read the result code of the answer', () => {
+  const answering = (body: string) => {
+    const calls: string[] = []
+    const client = clientWithFetch((async (url: string) => {
+      calls.push(String(url))
+      return new Response(body, { status: 200 })
+    }) as typeof fetch)
+    return { client, calls }
+  }
+  const coded = (statuscode: number) =>
+    JSON.stringify({ ocs: { meta: { status: statuscode === 100 ? 'ok' : 'failure', statuscode, message: 'group not found' }, data: [] } })
+
+  const changes: Array<[string, (c: NextcloudClient) => Promise<unknown>]> = [
+    ['createGroup', (c) => c.createGroup('ou-1')],
+    ['deleteGroup', (c) => c.deleteGroup('ou-1')],
+    ['addUserToGroup', (c) => c.addUserToGroup('account-7', 'ou-1')],
+    ['removeUserFromGroup', (c) => c.removeUserFromGroup('account-7', 'ou-1')],
+    ['createGroupFolder', (c) => c.createGroupFolder('Finance')],
+    ['assignGroupFolderPermissions', (c) => c.assignGroupFolderPermissions(7, 'ou-1')],
+    ['setGroupFolderPermissions', (c) => c.setGroupFolderPermissions(7, 'ou-1')],
+    ['renameGroupFolder', (c) => c.renameGroupFolder(7, 'Finance')],
+    ['deleteGroupFolder', (c) => c.deleteGroupFolder(7)],
+    ['provisionOidcUser', (c) => c.provisionOidcUser({ providerId: 1, userId: 'account-7' })],
+    ['deleteUser', (c) => c.deleteUser('account-7')]
+  ]
+
+  it.each(changes)('%s throws for a failure code on HTTP 200, naming the code and neither the account nor the text of the server', async (_name, change) => {
+    const { client, calls } = answering(coded(105))
+    const failure = await change(client).then(() => null, (e: unknown) => e as Error)
+    expect(failure?.message).toMatch(/OCS status 105$/)
+    expect(failure?.message).not.toContain('account-7')
+    expect(failure?.message).not.toContain('group not found')
+    // the removal outbox and a teardown pass an error over that says what was to be removed is not there
+    expect(isNotFound(failure)).toBe(false)
+    // one request: nothing is done on top of a refusal
+    expect(calls).toHaveLength(1)
+  })
+
+  it.each(changes)('%s does not take an answer without a result code for done', async (_name, change) => {
+    for (const body of ['', '<ocs></ocs>', '<!DOCTYPE html><title>Login</title>', '{}']) {
+      await expect(change(answering(body).client), body).rejects.toThrow('the answer has no result code')
+    }
+  })
+
+  it.each(changes)('%s asks for a JSON answer and takes 100 and 200 as success', async (_name, change) => {
+    for (const statuscode of [100, 200]) {
+      const { client, calls } = answering(coded(statuscode))
+      await change(client)
+      expect(calls.length).toBeGreaterThan(0)
+      for (const url of calls) expect(url).toContain('?format=json')
+    }
+  })
+
+  const alreadySo: Array<[string, number, (c: NextcloudClient) => Promise<unknown>]> = [
+    ['createGroup of a group that exists', 102, (c) => c.createGroup('ou-1')],
+    ['deleteGroup of a group that is gone', 101, (c) => c.deleteGroup('ou-1')],
+    ['removeUserFromGroup of an account that is gone', 103, (c) => c.removeUserFromGroup('account-7', 'ou-1')],
+    ['deleteGroupFolder of a folder that is gone', 404, (c) => c.deleteGroupFolder(7)]
+  ]
+  // The group folder app answers a folder it does not know with HTTP 404 and no result code. So does a server whose
+  // folder app is switched off, or a wrong address: only the list of folders tells them apart.
+  describe('deleteGroupFolder answered with HTTP 404', () => {
+    const page = () => new Response('<!DOCTYPE html><title>Not found</title>', { status: 404, headers: { 'content-type': 'text/html' } })
+    const client = (deletion: () => Response, list: () => Response) =>
+      clientWithFetch((async (_url: string, init: RequestInit) => (init.method === 'DELETE' ? deletion() : list())) as typeof fetch)
+    const unknown = () => new Response('{"message":"Groupfolder not found"}', { status: 404 })
+    const folders = (...ids: number[]) => () =>
+      new Response(JSON.stringify({ ocs: { meta: { statuscode: 100 }, data: ids.map((id) => ({ id, mount_point: `F${id}`, groups: {} })) } }))
+
+    it('is a success when the server lists its folders and this one is not among them', async () => {
+      await expect(client(unknown, folders(3, 8)).deleteGroupFolder(7)).resolves.toBeUndefined()
+    })
+    it('is a failure when the folder is still listed', async () => {
+      await expect(client(unknown, folders(3, 7)).deleteGroupFolder(7)).rejects.toThrow(/404/)
+    })
+    it('is a failure when the folders cannot be listed: the folder app is switched off, or the address is wrong', async () => {
+      await expect(client(page, page).deleteGroupFolder(7)).rejects.toThrow(/404/)
+    })
+    it('is a failure with any other status, without asking for the list', async () => {
+      const list = vi.fn(folders(3))
+      await expect(client(() => new Response('{}', { status: 403 }), list).deleteGroupFolder(7)).rejects.toThrow(/403/)
+      expect(list).not.toHaveBeenCalled()
+    })
+  })
+
+  it.each(alreadySo)('%s is a success (code %i)', async (_name, statuscode, change) => {
+    await expect(change(answering(coded(statuscode)).client)).resolves.toBeUndefined()
+  })
+
+  // the group, not the person, is what is missing there: the recorded group is wrong, and that is to be seen
+  it('a removal from a group Nextcloud does not know is not done', async () => {
+    await expect(answering(coded(102)).client.removeUserFromGroup('account-7', 'ou-1')).rejects.toThrow('OCS status 102')
   })
 })

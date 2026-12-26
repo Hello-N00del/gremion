@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=README.md sha256=715f8ae3bbbb4aa3b048a672d9a76958338cbd05663d0b2f51aab5a3a414103c -->
+<!-- i18n-sync: source=README.md sha256=46776504c5397f353ac44ef593574520c6a6a5bfdbcf639dc3bc2351a37f9533 -->
 [English](./README.md) | **Deutsch**
 
 # messaging
@@ -41,6 +41,7 @@ Kernel-App (`app/routes/`):
 | `/api/messages/rooms/[roomId]/messages` | GET, POST |
 | `/api/messages/rooms/[roomId]/messages/[eventId]` | DELETE |
 | `/api/messages/rooms/[roomId]/polls` | POST |
+| `/api/messages/rooms/[roomId]/polls/targets` | GET |
 | `/api/messages/rooms/[roomId]/polls/[eventId]` | GET |
 | `/api/messages/rooms/[roomId]/polls/[eventId]/vote` | PUT |
 | `/api/messages/rooms/[roomId]/polls/[eventId]/end` | POST |
@@ -122,6 +123,56 @@ sieht).
   ihre Ergebnisse neu ab.
 - **Ungelesen.** Mit der Einstellung `msc3381_polls_enabled` des Chat-Servers zählt eine neue Umfrage
   als ungelesen. Stimmen und beendete Umfragen zählen nicht.
+
+### Eine Terminumfrage, die ihr Ergebnis einträgt
+
+Der Dialog fragt, was mit dem Ergebnis passieren soll: nichts, das ist die einfache Umfrage, oder
+einen Termin in den Kalender eintragen.
+
+- **Im Dialog.** Wo die zweite Wahl nicht möglich ist, ist sie inaktiv und nennt den Grund. Sie nimmt
+  einen Titel, 2 bis 20 Tage mit Anfangszeit, eine Dauer und einen Ort, in der eigenen Zeitzone, und
+  braucht ein Ende, das mindestens zwei Minuten vor dem ersten Termin liegt. Mehrere Antworten und
+  sichtbare Namen sind vorab an. Vor dem Senden sagt der Dialog, für welches Gremium der Termin
+  eingetragen wird, dass alle Angemeldeten Titel, Ort und Zeit sehen, auch Gäste, und dass niemand das
+  noch einmal bestätigt. Die Sende-ID bleibt nach `action_failed`; eine geänderte Umfrage und eine nach
+  `poll_deleted` bekommt eine neue.
+- **Vorher fragen.** `GET polls/targets` antwortet `{ meeting: { possible, reason?, committee? } }`;
+  `committee` ist der Name des Gremiums, für das der Termin eingetragen würde. Der Grund ist
+  `forbidden` (ein Gast), `no_committee` (kein Gremium hält den Raum), `not_member` oder `module_off`
+  (der Kalender ist aus). Außerhalb des Raums antwortet die Route mit 403, und mit 503 `unavailable`,
+  wenn sich das nicht feststellen lässt.
+- **Anlegen.** `POST polls` nimmt `action` anstelle von `answers`:
+  `{ kind: 'meeting', title, place?, minutes, starts }`, mit einem Titel bis 200 Zeichen, einem Ort bis
+  200, einer Dauer von 1 bis 1440 Minuten und 2 bis 20 Anfangszeiten mit Zeitzonenangabe oder `Z`. Kein
+  Termin endet nach dem 31.12.9999. Der Server schreibt die Antworten aus den Anfangszeiten als deutsche
+  Zeit, die früheste zuerst. `endsAt` ist Pflicht (ohne ihn 400 `invalid_end`) und liegt mindestens zwei
+  Minuten vor dem ersten Anfang, sonst 400 `end_too_close`. Auch die Gründe oben lehnen ab, und nichts wird gesendet.
+- **Die Zeile.** Zuerst wird die Umfrage gesendet, dann werden ihre Zeile in `poll_action` und ein
+  Audit-Eintrag gemeinsam geschrieben. Gelingt das nicht und hat die Umfrage keine Zeile, ist die Antwort
+  503 `action_failed`, und die Umfrage wird mit dem Token der erstellenden Person zurückgenommen. Ist die
+  Zeile trotzdem da, von einem früheren Versuch derselben Sendung oder von einem Schreiben, dessen Antwort
+  verloren ging, ist die Antwort ein Erfolg. Lässt sich die Umfrage nicht zurücknehmen oder ihre Zeile
+  nicht nachschlagen, ist die Antwort 503 `action_failed`, und die Umfrage bleibt stehen: ohne Zeile als
+  gewöhnliche Umfrage. Eine Wiederholung derselben Sendung schreibt dann die Zeile oder meldet Erfolg.
+  Mit einer Sende-ID wird die Umfrage vor dem Schreiben ihrer Zeile zurückgelesen. Schlägt dieses Lesen
+  fehl, ist die Antwort 503 `chat_unavailable`, und nichts wird geschrieben oder zurückgenommen: Nach einem
+  ersten Versuch steht die Umfrage dann als gewöhnliche da, und eine Wiederholung schreibt ihre Zeile.
+- **Nach dem Ende** schaut eine Aufgabe der Web-App einmal je Minute nach. Haben mindestens zwei Personen
+  abgestimmt, trägt sie den Termin mit den meisten Stimmen ein, bei Gleichstand den früheren, und sagt
+  im Raum, was geschehen ist. Lässt sich die Nachricht nicht senden, wird sie alle fünf Minuten erneut
+  versucht: 24 Stunden lang ab dem ersten Versuch und mindestens eine Stunde, nachdem das Ergebnis
+  festgehalten wurde.
+- **Auf der Karte.** Die Antworten zu einer solchen Umfrage (Ergebnis, Stimme, Ende) tragen
+  `action: { kind, title }`, solange sie wartet, danach `{ kind, outcome, answerId?, day? }`. Das Ergebnis
+  `not_entered` sagt nur, dass nichts eingetragen wurde. Die Karte sagt über den Knöpfen zum Abstimmen,
+  was passieren wird, was passiert ist oder warum nichts eingetragen wurde, und nennt keine Person. Steht
+  eine gewählte Antwort schon fest, kann der Termin bereits im Kalender stehen, etwa nach einem Anlegen,
+  dessen Antwort verloren ging: Bei ausgeschaltetem Kalender oder einem Raum, der nicht mehr zum Gremium
+  gehört, bittet die Karte dann nachzusehen und sagt nicht, dass nichts eingetragen wurde. Geht die Uhr
+  der lesenden Person anders als die deutsche, sagt die Karte, dass die Termine in deutscher Zeit stehen. Ein
+  eingetragener Termin verlinkt auf seinen Tag im Kalender, wenn die Navigation der Person den Kalender
+  enthält. Nach dem Ende fragt die Karte jede Minute erneut, höchstens zehnmal, solange der Eintrag noch
+  aussteht.
 
 ## Dateien
 
@@ -208,8 +259,19 @@ Grenzen:
   einer. Unter zwei Tokens, etwa bei zwei App-Prozessen oder einem inzwischen erneuerten Token, können beide
   erscheinen.
 - Eine gelöschte erste Nachricht oder Umfrage wird nicht erkannt: Die Wiederholung kann erneut erscheinen.
-- Eine Umfrage, deren Enddatum beim erneuten Senden vorbei ist, wird mit `invalid_end` beantwortet, auch wenn
-  die erste Sendung sie angelegt hat.
+  Eine Umfrage mit Aktion wird vor dem Schreiben ihrer Zeile zurückgelesen: Antwortet der Chat-Server auf
+  die Wiederholung mit der gelöschten Umfrage, ist die Antwort 409 `poll_deleted`, nichts wird
+  geschrieben, und eine neue Umfrage braucht eine neue Sende-ID.
+- Bei einer Umfrage mit Aktion umfasst der Schlüssel auch den Titel und den Ort, die nicht im Ereignis
+  stehen, also ist ein anderer eine neue Umfrage. Eine Wiederholung schreibt keine zweite Zeile. Laufen
+  zwei Versuche mit einem Schlüssel gleichzeitig, nimmt einer, der seine Zeile nicht schreiben kann und
+  sie nachschlägt, bevor der andere sie geschrieben hat, die Umfrage trotzdem zurück. Der andere kann dann
+  Erfolg melden, es bleibt eine Zeile zu einer zurückgenommenen Umfrage, und die Aufgabe schließt sie ohne
+  Nachricht.
+- Eine Wiederholung wird geprüft wie ein erster Versuch. Sie kann deshalb abgelehnt werden, obwohl die
+  erste Sendung die Umfrage angelegt hat: mit `invalid_end`, wenn das Enddatum vorbei ist, und bei einer
+  Umfrage mit Aktion mit `forbidden` (außerhalb des Raums oder als Gast), `no_committee`, `not_member`,
+  `module_off` oder 503 `unavailable`. Die Umfrage und ihre Zeile bleiben, wie sie sind.
 - Die Wiederholung eines Textes oder einer Umfrage und jede Nachricht mit Dateien lesen vor dem Senden den
   Raum: bis zu zehn Seiten zu je 100 Ereignissen.
 - Eine App eines früheren Releases ignoriert die Sende-ID eines Textes oder einer Umfrage, ein

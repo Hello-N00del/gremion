@@ -26,7 +26,7 @@ const backend = {
   recordNewsletterAudit: vi.fn().mockResolvedValue(undefined),
 }
 
-function call(roles: string[], scheduled_at: string, id = '7') {
+function call(roles: string[], scheduled_at: string | null, id = '7') {
   return POST({
     request: new Request('http://x/', { method: 'POST', body: JSON.stringify({ scheduled_at }) }),
     params: { id },
@@ -80,9 +80,19 @@ describe('newsletter schedule route', () => {
 
     expect({ status: res.status, body: await res.json() }).toEqual({
       status: 409,
-      body: { success: false, error: "Cannot schedule newsletter with status 'sent'" },
+      body: { success: false, error: "Cannot schedule newsletter with status 'sent'", newsletter_status: 'sent' },
     })
     expect(mockWriteAudit).not.toHaveBeenCalled()
+  })
+
+  it('moves a scheduled newsletter to another time', async () => {
+    backend.getNewsletter.mockResolvedValue({ id: 7, status: 'scheduled' })
+    const when = future(90)
+
+    const res = await call([Role.CouncilAdmin], when)
+
+    expect(res.status).toBe(200)
+    expect(backend.updateNewsletter).toHaveBeenCalledWith(7, { status: 'scheduled', scheduled_at: when })
   })
 
   it('writes an audit_log entry on schedule', async () => {
@@ -90,5 +100,71 @@ describe('newsletter schedule route', () => {
     expect(res.status).toBe(200)
     expect(mockWriteAudit).toHaveBeenCalledTimes(1)
     expect(mockWriteAudit.mock.calls[0]![0]).toMatchObject({ userId: 'u1', field: 'newsletter_scheduled' })
+  })
+})
+
+describe('newsletter schedule route: back to a draft (scheduled_at null)', () => {
+  beforeEach(() => {
+    backend.getNewsletter.mockResolvedValue({ id: 7, status: 'scheduled' })
+  })
+
+  it('takes a scheduled newsletter back and writes an audit_log entry', async () => {
+    const res = await call([Role.ITAdmin], null)
+
+    expect(res.status).toBe(200)
+    expect(backend.updateNewsletter).toHaveBeenCalledWith(7, { status: 'draft' })
+    expect(mockWriteAudit.mock.calls[0]![0]).toMatchObject({
+      userId: 'u1',
+      field: 'newsletter_unscheduled',
+      newValue: JSON.stringify({ newsletter_id: 7 }),
+    })
+  })
+
+  it('asks for the same rights as scheduling', async () => {
+    expect((await call([Role.Finance], null)).status).toBe(403)
+    expect(backend.updateNewsletter).not.toHaveBeenCalled()
+    expect((await call([Role.CouncilAdmin], null)).status).toBe(200)
+  })
+
+  it.each(['sending', 'sent', 'failed'])('says that it is too late for one that is %s', async (status) => {
+    backend.getNewsletter.mockResolvedValue({ id: 7, status })
+
+    const res = await call([Role.ITAdmin], null)
+
+    expect({ status: res.status, body: await res.json() }).toEqual({
+      status: 409,
+      body: { success: false, error: `Cannot take back newsletter with status '${status}'`, newsletter_status: status },
+    })
+    expect(backend.updateNewsletter).not.toHaveBeenCalled()
+    expect(mockWriteAudit).not.toHaveBeenCalled()
+  })
+
+  it('sending began while the request ran: too late, with the status now, nothing audited', async () => {
+    backend.getNewsletter
+      .mockResolvedValueOnce({ id: 7, status: 'scheduled' })
+      .mockResolvedValue({ id: 7, status: 'sending' })
+    backend.updateNewsletter.mockRejectedValue(new NewsletterServiceError(409, 'newsletter is not scheduled'))
+
+    const res = await call([Role.ITAdmin], null)
+
+    expect(res.status).toBe(409)
+    expect(await res.json()).toMatchObject({ success: false, newsletter_status: 'sending' })
+    expect(mockWriteAudit).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['before', false],
+    ['while', true],
+  ])('a draft already (taken back %s this request ran) is a success, with no second entry', async (_when, meanwhile) => {
+    backend.getNewsletter.mockResolvedValue({ id: 7, status: 'draft' })
+    if (meanwhile) {
+      backend.getNewsletter.mockResolvedValueOnce({ id: 7, status: 'scheduled' })
+      backend.updateNewsletter.mockRejectedValue(new NewsletterServiceError(409, 'newsletter is not scheduled'))
+    }
+
+    const res = await call([Role.ITAdmin], null)
+
+    expect(res.status).toBe(200)
+    expect(mockWriteAudit).not.toHaveBeenCalled()
   })
 })

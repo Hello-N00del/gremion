@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=log-retention-policy.md sha256=0352ea1ea2b402bba4b0cc72517e621c80c30d43dce5ef5b000623cc020c2f3e -->
+<!-- i18n-sync: source=log-retention-policy.md sha256=6d89c22212359c5c25952e1f6b9000ec895b4804d208d4a95a7a3383a8ca00e0 -->
 [English](./log-retention-policy.md) | **Deutsch**
 
 # Richtlinie zur Aufbewahrung von Logs
@@ -236,7 +236,9 @@ Felder, und keines davon wird von etwas gelesen, das löscht**: Der prozessinter
 oben). Die tägliche Host-Bereinigung (`gremion-purge.timer`, `purge-run`) wendet die
 Datenbankfenster aus `PURGE_RULES` an: die Hilfstabellen `event_consumption` und
 `scheduled_notifications` (7 d), `term_reminder_sent` (der Vermerk der Erinnerungsmails, 7 d
-nach dem Enddatum, um das es geht) und `plt.job_run` (29 d), und sie schreibt eine
+nach dem Enddatum, um das es geht), `rights_shadow_log` (das Schattenprotokoll der Rechteprüfung,
+90 d), `poll_action` (eine Chat-Umfrage, deren Ergebnis etwas tut, 90 d nach dem Abschluss ihrer
+Zeile) und `plt.job_run` (29 d), und sie schreibt eine
 Ergebniszeile in `plt.job_run`. Die Werte sind Konfiguration und Text des Löschkonzepts; der
 Settings-Tab und das erzeugte Löschkonzept weisen darauf hin. Die Edge-Dateien sind unabhängig von
 diesen Werten begrenzt (siehe „Obergrenze“); stdout der Container bleibt ausschließlich nach

@@ -10,6 +10,7 @@ import { isMemberOf } from '$lib/server/governance/org-units-db'
 import { getResource } from '$lib/server/governance/provisioning/ledger'
 import { getKeycloakAdminClientForCurrentTenant } from '$lib/server/keycloak-admin'
 import { moduleStateForCurrentTenant } from '$lib/server/module-gate'
+import { tlog } from '$lib/server/observability/tenant-log'
 import { withBotAdminRetry } from '../admin/archive-power-levels'
 import { getMatrixClient } from '../matrix-client'
 import { POLL_START } from '../polls/poll-events'
@@ -44,8 +45,18 @@ async function settle(row: ClaimedPollAction, result: Result): Promise<boolean> 
     await writeAuditEntry({ userId: AUDIT_ACTOR, field: 'messages.poll.action', oldValue: null, newValue: ids.join(':') }, tx)
     return true
   })
-  if (kept) row.outcome = result.outcome
+  if (kept) {
+    row.outcome = result.outcome
+    // the store gives what is left, the message, at least an hour from here
+    row.overdue = false
+  }
   return kept
+}
+
+/** Close a row whose outcome is kept and whose message has been tried for as long as it is. */
+async function giveUp(row: ClaimedPollAction): Promise<void> {
+  tlog('error', '[poll-actions] giving up on a row: the room may not have been told', { id: row.id, outcome: row.outcome })
+  await close(row.id, row.claim)
 }
 
 /** Not possible yet: look again in five minutes. A day after the first attempt the row ends with `atLast`. */
@@ -138,7 +149,8 @@ async function carryOut(row: ClaimedPollAction): Promise<void> {
   if ((await getResource(row.unitId, 'matrix'))?.external_id !== row.roomId) {
     // archived, deleted or moved: it may come back within the day
     if (!row.overdue) await renew(row.id, row.claim, RETRY_MINUTES)
-    else if (row.outcome !== null || (await settle(row, { outcome: 'room_gone' }))) await close(row.id, row.claim)
+    else if (row.outcome !== null) await giveUp(row)
+    else if (await settle(row, { outcome: 'room_gone' })) await close(row.id, row.claim)
     return
   }
   if (row.outcome === null) {
@@ -154,11 +166,12 @@ async function carryOut(row: ClaimedPollAction): Promise<void> {
   await close(row.id, row.claim)
 }
 
-/** After a failed attempt: again in five minutes, for a day from the first one. */
+/** After a failed attempt: again in five minutes, for a day from the first one, and for the message at least
+ *  an hour from when the outcome was kept. */
 async function retryOrGiveUp(row: ClaimedPollAction): Promise<void> {
   if (!row.overdue) await renew(row.id, row.claim, RETRY_MINUTES)
   // only the message was left to do
-  else if (row.outcome !== null) await close(row.id, row.claim)
+  else if (row.outcome !== null) await giveUp(row)
   else {
     // The next run tells the room, where there is a date to tell, and closes the row.
     await settle(row, { outcome: row.decision === null ? 'no_result' : 'failed' })

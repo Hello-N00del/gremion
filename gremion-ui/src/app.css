@@ -260,13 +260,17 @@ html.cb-rg {
   --ember-soft: oklch(95% 0.05 68);
   --ember-ink:  oklch(42% 0.16 62);
 }
+/* The inks are set again for dark: the light rules above outrank .dark, so their dark-on-light inks would stay. */
 html.cb-rg.dark, html.cb-rg .dark {
   --pine:       oklch(68% 0.14 220);
   --pine-soft:  oklch(28% 0.05 220);
+  --pine-ink:   oklch(82% 0.10 220);
   --rust:       oklch(70% 0.17 38);
   --rust-soft:  oklch(28% 0.06 40);
+  --rust-ink:   oklch(82% 0.10 38);
   --ember:      oklch(74% 0.14 66);
   --ember-soft: oklch(28% 0.05 68);
+  --ember-ink:  oklch(82% 0.10 66);
 }
 html.cb-by {
   --accent:        oklch(48% 0.16 340);
@@ -285,6 +289,7 @@ html.cb-by.dark, html.cb-by .dark {
   --accent-faint:  oklch(22% 0.04 340);
   --ember:         oklch(70% 0.14 95);
   --ember-soft:    oklch(28% 0.06 95);
+  --ember-ink:     oklch(82% 0.10 95);
 }
 
 /* PILL-ICON CONTRACT (§16 finding 2):
@@ -1009,6 +1014,8 @@ h1, h2, h3, h4 {
 .set-danger-card .grow { flex: 1; }
 .btn-danger { background: var(--rust); color: #fff; border-color: var(--rust); }
 .btn-danger:hover { background: var(--rust-ink); }
+/* In dark the ink is light and is no fill: the hover is the fill and text pair of the destructive Button. */
+.dark .btn-danger:hover { background: var(--rust-hover); color: var(--on-rust); }
 
 @media (max-width: 760px) {
   .set-layout { grid-template-columns: 1fr; }

@@ -7,13 +7,17 @@ import {
   type BeschlussChallengeRow,
 } from '$lib/server/governance/protocols-db'
 import {
+  canSeeOrgUnit,
   filterVisiblePublished,
   visiblePublishedWithoutMembership,
 } from '$lib/server/governance/visibility'
+import { selectResolutions } from '$lib/server/governance/resolution-list'
 
-// The Beschlussbuch aggregates passed resolutions from published protocols
-// (see protocols-db.listBeschluesse). DB unavailability degrades to an empty
-// list → the page renders its first-class empty state.
+// The Beschlussbuch lists the resolutions of published protocols: the passed
+// ones and, told apart, the rejected and withdrawn ones (see
+// protocols-db.listBeschluesse). The search, the filters and the pages come
+// from the address and are applied to what the viewer may see. DB
+// unavailability degrades to an empty list → the page says so.
 //
 // T6 (#320 contestability): rows now carry openChallengeCount for the
 // 'Einspruch offen' badge. The per-challenge disposition data is loaded ONLY
@@ -26,7 +30,7 @@ function summarize(err: unknown): string {
   return `${err.name}: ${err.message}${suffix}`
 }
 
-export const load: PageServerLoad = async ({ locals }) => {
+export const load: PageServerLoad = async ({ locals, url }) => {
   const session = await locals.auth()
   const user = session?.user as SessionUser | undefined
   const isAdmin = !!user && hasRole(user.roles, Role.CouncilAdmin)
@@ -52,7 +56,7 @@ export const load: PageServerLoad = async ({ locals }) => {
   // resolutions, a Member also their own units', a CouncilAdmin everything. A
   // failed membership lookup fails CLOSED (only the rows that need no
   // membership stay) and is logged.
-  const beschluesse = await filterVisiblePublished(viewer, rows).catch((err) => {
+  const visible = await filterVisiblePublished(viewer, rows).catch((err) => {
     console.error('[beschluesse] membership lookup failed, showing only rows that need no membership:', summarize(err))
     return visiblePublishedWithoutMembership(viewer, rows)
   })
@@ -65,5 +69,18 @@ export const load: PageServerLoad = async ({ locals }) => {
       })
     : []
 
-  return { beschluesse, isAdmin, challenges, beschluesseUnavailable, challengesUnavailable }
+  // What a Guest is not offered: the link to the minutes, which are a page of the
+  // committee (/members/committees/…), and filing an objection, which the server
+  // takes from the member role and above only (POST …/challenges). Asked of the
+  // one visibility rule: whoever sees an all_members unit as a unit holds that role.
+  const hasMemberRole = canSeeOrgUnit(viewer, { visibility: 'all_members' }, false)
+
+  return {
+    ...selectResolutions(visible, url.searchParams, isAdmin),
+    hasMemberRole,
+    isAdmin,
+    challenges,
+    beschluesseUnavailable,
+    challengesUnavailable,
+  }
 }

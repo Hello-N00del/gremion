@@ -46,3 +46,28 @@ export async function queueRequest(sql: postgres.Sql, kind: string, slug: string
     throw submitRefusal(err)
   }
 }
+
+/**
+ * The committees of each customer's newest create request that carried some, a refused one included: the starting
+ * points "Wie bei Mandant X" of the form for a new customer.
+ */
+export async function priorStructures(sql: postgres.Sql): Promise<{ slug: string; structure: unknown }[]> {
+  const rows = await sql<{ slug: string; structure: unknown }[]>`
+    SELECT DISTINCT ON (customer_slug) customer_slug AS slug, args -> 'structure' AS structure
+      FROM plt.provisioning_request_status
+     WHERE kind = 'create' AND args -> 'structure' IS NOT NULL
+     ORDER BY customer_slug, created_at DESC, request_id DESC`
+  return [...rows]
+}
+
+/**
+ * Whether the customer was created with committees of its own: a create request that carried some and was neither
+ * refused nor left unclaimed. A request that failed on the way counts, because its committees may have been written.
+ */
+export async function createdWithStructure(sql: postgres.Sql, slug: string): Promise<boolean> {
+  const rows = await sql<{ one: number }[]>`
+    SELECT 1 AS one FROM plt.provisioning_request_status
+     WHERE customer_slug = ${slug} AND kind = 'create' AND args -> 'structure' IS NOT NULL AND state NOT IN ('refused', 'expired')
+     LIMIT 1`
+  return rows.length > 0
+}
