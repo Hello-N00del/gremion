@@ -301,3 +301,50 @@ describe('while creation is disabled', () => {
     expect(locked(html)).toBeGreaterThan(0)
   })
 })
+
+describe('the starting point while the earlier requests cannot be read', () => {
+  const selected = (html: string): string[] => tags(html, 'option').filter((t) => /\sselected/.test(t)).map((t) => /value="([^"]*)"/.exec(t)![1]!)
+  const select = (html: string): string => /<select id="structure-start"[\s\S]*?<\/select>/.exec(doc(html))![0]
+  const unread = (start: string | null) =>
+    render(Page, {
+      props: {
+        data: { ...DATA, priorsUnread: true },
+        form: start === null ? undefined : { disabled: null, errors: {}, values: {}, key: DATA.key, structure: structureView({ ...BLANK, start }, ALL, null), issues: [], note: '' },
+      } as never,
+    }).body
+
+  it('says so at the starting point as the page is opened', () => {
+    const html = doc(unread(null))
+    expect(text(html)).toContain('Die früheren Anfragen können gerade nicht gelesen werden')
+    expect(html.indexOf('id="priors-unread"')).toBeGreaterThan(html.indexOf('</select>', html.indexOf('id="structure-start"')))
+  })
+
+  it('says nothing of it while they are read', () => {
+    expect(render(Page, { props: { data: DATA, form: undefined } as never }).body).not.toContain('priors-unread')
+  })
+
+  it('still offers and selects the earlier customer that was posted, so that the browser does not fall back to the first', () => {
+    const html = select(unread('like:alt'))
+    expect(selected(html)).toEqual(['like:alt'])
+    expect(text(html)).toContain('Wie bei Mandant alt')
+  })
+
+  it('adds no entry for a choice that is on offer', () => {
+    expect(tags(select(unread('stura')), 'option')).toHaveLength(STARTS.length)
+  })
+})
+
+describe('what the rows say about "Wie bei Mandant X"', () => {
+  const ALT = { slug: 'alt', structure: { start: null, units: [{ name: 'Rat', kind: 'council', parent: null }, { name: 'Beirat', kind: 'committee', parent: 0 }], offices: [] } }
+  const visibility = (list: string) => takeOver({ ...BLANK, start: 'like:alt', list }, ALL, [ALT]).form.rows[1]!.visibility
+
+  it('its choice comes along where it fills the list, not to a list that was typed', () => {
+    expect(visibility('')).toBe('all_members')
+    expect(visibility('Rat\n  Beirat')).toBe('committee_only')
+  })
+
+  it('and the hint says just that', () => {
+    const hint = text(page({ start: 'stura' }))
+    expect(hint).toContain('Füllt „Wie bei Mandant X“ die Liste, bleibt, was dort beim Anlegen gewählt war; eine selbst eingegebene Liste übernimmt davon nichts.')
+  })
+})

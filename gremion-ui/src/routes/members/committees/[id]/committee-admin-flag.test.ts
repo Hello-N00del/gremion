@@ -7,6 +7,7 @@
 import { describe, it, expect, vi } from 'vitest'
 
 vi.mock('$lib/server/governance/org-schema', () => ({ loadOrgSchema: async () => ({ kinds: {} }) }))
+vi.mock('$lib/server/protocols/protocol-db', () => ({ countPublishedProtocols: async () => 0 }))
 vi.mock('$lib/server/governance/org-units-db', () => ({
   listOrgUnitMembers: async () => [],
   isMemberOf: async () => false,

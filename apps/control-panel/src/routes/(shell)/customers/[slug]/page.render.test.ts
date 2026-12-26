@@ -129,10 +129,14 @@ describe('the vertical seed of a customer with committees of its own', () => {
       } as never,
     }).body.replace(/<!--[\s\S]*?-->/g, '')
 
-  it('is not offered, and the page says why', () => {
+  it('is not offered, and the page says what is known and the way out', () => {
     const markup = section(true)
     expect(markup).not.toContain('action="?/seedVertical"')
-    expect(markup).toContain('mit eigenen Gremien angelegt')
+    // a request with committees is what is known; whether it wrote all of them is not
+    expect(markup).toContain('liegt eine Anfrage mit eigenen Gremien vor')
+    expect(markup).not.toContain('mit eigenen Gremien angelegt')
+    expect(markup).toContain('in der App')
+    expect(markup).toContain('„Gremium anlegen“')
     expect(markup).toContain('action="?/importValidate"')
   })
   it('is not offered while that cannot be read', () => {

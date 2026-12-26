@@ -7,6 +7,7 @@ const h = vi.hoisted(() => ({
   controls: null as null | { editRoster: boolean; editRoles: boolean; editStructure: boolean },
   resources: [] as Array<{ subsystem: string; status: string; external_id: string | null }>,
   offer: vi.fn(),
+  count: vi.fn(),
 }))
 
 vi.mock('$lib/server/governance/committee-folder', () => ({ folderOffer: h.offer }))
@@ -17,6 +18,7 @@ vi.mock('$lib/server/governance/governance-db', () => ({ listRoles: async () => 
 vi.mock('$lib/server/governance/provisioning/ledger', () => ({ getResources: async () => h.resources }))
 vi.mock('$lib/server/keycloak-admin', () => ({ getKeycloakAdminClient: () => ({ getUser: async () => ({}) }) }))
 vi.mock('$lib/server/members-admin/terms', () => ({ groupMemberSetting: async () => null }))
+vi.mock('$lib/server/protocols/protocol-db', () => ({ countPublishedProtocols: h.count }))
 
 const { load } = await import('./+page.server')
 
@@ -29,6 +31,7 @@ beforeEach(() => {
   h.controls = null
   h.resources = [{ subsystem: 'keycloak', status: 'ok', external_id: 'kc1' }]
   h.offer.mockReset().mockResolvedValue('offer')
+  h.count.mockReset().mockResolvedValue(3)
 })
 
 describe('committee page loader: the files folder', () => {
@@ -54,5 +57,24 @@ describe('committee page loader: the files folder', () => {
     h.controls = { editRoster: true, editRoles: false, editStructure: false }
     await loadAs(['council-admin'])
     expect(h.offer).toHaveBeenLastCalledWith(expect.anything(), committee, h.resources, false)
+  })
+})
+
+// The edit dialog says how many published minutes a change of the visibility reaches.
+describe('committee page loader: the number of published minutes', () => {
+  const counted = async (roles: string[]) => (await loadAs(roles)) as { publishedMinutes?: number }
+
+  it('is counted for this committee for a person who may edit it', async () => {
+    expect((await counted(['council-admin'])).publishedMinutes).toBe(3)
+    expect(h.count).toHaveBeenCalledWith('ou-1')
+    h.controls = { editRoster: false, editRoles: false, editStructure: true }
+    expect((await counted(['member'])).publishedMinutes).toBe(3)
+  })
+
+  it('is neither counted nor sent for anybody else', async () => {
+    expect(await counted(['member'])).not.toHaveProperty('publishedMinutes')
+    h.controls = { editRoster: true, editRoles: true, editStructure: false }
+    expect(await counted(['council-admin'])).not.toHaveProperty('publishedMinutes')
+    expect(h.count).not.toHaveBeenCalled()
   })
 })

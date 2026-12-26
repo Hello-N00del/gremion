@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=README.md sha256=688ec9af008ce129f00c3c3e8d37b6ff3cdc52816b24e7b61d4a46a373f0c01d -->
+<!-- i18n-sync: source=README.md sha256=43dd3208454bd4e61775846a3255e25ea6bdcba154f566a5b7f17d7b67502493 -->
 [English](./README.md) | **Deutsch**
 
 # publishing
@@ -69,6 +69,11 @@ Entwurf zurücknehmen (`DELETE /:id/schedule`), bis der Versand beginnt; danach 
 Scheduler verschickt nur, was im Moment des Versandbeginns noch geplant und fällig ist. In der App
 laufen beide über `POST /api/newsletter/[id]/schedule`, wobei `scheduled_at: null` den Newsletter
 zurücknimmt, mit denselben Rechten wie das Planen.
+
+Die App wartet 5 Sekunden auf den Dienst. Wird ein Versand, eine neue Zeit oder ein Zurücknehmen nicht
+in dieser Zeit beantwortet, kann es trotzdem noch geschehen: Die App antwortet 503 mit
+`outcome_unknown: true`, und die Seite sagt, dass der Ausgang nicht bekannt ist und dass man sie vor
+einer Wiederholung neu laden und Status und Termin prüfen soll.
 
 ## Migrationen
 

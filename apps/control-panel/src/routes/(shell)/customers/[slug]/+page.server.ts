@@ -32,7 +32,7 @@ function logRead(what: string, err: unknown): void {
   console.error(`[control-panel] ${what} read failed: ${e?.code ?? 'no-sqlstate'}: ${e?.message ?? String(err)}`)
 }
 
-/** Whether the customer was created with committees of its own; null: that cannot be read (logged). */
+/** Whether committees of its own may have been written when the customer was created; null: that cannot be read (logged). */
 async function ownStructure(p: NonNullable<ReturnType<typeof platformDb>>, slug: string): Promise<boolean | null> {
   try {
     return await createdWithStructure(p, slug)
@@ -42,7 +42,7 @@ async function ownStructure(p: NonNullable<ReturnType<typeof platformDb>>, slug:
   }
 }
 
-const SEED_OWN = 'Dieser Mandant wurde mit eigenen Gremien angelegt: eine Vertikale wird nicht eingespielt, sie würde ihre Beispielgremien dazuschreiben. Es wurde nichts angestoßen.'
+const SEED_OWN = 'Für diesen Mandanten liegt eine Anfrage mit eigenen Gremien vor: eine Vertikale wird nicht eingespielt, sie würde ihre Beispielgremien dazuschreiben. Gremien werden in der App angelegt („Gremium anlegen“). Es wurde nichts angestoßen.'
 const SEED_UNKNOWN = 'Ob der Mandant mit eigenen Gremien angelegt wurde, ist nicht lesbar (Plattform-Datenbank; Details im Panel-Log). Es wurde nichts angestoßen.'
 
 export const load: PageServerLoad = async ({ params }) => {
@@ -83,8 +83,8 @@ export const load: PageServerLoad = async ({ params }) => {
   // instead of looking as if no validate ever ran.
   // `wiringWarning`: the order create, wire, seed is named when the customer's services are not wired yet (null: wired, or
   // the registry cannot tell); the seed is still offered.
-  // `structured`: created with committees of its own, which the vertical seed would add its examples to (null: unknown);
-  // the seed is offered only where it is false.
+  // `structured`: committees of its own may have been written, which the vertical seed would add its examples to
+  // (null: unknown); the seed is offered only where it is false.
   let memberSection: { canAct: boolean; unreadable: boolean; noPlatformDb: boolean; structured: boolean | null; verticals: typeof VERTICALS; validated: ValidatedList | null; importEvents: EventLine[]; wiringWarning: string | null } | null = null
   if (status) {
     let st: ImportState | null = null
