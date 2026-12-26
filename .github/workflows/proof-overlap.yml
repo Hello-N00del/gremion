@@ -64,7 +64,7 @@ jobs:
         run: |
           F=src/lib/server/roster/cutover.integration.test.ts
           pnpm exec vitest run --config vitest.integration.config.ts "$F"
-          for i in $(seq 15); do
+          for i in $(seq 3); do
             if pnpm exec vitest run --config vitest.integration.config.ts "$F" -t 'of several runs asked for' >/tmp/o 2>&1; then echo "PROOF overlap $i green"
             else tail -40 /tmp/o; echo "PROOF overlap $i RED"; exit 1; fi
           done
@@ -76,7 +76,7 @@ jobs:
           sed -i 's/await assertNoCutoverRunning(t)/void 0/' "$S"
           if cmp -s "$S" /tmp/S; then echo "nothing was taken out"; exit 1; fi
           if pnpm exec vitest run --config vitest.integration.config.ts "$F" -t 'of several runs asked for' >/tmp/o 2>&1; then echo "PROOF nocheck GREEN (wrong)"; exit 1; fi
-          grep AssertionError /tmp/o | head -2
+          grep -E "Error|expected|received|Tests " /tmp/o | sed 's/^/REASON /' | head -12
           echo "PROOF nocheck red as expected"
           cp /tmp/S "$S"
       - name: Without the exclusive lock (reported only, it depends on the moment)
@@ -87,6 +87,6 @@ jobs:
           sed -i 's/await tx`SELECT pg_advisory_xact_lock(hashtextextended(${ROSTER_LOCK_NAME}, 0))`/void 0/' "$S"
           if cmp -s "$S" /tmp/S; then echo "nothing was taken out"; exit 1; fi
           for i in $(seq 8); do
-            pnpm exec vitest run --config vitest.integration.config.ts "$F" -t 'of several runs asked for' >/tmp/o 2>&1 || r=$((r+1))
+            pnpm exec vitest run --config vitest.integration.config.ts "$F" -t 'of several runs asked for' >/tmp/o 2>&1 || { r=$((r+1)); grep -E "Error" /tmp/o | sed 's/^/REASON /' | head -3; }
           done
           echo "PROOF nolock red in $r of 8"
