@@ -168,7 +168,8 @@ waiting() { outbox_q "$1" "$2" "SELECT count(*) FROM outbox WHERE status <> 'ok'
 # The services of one colour. The calendar service logs in as the module's app role: its password is the one the
 # scratch root's file holds (gremion-tenant wrote it), not the value of the rendered env file. By environment only.
 # What compose says goes into compose.log; a die of this function goes to the terminal.
-# Stack and project come from the env file phase_begin looked at: compose would prefer the caller's variables to it.
+# Stack and project are the ones require_scratch_stack checked: compose prefers the environment to the env file, so
+# neither the caller's variables nor another line of that file decides.
 leaf_compose() { # <colour> <compose args...>
     local c="$1" file password env="$PENV/app-$1.env"; shift
     # compose runs from the repository, a relative POOLED_ENV_DIR is the caller's
@@ -176,11 +177,10 @@ leaf_compose() { # <colour> <compose args...>
     file="$(croot)/etc/secrets/tenant-create/module_app_password_calendar"
     password="$(tr -d '\r\n' 2>/dev/null < "$file")" || password=""
     [[ -n "$password" ]] || die "no module role password in ${file}: run audit-customers first"
-    # compose prefers these two to the env file, so what was checked is what it uses
     ( unset COMPOSE_PROFILES COMPOSE_FILE COMPOSE_PATH_SEPARATOR COMPOSE_ENV_FILES
         cd "$ROOT" && export CALENDAR_APP_PASSWORD="$password" STACK="$PSTACK" COMPOSE_PROJECT_NAME="${PSTACK}-app-${c}" \
-        && docker compose --env-file "$(host_path "$env")" --profile calendar --profile content --profile newsletter "$@" \
-            >> "$AUDIT_LEDGER/compose.log" 2>&1 )
+        && docker compose --env-file "$(host_path "$env")" --profile calendar --profile content --profile newsletter "$@" ) \
+        >> "$AUDIT_LEDGER/compose.log" 2>&1  # opened in the caller's directory, a relative PROOF_OUT is its own
 }
 leaves_healthy() { # <colour> <service...>
     local c="$1" leaf cid; shift

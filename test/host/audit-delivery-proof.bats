@@ -313,11 +313,12 @@ judge() { sourced 'judge_entries "'"$T"'/expected" "'"$T"'/actual" "${KNOWN_FILE
     echo 'role-password-of-the-file' > "$T/root/etc/secrets/tenant-create/module_app_password_calendar"
     echo "GREMION_ROOT=$T/root" > "$T/env/state.env"
     cd "$T"
-    PATH="$T/bin:$PATH" POOLED_STACK=t040-aaaaaaaa POOLED_ENV_DIR=env STACK=example-stack COMPOSE_PROJECT_NAME=example-stack-app-blue \
+    PATH="$T/bin:$PATH" POOLED_STACK=t040-aaaaaaaa POOLED_ENV_DIR=env PROOF_OUT=outrel STACK=example-stack COMPOSE_PROJECT_NAME=example-stack-app-blue \
         COMPOSE_FILE=docker-compose.yml COMPOSE_PROFILES=example COMPOSE_PATH_SEPARATOR=';' COMPOSE_ENV_FILES=example.env \
         sourced 'mkdir -p "$AUDIT_LEDGER"; leaf_compose blue stop calendar-service'
     [ "$status" -eq 0 ]
-    # the file that was read is the one of the caller's directory, although compose runs from the repository
+    # the env file that was read and the log that was written are the ones of the caller's directory, although compose runs from the repository
+    [ -e "$T/outrel/ledger/audit/compose.log" ]
     grep -q '^argv: compose --env-file [^ ]*/env/app-blue\.env ' "$T/docker.log" || { cat "$T/docker.log"; return 1; }
     run bash -c 'grep -v "^argv:" "$1" | sort' _ "$T/docker.log"
     [ "$output" = $'COMPOSE_PROJECT_NAME=t040-aaaaaaaa-app-blue\nSTACK=t040-aaaaaaaa' ] || { echo "$output"; return 1; }
