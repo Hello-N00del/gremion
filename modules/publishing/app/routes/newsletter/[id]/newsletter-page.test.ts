@@ -4,7 +4,8 @@ import { existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-vi.mock('$app/navigation', () => ({ invalidateAll: () => Promise.resolve() }))
+const { invalidateAll } = vi.hoisted(() => ({ invalidateAll: vi.fn(() => Promise.resolve()) }))
+vi.mock('$app/navigation', () => ({ invalidateAll }))
 
 import Page from './+page.svelte'
 
@@ -29,6 +30,7 @@ beforeAll(async () => {
 
 afterEach(() => {
   cleanup()
+  invalidateAll.mockClear()
   document.documentElement.lang = ''
 })
 
@@ -57,6 +59,72 @@ describe('newsletter page: the reason an attempt gave', () => {
     const page = open({ status: 'failed', error: '1 recipient(s) failed to send' }, 'en')
 
     expect(page.getByText('Error on the last attempt: 1 recipient(s) failed to send')).toBeTruthy()
+  })
+
+  it.each(['draft', 'scheduled', 'sending', 'sent'])('a reason left over is not shown beside %s', (status) => {
+    const page = open({ status, error: RECIPIENTS_PENDING, sent_at: '2026-07-01T10:00:00.000Z' }, 'en')
+
+    expect(page.queryByText('Not everyone has received', { exact: false })).toBeNull()
+    expect(page.queryByText(RECIPIENTS_PENDING, { exact: false })).toBeNull()
+  })
+})
+
+const CHANGED_DE =
+  'Der Newsletter wurde inzwischen geändert, deshalb ist nichts passiert. Prüfe ihn und versuche es noch einmal.'
+const CHANGED_EN = 'The newsletter was changed in the meantime, so nothing was done. Check it and try again.'
+
+describe('newsletter page: moving a scheduled newsletter and taking it back', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  function answering(body: Record<string, unknown>) {
+    const fetched = vi.fn().mockResolvedValue({ json: async () => body })
+    vi.stubGlobal('fetch', fetched)
+    return fetched
+  }
+  const scheduled = { status: 'scheduled', scheduled_at: '2099-01-01T10:00:00.000Z' }
+
+  it.each([
+    ['de', 'Zurück zum Entwurf', 'Der Newsletter ist wieder ein Entwurf.'],
+    ['en', 'Back to draft', 'The newsletter is a draft again.'],
+  ])('%s: back to draft sends no time and says what happened', async (locale, button, sentence) => {
+    const fetched = answering({ success: true })
+    const page = open(scheduled, locale)
+
+    await fireEvent.click(page.getByRole('button', { name: button }))
+
+    expect(fetched).toHaveBeenCalledWith('/api/newsletter/5/schedule', expect.objectContaining({ method: 'POST' }))
+    expect(JSON.parse((fetched.mock.calls[0]![1] as { body: string }).body)).toEqual({ scheduled_at: null })
+    expect(await page.findByText(sentence)).toBeTruthy()
+  })
+
+  it.each(['draft', 'failed', 'sending', 'sent'])('offers no way back to a draft for one that is %s', (status) => {
+    const page = open({ status, sent_at: '2026-07-01T10:00:00.000Z' })
+
+    expect(page.queryByRole('button', { name: 'Zurück zum Entwurf' })).toBeNull()
+  })
+
+  it.each([
+    ['de', 'sent', 'Zurück zum Entwurf', 'Zu spät, der Newsletter ist schon versendet.'],
+    ['de', 'sending', 'Zurück zum Entwurf', 'Zu spät, der Versand hat schon begonnen.'],
+    ['de', 'failed', 'Planen', 'Zu spät, der Versand hat schon begonnen.'],
+    ['en', 'sent', 'Schedule', 'Too late, the newsletter has already been sent.'],
+    ['en', 'sending', 'Back to draft', 'Too late, sending has already begun.'],
+    ['de', 'scheduled', 'Zurück zum Entwurf', CHANGED_DE],
+    ['en', 'scheduled', 'Back to draft', CHANGED_EN],
+    ['de', 'draft', 'Jetzt senden', CHANGED_DE],
+    ['en', 'scheduled', 'Send now', CHANGED_EN],
+    ['de', 'sent', 'Jetzt senden', 'Zu spät, der Newsletter ist schon versendet.'],
+  ])('%s, refused because it is %s: the person is told and the page reloads its data (%s)', async (locale, now, button, sentence) => {
+    answering({ success: false, error: `Cannot take back newsletter with status '${now}'`, newsletter_status: now })
+    const page = open(scheduled, locale)
+
+    await fireEvent.click(page.getByRole('button', { name: button }))
+
+    expect(await page.findByText(sentence)).toBeTruthy()
+    expect(page.queryByText('with status', { exact: false })).toBeNull()
+    expect(invalidateAll).toHaveBeenCalledTimes(1)
   })
 })
 
