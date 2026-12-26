@@ -3,7 +3,7 @@
 // A removal in kernel mode is two steps in two places: the roster (the kernel ends the membership) and the durable removal outbox of the app
 // (Keycloak group, Matrix room, Nextcloud folder). Writing the outbox rows only AFTER the kernel answered leaves a crash window in which the
 // roster says "removed" and Matrix and Nextcloud still hold the person, with nothing left to say so (reconcileRemovals finds them only while the
-// Keycloak group still holds them, and writes its rows through this file too). So the rows are written
+// unit's sign-in group or its folder's group still holds them, and writes its rows through this file too). So the rows are written
 // first, DORMANT: `next_attempt_at` lies a few minutes ahead, and the worker acts on due rows only (listDueMemberOps). Then
 //   * the kernel ended the membership: the rows are made due at once (`activate`) and the fan-out runs;
 //   * the kernel REFUSED, proven (`isProvenRefusal`: an answer of the kernel's own with a 4xx status, or a refusal of the port raised before any

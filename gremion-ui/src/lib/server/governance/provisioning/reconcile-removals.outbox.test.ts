@@ -88,6 +88,9 @@ vi.mock('./member-remove-guard', () => ({
 }))
 
 const { reconcileRemovals, reconcileRemovalsTick } = await import('./reconcile-removals')
+const { writeAuditEntry } = await import('$lib/server/audit-db')
+/** the words the pass wrote to the audit log, in order */
+const audited = () => vi.mocked(writeAuditEntry).mock.calls.map((c) => c[0].newValue)
 
 interface Hooks { remove?: (subject: string) => Promise<void> | void; add?: (subject: string) => Promise<void> | void }
 function fakes(inGroup: string[], hooks: Hooks = {}) {
@@ -103,6 +106,7 @@ function fakes(inGroup: string[], hooks: Hooks = {}) {
 const run = (inGroup: string[], hooks: Hooks = {}) => reconcileRemovals('unit', fakes(inGroup, hooks))
 
 beforeEach(() => {
+  vi.mocked(writeAuditEntry).mockClear()
   state.events.length = 0
   state.marked.length = 0
   for (const set of [state.ended, state.open, state.offices, state.enqueueFails, state.unreadable]) set.clear()
@@ -285,6 +289,8 @@ describe('reconcileRemovals: the folder is looked at too', () => {
     expect(report).toMatchObject({ skipped: null, removed: [], queued: ['gone'], failed: 0 })
     // no sign-in group call of any kind: the person is not in it
     expect(state.events).toEqual(['queue gone matrix,nextcloud', 'due gone/matrix gone/nextcloud'])
+    // nothing has been removed yet, and the audit log says so
+    expect(audited()).toEqual(['unit:gone:queued'])
   })
 
   it('leaves alone who has a running or later membership, an office, or no membership that ever ended', async () => {
@@ -301,6 +307,7 @@ describe('reconcileRemovals: the folder is looked at too', () => {
     const report = await reconcileRemovals('unit', withFolder(['gone'], ['gone']))
     expect(report).toMatchObject({ removed: ['gone'], queued: [] })
     expect(state.events).toEqual(['queue gone matrix,nextcloud', 'group-remove gone', 'due gone/matrix gone/nextcloud'])
+    expect(audited()).toEqual(['unit:gone:reconciled'])
   })
 
   it('writes nothing and reports nobody while a removal is on its way, or has run since the membership ended', async () => {
@@ -316,8 +323,14 @@ describe('reconcileRemovals: the folder is looked at too', () => {
   it('a folder that cannot be listed takes nobody out of it, and the sign-in group is handled as ever', async () => {
     state.ended.add('folder-only')
     const report = await reconcileRemovals('unit', withFolder(['gone'], new Error('nextcloud down')))
-    expect(report).toMatchObject({ removed: ['gone'], queued: [], failed: 1, reason: 'the folder could not be read (Error)' })
+    expect(report).toMatchObject({ removed: ['gone'], queued: [], failed: 1, reason: 'the folder could not be read: nextcloud down' })
     expect(state.events).toEqual(['queue gone matrix,nextcloud', 'group-remove gone', 'due gone/matrix gone/nextcloud'])
+  })
+
+  it('the cause of a folder that cannot be listed names no unit and no account', async () => {
+    const cause = 'Nextcloud GET /ocs/v1.php/cloud/groups/ou-k-6f9619ff-8b86-4011-b42d-00c04fc964ff?format=json -> 503'
+    const report = await reconcileRemovals('unit', withFolder([], new Error(cause)))
+    expect(report.reason).toBe('the folder could not be read: Nextcloud GET /ocs/v1.php/cloud/groups/ou-k-<id>?format=json -> 503')
   })
 
   it('a placement that cannot be read leaves the person in the folder, and says so', async () => {

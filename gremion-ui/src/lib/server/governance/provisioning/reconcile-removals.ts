@@ -46,7 +46,6 @@ import { requireTenant } from '$lib/server/tenant/context'
 import { getKeycloakAdminClientForCurrentTenant, type KeycloakAdminClient } from '$lib/server/keycloak-admin'
 import type { SqlRunner } from '$lib/server/db/tx'
 import { getRolloutFresh } from '../../rollout'
-import { errorToken } from '../../roster/error-token'
 import { unitIdFor } from '../../roster/ids'
 import { kernelRosterFacts } from '../../roster/read'
 import { kernelRead } from '../../roster/kernel-read'
@@ -138,12 +137,13 @@ async function placedNow(unitId: string, subject: string): Promise<boolean | Err
   }
 }
 
-async function audit(unitId: string, subject: string): Promise<void> {
+/** `word`: 'reconciled' for a person the pass has taken out of the sign-in group, 'queued' for one found in the folder alone, whose removal is still to run. */
+async function audit(unitId: string, subject: string, word: 'reconciled' | 'queued'): Promise<void> {
   try {
-    await writeAuditEntry({ userId: RECONCILE_ACTOR, field: 'member.unplace', oldValue: null, newValue: `${unitId}:${subject}:reconciled` })
+    await writeAuditEntry({ userId: RECONCILE_ACTOR, field: 'member.unplace', oldValue: null, newValue: `${unitId}:${subject}:${word}` })
   } catch (err) {
-    // the removal is done and is not taken back for a missing audit row; the failure is visible in the log, without ids
-    console.error('[provisioning-reconcile] the audit entry of a reconciled removal could not be written:', err instanceof Error ? err.message : err)
+    // the removal is done or queued and is not taken back for a missing audit row; the failure is visible in the log, without ids
+    console.error('[provisioning-reconcile] the audit entry of a removal could not be written:', err instanceof Error ? err.message : err)
   }
 }
 
@@ -262,7 +262,7 @@ export async function reconcileRemovals(unitId: string, deps: ReconcileRemovalsD
     const report: ReconcileRemovalsReport = { unitId, skipped: null, removed: [], queued: [], readded: [], failed: 0, truncated: candidates.length > limit, reason: null }
     if (folderError !== undefined) {
       report.failed++
-      report.reason = `the folder could not be read (${errorToken(folderError)})`
+      report.reason = `the folder could not be read: ${reasonOf(folderError)}`
     }
     for (const subject of candidates.slice(0, limit)) {
       const before = await placedNow(unitId, subject)
@@ -314,7 +314,7 @@ export async function reconcileRemovals(unitId: string, deps: ReconcileRemovalsD
       }
       await makeDue(rows)
       report.removed.push(subject)
-      await audit(unitId, subject)
+      await audit(unitId, subject, 'reconciled')
     }
 
     // in the folder and not in the sign-in group: the rows are all there is to do, and the drain asks the roster again
@@ -344,7 +344,7 @@ export async function reconcileRemovals(unitId: string, deps: ReconcileRemovalsD
       room--
       await makeDue(rows)
       report.queued.push(subject)
-      await audit(unitId, subject)
+      await audit(unitId, subject, 'queued')
     }
     return report
   })
