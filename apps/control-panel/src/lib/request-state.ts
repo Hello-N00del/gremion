@@ -35,7 +35,8 @@ export const LEDGER_STEP_LABEL: Record<string, string> = {
  * The EXECUTOR's step names (plt.provisioning_request_event.step and the
  * "failed in <step>" outcome): claim, verify, dispatch, the kind itself until
  * a marker, then the markers phase-a, mail, record-step, phase-b,
- * kernel-migrate, catalogue-sync, roster, router, activate.
+ * kernel-migrate, catalogue-sync, roster, structure (only a create that
+ * carries one), router, activate.
  */
 export const EXECUTOR_STEP_LABEL: Record<string, string> = {
   claim: 'Anfrage übernommen',
@@ -66,6 +67,7 @@ export const EXECUTOR_STEP_LABEL: Record<string, string> = {
   'kernel-migrate': 'Neue Benutzerverwaltung: Datenmodell anlegen',
   'catalogue-sync': 'Neue Benutzerverwaltung: Rollenkatalog schreiben',
   roster: 'Neue Benutzerverwaltung: Verwaltungskonten umstellen',
+  structure: 'Struktur (Gremien und Ämter) anlegen',
   router: 'Router-Konfiguration',
   activate: 'Freischaltung',
 }
@@ -146,7 +148,7 @@ export function describeRequest(r: RequestStateInput): RequestDescription {
       return d('running', 'Läuft', r.lastStep ? `Aktueller Schritt: ${stepName(r.lastStep)}.` : 'Die Einrichtung läuft.', { active: true, step: r.lastStep })
     case 'succeeded': {
       const open = /: succeeded, open: (.+)$/s.exec(r.outcome ?? '')
-      if (open) return d('succeeded', 'Erledigt, ein Punkt offen', 'Die Anfrage wurde ausgeführt, ein Punkt ist noch offen. Die technische Begründung nennt ihn und den Befehl dazu.', { code: 'open_point', detail: open[1]! })
+      if (open) return d('succeeded', 'Erledigt, ein Punkt offen', 'Die Anfrage wurde ausgeführt, ein Punkt ist noch offen. Die technische Begründung nennt ihn und, wo es einen gibt, den Befehl dazu.', { code: 'open_point', detail: open[1]! })
       const note = /: succeeded, note: (.+)$/s.exec(r.outcome ?? '')
       if (note) return d('succeeded', 'Erledigt', 'Die Anfrage wurde ausgeführt. Die technische Begründung enthält einen Hinweis.', { detail: note[1]! })
       return d('succeeded', 'Erledigt', 'Die Anfrage wurde ausgeführt.')
