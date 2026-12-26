@@ -26,6 +26,7 @@ export async function GET(event: RequestEvent) {
     // where the portal's filter does not apply.
     html: body.isPublic ? portalHtml(text) : text,
     hasPdf: source.kind === 'document',
+    ...(source.kind === 'document' && { leftOut: source.leftOut }),
     resolutions: resolutions.map((r) => ({
       id: r.id, sequence_nr: r.sequence_nr, text: r.text, result: r.result,
       required_majority: r.required_majority, adoption_mode: r.adoption_mode,

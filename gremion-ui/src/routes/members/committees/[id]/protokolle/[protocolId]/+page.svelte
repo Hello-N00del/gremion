@@ -32,7 +32,12 @@
   import ProtokollgenehmigungPanel from '$lib/components/protocols/ProtokollgenehmigungPanel.svelte'
   import MinutesDatesPanel from '$lib/components/protocols/MinutesDatesPanel.svelte'
   import PublicPreviewPanel from '$lib/components/protocols/PublicPreviewPanel.svelte'
-  import { PREVIEW_OUTDATED_CODE, PREVIEW_REQUIRED_CODE, type PublishOutcome } from '$lib/governance/public-preview'
+  import {
+    DOCUMENT_REFUSED_CODE,
+    PREVIEW_OUTDATED_CODE,
+    PREVIEW_REQUIRED_CODE,
+    type PublishOutcome,
+  } from '$lib/governance/public-preview'
 
   let { data }: { data: PageData } = $props()
 
@@ -383,10 +388,11 @@
   const ROLE_WORDS: Record<string, string> = { admin: 'Admin', voting: 'stimmberechtigt' }
   const rolesOf = (roles: readonly string[]) => roles.map((r) => ROLE_WORDS[r] ?? r).join(', ')
 
-  const PREVIEW_CODES = [PREVIEW_OUTDATED_CODE, PREVIEW_REQUIRED_CODE]
+  // refusals that end the preview on the screen: a new one answers them
+  const PREVIEW_CODES = [PREVIEW_OUTDATED_CODE, PREVIEW_REQUIRED_CODE, DOCUMENT_REFUSED_CODE]
   const SIGNED_OUT_CODE = 'signed_out'
-  // Recording attendance helps neither a resolution without a vote, a preview that is out of date
-  // nor a sign-in that ran out.
+  // Recording attendance helps neither a resolution without a vote, a preview that is out of date,
+  // a refused document nor a sign-in that ran out.
   const attendanceHelps = $derived(
     ![UNTALLIED_RESOLUTION_CODE, SIGNED_OUT_CODE, ...PREVIEW_CODES].includes(publishErrorCode ?? ''),
   )
