@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/svelte'
 import { tick } from 'svelte'
 import PollCreateDialog from './PollCreateDialog.svelte'
+import { translate } from '$lib/i18n'
 
 vi.mock('$app/environment', () => ({ browser: true, building: false, dev: true, version: 'test' }))
 
@@ -494,6 +495,26 @@ describe('create a date poll: what it sends', () => {
 })
 
 describe('create a date poll: sending it again', () => {
+  it('says that the poll was taken back, and nothing about a repeat', async () => {
+    await answering(refused(503, 'poll_taken_back'))
+
+    expect(alert()).toBe('Die Umfrage ließ sich nicht fertig anlegen und wurde zurückgenommen. Im Raum steht sie nicht mehr.')
+    expect(translate('en')('messaging.poll.errorTakenBack')).toBe(
+      'The poll could not be set up completely and was taken back. It is no longer in the room.',
+    )
+  })
+
+  it('takes a new send id after a poll that was taken back', async () => {
+    const { posted } = await answering(refused(503, 'action_failed'), refused(503, 'poll_taken_back'))
+    await submit()
+
+    await submit()
+
+    expect(sent(posted, 1).sendId).toBe(sent(posted).sendId)
+    expect(sent(posted, 2).sendId).not.toBe(sent(posted).sendId)
+    expect(sent(posted, 2).firstTry).toBe(true)
+  })
+
   async function answering(...answers: Answer[]) {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const served = serve(async () => answers.shift() ?? created)

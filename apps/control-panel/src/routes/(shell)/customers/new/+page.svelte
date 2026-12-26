@@ -218,6 +218,7 @@
       issues={form?.issues ?? []}
       note={form?.note ?? ''}
       disabled={locked}
+      priorsUnread={data.priorsUnread}
     />
     <p id="hint" class="muted">
       Das Panel legt nichts selbst an: es stellt eine Anfrage, die der Ausführer auf dem Host erneut prüft und Schritt für Schritt umsetzt.

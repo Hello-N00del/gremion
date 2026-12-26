@@ -14,7 +14,7 @@ import { priorStructures } from '$lib/server/customer-request'
 import { platformDb } from '$lib/server/customers'
 import { expectedHost, secondaryHosts, secondaryModules } from '$lib/server/host-class'
 import { createArgs, heartbeatAgeSeconds, jsonbTextBytes, listModuleChoices, MAX_ARGS_BYTES, reservedHostCheck, submitCreate, SubmitRefused, validateNewCustomer, type ModuleChoice, type NewCustomerInput } from '$lib/server/requests'
-import { chooseForAll, readStructureForm, SINGLE, structureForCreate, structureView, takeOver, usablePriors, type Issue, type Prior, type StructureForm } from '$lib/server/structure-form'
+import { chooseForAll, readStructureForm, SINGLE, startUnread, structureForCreate, structureView, takeOver, usablePriors, type Issue, type Priors, type StructureForm } from '$lib/server/structure-form'
 import { VERTICALS } from '$lib/server/verticals'
 import { normalizeStructureName } from '$lib/structure-rules'
 import type { Actions, PageServerLoad } from './$types'
@@ -46,7 +46,7 @@ function tooLarge(input: NewCustomerInput): string | null {
 
 /**
  * The reason "Neuer Mandant" is disabled, read now (heartbeat included), the modules to offer, and the committees of
- * earlier creation requests.
+ * earlier creation requests (null: that read failed, which is not the same as there being none).
  */
 async function situation(c: PanelConfig) {
   const p = platformDb(c)
@@ -62,13 +62,14 @@ async function situation(c: PanelConfig) {
     }
   }
   // on its own: without these only the starting points "Wie bei Mandant X" are missing, the form works
-  let priors: Prior[] = []
+  let priors: Priors = []
   if (p) {
     try {
       priors = await priorStructures(p)
     } catch (err) {
       const e = err as { code?: string }
       console.error(`[control-panel] Neuer Mandant: earlier creation requests not readable: ${e?.code ?? 'no-sqlstate'}`)
+      priors = null
     }
   }
   return { disabled: newCustomerDisabledReason(c, age), modules, priors }
@@ -83,9 +84,9 @@ export const load: PageServerLoad = async () => {
     { id: SINGLE, label: 'Nur ein Gremium (wie bisher)' },
     { id: 'empty', label: 'Leer' },
     ...VERTICALS,
-    ...usablePriors(s.priors).map((slug) => ({ id: `like:${slug}`, label: `Wie bei Mandant ${slug}` })),
+    ...usablePriors(s.priors ?? []).map((slug) => ({ id: `like:${slug}`, label: `Wie bei Mandant ${slug}` })),
   ]
-  return { disabled: s.disabled, modules: s.modules, starts, key: randomUUID(), expectedHost: expectedHost(env), secondaryHosts: secondaryHosts(env), secondaryModules: secondaryModules(env) }
+  return { disabled: s.disabled, modules: s.modules, starts, priorsUnread: s.priors === null, key: randomUUID(), expectedHost: expectedHost(env), secondaryHosts: secondaryHosts(env), secondaryModules: secondaryModules(env) }
 }
 
 export const actions: Actions = {
@@ -154,7 +155,11 @@ export const actions: Actions = {
       const size = tooLarge(submit)
       if (size) issues = [{ field: 'structure-list', text: size }]
     }
-    if (issues.length) errors.structure = 'Die Struktur ist noch nicht in Ordnung; nichts wurde angelegt.'
+    if (issues.length) {
+      errors.structure = startUnread(structure.start, s.priors)
+        ? 'Der Ausgangspunkt konnte nicht gelesen werden; nichts wurde angelegt.'
+        : 'Die Struktur ist noch nicht in Ordnung; nichts wurde angelegt.'
+    }
     if (Object.keys(errors).length) return fail(400, answer(errors, structure, issues))
     // the signed sign-in, read server-side from the encrypted session; never sent to the browser
     const evidence = await evidenceFromRequest(request, r.config)
