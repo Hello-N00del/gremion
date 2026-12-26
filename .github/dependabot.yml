@@ -104,6 +104,8 @@ updates:
       - /modules/vault
       - /modules/votes
       - /scripts/verify/bats-runner
+      # ci-local's ubuntu-latest stand-in (not shipped); it pins ubuntu:24.04.
+      - /scripts/verify/ci-local
     schedule:
       interval: weekly
     open-pull-requests-limit: 5

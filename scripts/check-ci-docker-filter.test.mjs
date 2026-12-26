@@ -152,6 +152,7 @@ const NOT_BUILT = {
   'apps/control-panel/Dockerfile.dockerignore': 'the build-context filter of the control-panel image, not a Dockerfile',
   'docker/vector/Dockerfile': 'verify-census builds it, and a failed build fails the census',
   'scripts/verify/bats-runner/Dockerfile': 'test-runner image, not shipped',
+  'scripts/verify/ci-local/Dockerfile': 'local CI stand-in image built on a dev box by ci-local, not shipped',
   'test/host/runner/Dockerfile': 'test-runner image, not shipped',
   // gremion-isolation builds it on the host from the release tree (pilot wave 2); toolchain only, not shipped.
   'test/isolation/tenant/Dockerfile': 'test toolchain image built on the host by gremion-isolation, not shipped',
