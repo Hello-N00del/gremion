@@ -81,7 +81,17 @@ test.describe('B4 — Meeting Minutes', () => {
     await expect(page.locator('iframe[title="Protokoll bearbeiten"]')).not.toBeVisible()
   })
 
-  test('guest can read draft protocol in the admin shell', async ({ page }) => {
+  // Minutes that are not published are read by the committee and the administrators only. Those of the tests
+  // above are submitted by now: a guest who is not on the committee does not find them in the list, and their
+  // record answers 404.
+  test('guest does not read submitted minutes', async ({ page }) => {
+    // As the administrator: the address of the record, which answers, so the 404 below is about the reader.
+    await page.goto(`/members/committees/${COMMITTEE_ID}/protokolle`)
+    await page.click('text=E2E Testprotokoll')
+    await page.waitForURL(/\/protokolle\/[0-9a-f-]{36}$/)
+    const record = `/api/protocols/${new URL(page.url()).pathname.split('/').pop()}`
+    expect((await page.request.get(record)).status()).toBe(200)
+
     await page.goto('/auth/logout')
     await page.goto('/auth/login')
     await page.fill('[name="email"]', process.env.TEST_GUEST_EMAIL ?? 'guest@test.local')
@@ -89,11 +99,11 @@ test.describe('B4 — Meeting Minutes', () => {
     await page.click('[type="submit"]')
     await page.waitForURL('/')
 
-    await page.goto(`/members/committees/${COMMITTEE_ID}/protokolle`)
-    await expect(page.locator('text=E2E Testprotokoll')).toBeVisible()
-    await page.click('text=E2E Testprotokoll')
-    await expect(page.locator('iframe[title="Protokoll bearbeiten"]')).not.toBeVisible()
-    await expect(page.locator('text=Zur Abstimmung einreichen')).not.toBeVisible()
+    // The list of all committees' minutes, the one a guest can open.
+    await page.goto('/protokolle')
+    await expect(page.locator('h1', { hasText: 'Protokolle' })).toBeVisible()
+    await expect(page.getByText('E2E Testprotokoll')).toHaveCount(0)
+    expect((await page.request.get(record)).status()).toBe(404)
   })
 
   test('Beschlussregister shows published resolutions', async ({ page }) => {

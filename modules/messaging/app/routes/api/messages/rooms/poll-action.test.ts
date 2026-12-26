@@ -269,7 +269,7 @@ describe('POST a date poll with an action', () => {
 
     const res = await create()
 
-    expect([res.status, res.body.error]).toStrictEqual([503, 'action_failed'])
+    expect([res.status, res.body.error]).toStrictEqual([503, 'poll_taken_back'])
     expect(h.redactEvent.mock.calls).toStrictEqual([['token-of-the-caller', ROOM, EVENT]])
   })
 
@@ -278,11 +278,11 @@ describe('POST a date poll with an action', () => {
 
     const res = await create()
 
-    expect([res.status, res.body.error]).toStrictEqual([503, 'action_failed'])
+    expect([res.status, res.body.error]).toStrictEqual([503, 'poll_taken_back'])
     expect(h.redactEvent).toHaveBeenCalledTimes(1)
   })
 
-  it('answers the same error when the poll cannot be taken back either', async () => {
+  it('says that the poll may stand when it cannot be taken back', async () => {
     h.insert.mockRejectedValue(new Error('no table'))
     h.redactEvent.mockRejectedValue(new Error('no chat'))
 
@@ -310,7 +310,7 @@ describe('POST a date poll with an action', () => {
 
     const res = await create()
 
-    expect([res.status, res.body.error]).toStrictEqual([503, 'action_failed'])
+    expect([res.status, res.body.error]).toStrictEqual([503, 'poll_taken_back'])
     expect(h.redactEvent).toHaveBeenCalledTimes(1)
   })
 
@@ -343,6 +343,8 @@ describe('POST a date poll with an action', () => {
 //                                                             also when the repeat's own write fails; refused
 //                                                             where a first try would be, both stay
 //   a poll, the row not to be told    the poll                503 action_failed, the poll stays
+//   a poll, no row and none written   the poll                taken back: 503 poll_taken_back, which promises
+//                                                             no repeat; not to be taken back: action_failed
 //   a poll taken back (row or not)    the deleted event, as   409 poll_deleted, writes nothing
 //                                     the chat server keeps
 //                                     the transaction
@@ -443,7 +445,7 @@ describe('a poll with an action that is sent again', () => {
   it('answers no success for a poll that was taken back, and writes no row for it', async () => {
     h.begin.mockRejectedValueOnce(new Error('no database'))
 
-    expect((await first()).body.error).toBe('action_failed')
+    expect((await first()).body.error).toBe('poll_taken_back')
 
     expect(await again()).toStrictEqual(DELETED)
     expect([standing(), rows, audits]).toStrictEqual([[], [], 0])
@@ -542,7 +544,7 @@ describe('a poll with an action that is sent again', () => {
     h.redactEvent.mockRejectedValueOnce(new Error('no chat'))
     await first()
 
-    expect((await again()).body.error).toBe('action_failed')
+    expect((await again()).body.error).toBe('poll_taken_back')
     expect([standing(), rows]).toStrictEqual([[], []])
   })
 

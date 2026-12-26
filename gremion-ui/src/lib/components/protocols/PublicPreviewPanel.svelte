@@ -63,6 +63,19 @@
     }
   }
 
+  // what of the document is not published; a kind with nothing in it gets no line
+  const LEFT_OUT = [
+    ['comments', 'members.previewLeftOutComments'],
+    ['deletions', 'members.previewLeftOutDeletions'],
+    ['struck', 'members.previewLeftOutStruck'],
+    ['hidden', 'members.previewLeftOutHidden'],
+    ['indexes', 'members.previewLeftOutIndexes'],
+    ['references', 'members.previewLeftOutReferences'],
+  ] as const
+  const leftOut = $derived(
+    LEFT_OUT.map(([kind, key]) => ({ kind, key, count: preview?.leftOut?.[kind] ?? 0 })).filter((line) => line.count > 0),
+  )
+
   const resultWord = (r: PreviewedResolution) =>
     isUntalliedResolution(r)
       ? $t('protocols.resultNoVoteYet')
@@ -115,6 +128,20 @@
           {@html preview.html}
         </div>
       </div>
+
+      {#if leftOut.length > 0}
+        <div class="space-y-1 text-sm">
+          <p>{$t('members.previewLeftOut')}</p>
+          <ul class="list-disc pl-5">
+            {#each leftOut as line (line.kind)}
+              <li>{$t(line.key, { count: line.count })}</li>
+            {/each}
+          </ul>
+        </div>
+      {/if}
+      {#if preview.leftOut?.insertions}
+        <p class="text-sm">{$t('members.previewInsertions', { count: preview.leftOut.insertions })}</p>
+      {/if}
 
       {#if preview.hasPdf}
         <p class="text-sm">

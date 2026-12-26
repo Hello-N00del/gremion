@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=README.md sha256=46776504c5397f353ac44ef593574520c6a6a5bfdbcf639dc3bc2351a37f9533 -->
+<!-- i18n-sync: source=README.md sha256=1861f674666339f859229709b32a6c994cd09ce4912450ca03f49e9d707bf368 -->
 [English](./README.md) | **Deutsch**
 
 # messaging
@@ -135,7 +135,7 @@ einen Termin in den Kalender eintragen.
   sichtbare Namen sind vorab an. Vor dem Senden sagt der Dialog, für welches Gremium der Termin
   eingetragen wird, dass alle Angemeldeten Titel, Ort und Zeit sehen, auch Gäste, und dass niemand das
   noch einmal bestätigt. Die Sende-ID bleibt nach `action_failed`; eine geänderte Umfrage und eine nach
-  `poll_deleted` bekommt eine neue.
+  `poll_deleted` oder `poll_taken_back` bekommt eine neue.
 - **Vorher fragen.** `GET polls/targets` antwortet `{ meeting: { possible, reason?, committee? } }`;
   `committee` ist der Name des Gremiums, für das der Termin eingetragen würde. Der Grund ist
   `forbidden` (ein Gast), `no_committee` (kein Gremium hält den Raum), `not_member` oder `module_off`
@@ -148,10 +148,11 @@ einen Termin in den Kalender eintragen.
   Zeit, die früheste zuerst. `endsAt` ist Pflicht (ohne ihn 400 `invalid_end`) und liegt mindestens zwei
   Minuten vor dem ersten Anfang, sonst 400 `end_too_close`. Auch die Gründe oben lehnen ab, und nichts wird gesendet.
 - **Die Zeile.** Zuerst wird die Umfrage gesendet, dann werden ihre Zeile in `poll_action` und ein
-  Audit-Eintrag gemeinsam geschrieben. Gelingt das nicht und hat die Umfrage keine Zeile, ist die Antwort
-  503 `action_failed`, und die Umfrage wird mit dem Token der erstellenden Person zurückgenommen. Ist die
-  Zeile trotzdem da, von einem früheren Versuch derselben Sendung oder von einem Schreiben, dessen Antwort
-  verloren ging, ist die Antwort ein Erfolg. Lässt sich die Umfrage nicht zurücknehmen oder ihre Zeile
+  Audit-Eintrag gemeinsam geschrieben. Gelingt das nicht und hat die Umfrage keine Zeile, wird die Umfrage
+  mit dem Token der erstellenden Person zurückgenommen, und die Antwort ist 503 `poll_taken_back`, die
+  keine Wiederholung verspricht. Ist die Zeile trotzdem da, von einem früheren Versuch derselben Sendung
+  oder von einem Schreiben, dessen Antwort verloren ging, ist die Antwort ein Erfolg. Lässt sich die
+  Umfrage nicht zurücknehmen oder ihre Zeile
   nicht nachschlagen, ist die Antwort 503 `action_failed`, und die Umfrage bleibt stehen: ohne Zeile als
   gewöhnliche Umfrage. Eine Wiederholung derselben Sendung schreibt dann die Zeile oder meldet Erfolg.
   Mit einer Sende-ID wird die Umfrage vor dem Schreiben ihrer Zeile zurückgelesen. Schlägt dieses Lesen

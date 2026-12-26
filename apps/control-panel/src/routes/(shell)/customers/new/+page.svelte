@@ -2,10 +2,14 @@
   import { Button } from 'bits-ui'
   import type { ActionData, PageData } from './$types'
   import { copyDpia } from './dpia-copy'
+  import StructureSection from './StructureSection.svelte'
 
   let { data, form }: { data: PageData; form: ActionData } = $props()
 
   const disabled = $derived(data.disabled ?? form?.disabled ?? null)
+  // a disabled page takes no input, unless it brings typed text back: that must stay usable, to be sent again. Without
+  // the module boxes (only the database brings them) a second send would lose the chosen modules, so it stays locked
+  const locked = $derived(disabled !== null && (!form?.structure || !data.modules.length))
   const errors = $derived((form?.errors ?? {}) as Record<string, string>)
   const values = $derived((form?.values ?? {}) as Record<string, unknown>)
   // a failed submit keeps the chosen modules (a resubmit must not drop them)
@@ -87,10 +91,13 @@
 {#if errors.form}
   <p class="notice warn" role="alert">{errors.form}</p>
 {/if}
+{#if errors.structure}
+  <p class="notice warn" role="alert">{errors.structure} <a href="#struktur">Zum Abschnitt Struktur</a></p>
+{/if}
 
 <form method="POST" aria-describedby={disabled ? undefined : 'hint'}>
   <input type="hidden" name="key" value={key} />
-  <fieldset disabled={disabled !== null}>
+  <fieldset disabled={locked}>
     <label>
       Kurzname
       <input name="slug" required autocomplete="off" value={String(values.slug ?? '')} aria-invalid={errors.slug ? 'true' : undefined} />
@@ -124,6 +131,7 @@
     <label>
       Erstes Gremium (Name, optional)
       <input name="bodyName" autocomplete="off" placeholder="Stadtrat" value={String(values.bodyName ?? '')} aria-invalid={errors.bodyName ? 'true' : undefined} />
+      <span class="muted">Mit einer Struktur (unten) ist es die erste Zeile der Liste; dann hier leer lassen.</span>
       {#if errors.bodyName}<span class="err">{errors.bodyName}</span>{/if}
     </label>
     <label>
@@ -204,10 +212,18 @@
       {#if errors.enable}<span class="err">{errors.enable}</span>{/if}
       {#if errors.dpia}<span id="err-dpia" class="err">{errors.dpia}</span>{/if}
     </fieldset>
+    <StructureSection
+      starts={data.starts ?? []}
+      structure={form?.structure ?? null}
+      issues={form?.issues ?? []}
+      note={form?.note ?? ''}
+      disabled={locked}
+      priorsUnread={data.priorsUnread}
+    />
     <p id="hint" class="muted">
       Das Panel legt nichts selbst an: es stellt eine Anfrage, die der Ausführer auf dem Host erneut prüft und Schritt für Schritt umsetzt.
     </p>
-    <Button.Root type="submit" disabled={disabled !== null}>Mandant anlegen</Button.Root>
+    <Button.Root type="submit" name="intent" value="create" formaction="/customers/new" disabled={locked}>Mandant anlegen</Button.Root>
   </fieldset>
 </form>
 
@@ -239,6 +255,17 @@
     gap: 0.5rem;
     align-items: center;
   }
+  /* without these a fieldset is as wide as its widest content, and the page scrolls sideways on a narrow screen */
+  fieldset,
+  label {
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 0;
+  }
+  input:not([type='checkbox']),
+  select {
+    min-width: 0;
+    max-width: 100%;
+  }
   input:not([type='checkbox']) {
     font: inherit;
     padding: 0.4rem 0.5rem;
@@ -252,6 +279,11 @@
     gap: 0.5rem;
     margin-left: 1.5rem;
   }
+  @media (max-width: 40rem) {
+    .dpia {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
   select {
     font: inherit;
     padding: 0.4rem 0.5rem;
@@ -262,6 +294,7 @@
   .err {
     color: var(--bad);
     font-size: 0.9rem;
+    overflow-wrap: anywhere;
   }
   .muted {
     color: var(--muted);

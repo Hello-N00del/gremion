@@ -59,10 +59,12 @@
     }
   }
 
-  // A send, move or take-back refused because of the newsletter's state names the status it has now.
-  async function showRefusal(json: { error?: string; newsletter_status?: string }, otherwise: string) {
+  // A send, move or take-back refused because of the newsletter's state names the status it has now. One the
+  // service did not answer in time says so: it may still happen.
+  async function showRefusal(json: { error?: string; newsletter_status?: string; outcome_unknown?: boolean }, otherwise: string) {
     const now = json.newsletter_status
-    if (now === 'sent') error = $t('news.tooLateSent')
+    if (json.outcome_unknown) error = $t('news.outcomeUnknown')
+    else if (now === 'sent') error = $t('news.tooLateSent')
     else if (now === 'sending' || now === 'failed') error = $t('news.tooLateSending')
     else if (now) error = $t('news.changedMeanwhile')
     else error = json.error ?? otherwise

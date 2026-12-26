@@ -12,7 +12,10 @@
 # names, settings and helpers from that script (POOLED_STACK, POOLED_ENV_DIR,
 # PROOF_OUT), and makes its own two customers, proof-x and proof-y. Scratch
 # stacks only: it stops services, pauses a database server and writes rows into
-# outbox tables.
+# outbox tables. Every phase asks scratch_stack first and ends without an answer
+# from it, and state.env, app-blue.env and app-green.env of POOLED_ENV_DIR have to
+# name the same stack and their own compose project. audit-customers writes the
+# stack's name into the ledger, and a ledger serves that stack only.
 #
 # The changes are made by calling a service from inside an app container, with
 # the service's own secret and an invented person as subject. Every entry is
@@ -47,6 +50,9 @@
 # One entry per row is judged after a further PROOF_SETTLE (65) seconds, two of
 # the relay's rounds, so that the other colour's service has tried too. Zero
 # checks run is a FAILURE.
+#
+# Docker shows the control panel as unhealthy on this stack: customer-init does not
+# make its two sign-in secrets (etc/secrets/control-panel), and no phase here uses it.
 # ============================================================
 # shellcheck source=customer-provision-proof.sh
 . "$(dirname "${BASH_SOURCE[0]}")/customer-provision-proof.sh"
@@ -161,13 +167,20 @@ waiting() { outbox_q "$1" "$2" "SELECT count(*) FROM outbox WHERE status <> 'ok'
 
 # The services of one colour. The calendar service logs in as the module's app role: its password is the one the
 # scratch root's file holds (gremion-tenant wrote it), not the value of the rendered env file. By environment only.
+# What compose says goes into compose.log; a die of this function goes to the terminal.
+# Stack and project are the ones require_scratch_stack checked: compose prefers the environment to the env file, so
+# neither the caller's variables nor another line of that file decides.
 leaf_compose() { # <colour> <compose args...>
-    local c="$1" file password; shift
+    local c="$1" file password env="$PENV/app-$1.env"; shift
+    # compose runs from the repository, a relative POOLED_ENV_DIR is the caller's
+    [[ "$env" == /* || "$env" == [A-Za-z]:* ]] || env="$PWD/$env"
     file="$(croot)/etc/secrets/tenant-create/module_app_password_calendar"
-    password="$(tr -d '\r\n' < "$file" 2>/dev/null)" || password=""
+    password="$(tr -d '\r\n' 2>/dev/null < "$file")" || password=""
     [[ -n "$password" ]] || die "no module role password in ${file}: run audit-customers first"
-    ( cd "$ROOT" && export CALENDAR_APP_PASSWORD="$password" \
-        && docker compose --env-file "$(host_path "$PENV/app-${c}.env")" --profile calendar --profile content --profile newsletter "$@" )
+    ( unset COMPOSE_PROFILES COMPOSE_FILE COMPOSE_PATH_SEPARATOR COMPOSE_ENV_FILES
+        cd "$ROOT" && export CALENDAR_APP_PASSWORD="$password" STACK="$PSTACK" COMPOSE_PROJECT_NAME="${PSTACK}-app-${c}" \
+        && docker compose --env-file "$(host_path "$env")" --profile calendar --profile content --profile newsletter "$@" ) \
+        >> "$AUDIT_LEDGER/compose.log" 2>&1  # opened in the caller's directory, a relative PROOF_OUT is its own
 }
 leaves_healthy() { # <colour> <service...>
     local c="$1" leaf cid; shift
@@ -178,12 +191,14 @@ leaves_healthy() { # <colour> <service...>
     done
 }
 calendar_stop() { # <colour>
-    leaf_compose "$1" stop calendar-service >> "$AUDIT_LEDGER/compose.log" 2>&1
+    leaf_compose "$1" stop calendar-service \
+        || { tail -n 20 "$AUDIT_LEDGER/compose.log" >&2; bad "app-$1: the calendar service did not stop"; return; }
     if [[ -z "$(svc "app-$1" calendar-service)" ]]; then ok "app-$1 calendar-service is stopped"
     else bad "app-$1 calendar-service still runs"; fi
 }
 calendar_start() { # <colour>
-    leaf_compose "$1" start calendar-service >> "$AUDIT_LEDGER/compose.log" 2>&1
+    leaf_compose "$1" start calendar-service \
+        || { tail -n 20 "$AUDIT_LEDGER/compose.log" >&2; bad "app-$1: the calendar service did not start"; return; }
     leaves_healthy "$1" calendar
 }
 
@@ -305,15 +320,43 @@ snapshot_containers() { # the state containers and the app and service container
 }
 
 # ── phases ──────────────────────────────────────────────────────────────────
+# one key of an env file of POOLED_ENV_DIR, read as penv reads state.env; nothing when the file cannot be read
+env_value() { # <project> <key>
+    [[ ! -r "$PENV/$1.env" ]] || sed -n "s/^$2=//p" "$PENV/$1.env" | tr -d '"\r' | tail -n1
+}
+
+# Scratch pooled stacks only, on that stack's own env files, and a ledger belongs to the stack it was made for.
+# The first thing a phase does.
+require_scratch_stack() {
+    local of="" project root
+    [[ -n "$(scratch_stack)" ]] \
+        || die "this proof runs on scratch pooled stacks only (a tNNN-<sha8> name and no PROOF_GREMION_ROOT): POOLED_STACK=${PSTACK}"
+    # compose takes its project from the app files, and the root of the host tools comes from state.env
+    for project in state app-blue app-green; do
+        [[ "$(env_value "$project" STACK)" == "$PSTACK" && "$(env_value "$project" COMPOSE_PROJECT_NAME)" == "${PSTACK}-${project}" ]] \
+            || die "this proof runs on scratch pooled stacks only, each on its own env files: ${PENV:-(no POOLED_ENV_DIR)}/${project}.env does not name it in STACK and COMPOSE_PROJECT_NAME$(perm_hint "$PENV/${project}.env"): POOLED_STACK=${PSTACK}"
+    done
+    # render-env puts the scratch root beside the env folder; an installation keeps its env files inside its root
+    root="$(env_value state GREMION_ROOT)"
+    [[ -n "$root" && "$(cd "$root" 2>/dev/null && pwd -P)" == "$(cd "$PENV/../root" 2>/dev/null && pwd -P || echo none)" ]] \
+        || die "this proof runs on scratch pooled stacks only: GREMION_ROOT of ${PENV}/state.env (${root:-empty}) is not the root folder beside its env files: POOLED_STACK=${PSTACK}"
+    [[ ! -s "$AUDIT_LEDGER/stack" ]] || of="$(tr -d '\r\n' < "$AUDIT_LEDGER/stack")"
+    [[ -z "$of" || "$of" == "$PSTACK" ]] \
+        || die "the ledger ${AUDIT_LEDGER} was made for the stack ${of}; this proof runs on scratch pooled stacks only, each with its own ledger: POOLED_STACK=${PSTACK}"
+}
+
 phase_begin() {
+    require_scratch_stack
     need_pooled no-operator
-    [[ -s "$AUDIT_LEDGER/customer-x" && -s "$AUDIT_LEDGER/customer-y" && -s "$AUDIT_LEDGER/marker" ]] \
+    [[ -s "$AUDIT_LEDGER/customer-x" && -s "$AUDIT_LEDGER/customer-y" && -s "$AUDIT_LEDGER/marker" \
+        && "$(tr -d '\r\n' 2>/dev/null < "$AUDIT_LEDGER/stack")" == "$PSTACK" ]] \
         || die "no customers in ${AUDIT_LEDGER}: run audit-customers first"
     : > "$EXPECTED"
     touch "$KNOWN"
 }
 
 phase_audit_customers() {
+    require_scratch_stack
     need_pooled
     mkdir -p "$AUDIT_LEDGER"
     seed_gate_fixtures calendar
@@ -336,6 +379,7 @@ phase_audit_customers() {
     printf 'proofmark-%s\n' "$(gen)" > "$AUDIT_LEDGER/marker"
     { cat "$AUDIT_LEDGER/marker"; printf 'changedFields\neventDbId\n'; } > "$VALUES"
     : > "$KNOWN"
+    printf '%s\n' "$PSTACK" > "$AUDIT_LEDGER/stack"
 }
 
 phase_audit_up() {
@@ -344,7 +388,6 @@ phase_audit_up() {
     for c in blue green; do
         [[ -n "$(svc "app-$c" gremion-ui)" ]] || { bad "app-$c does not run (pooled-stack-proof.sh app-up $c)"; return; }
         leaf_compose "$c" up -d --no-deps --pull never calendar-service content-service newsletter-service \
-            >> "$AUDIT_LEDGER/compose.log" 2>&1 \
             || { tail -n 20 "$AUDIT_LEDGER/compose.log" >&2; bad "app-$c: the services did not come up"; return; }
         leaves_healthy "$c" "${LEAVES[@]}"
     done

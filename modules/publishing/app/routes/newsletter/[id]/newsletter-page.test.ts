@@ -128,6 +128,33 @@ describe('newsletter page: moving a scheduled newsletter and taking it back', ()
   })
 })
 
+describe('newsletter page: the service did not answer in time', () => {
+  const UNKNOWN_DE =
+    'Der Newsletter-Dienst hat nicht rechtzeitig geantwortet. Ob das ausgeführt wurde, ist nicht bekannt. Lade diese Seite neu und prüfe Status und Termin, bevor du es wiederholst.'
+  const UNKNOWN_EN =
+    'The newsletter service did not answer in time, so it is not known whether this was carried out. Reload this page and check the status and the time before you repeat it.'
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it.each([
+    ['de', 'Jetzt senden', UNKNOWN_DE],
+    ['en', 'Send now', UNKNOWN_EN],
+    ['de', 'Planen', UNKNOWN_DE],
+    ['en', 'Back to draft', UNKNOWN_EN],
+  ])('%s, %s: says that the outcome is not known', async (locale, button, sentence) => {
+    const body = { success: false, error: 'the outcome is not known', outcome_unknown: true }
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ json: async () => body }))
+    const page = open({ status: 'scheduled', scheduled_at: '2099-01-01T10:00:00.000Z' }, locale)
+
+    await fireEvent.click(page.getByRole('button', { name: button }))
+
+    expect(await page.findByText(sentence)).toBeTruthy()
+    expect(page.queryByText('the outcome is not known', { exact: true })).toBeNull()
+  })
+})
+
 describe('newsletter page: the send time field, in a browser on German time', () => {
   const zone = process.env.TZ
 

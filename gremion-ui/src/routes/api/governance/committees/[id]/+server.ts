@@ -104,6 +104,9 @@ export const PATCH: RequestHandler = async (event) => {
       moved = true
     }
   }
+  // The visibility decides who reads what of the committee (governance/visibility.ts), so its change is recorded with the value before it. Read before the
+  // kernel is asked: a read that fails must not leave the kernel changed and the mirror not.
+  const visibilityBefore = patch.visibility === undefined ? null : ((await getOrgUnit(params.id))?.visibility ?? null)
   // KERNEL FIRST for a new name or a new parent: the kernel model owns structure; the anchor row is its mirror. Description and visibility never call the
   // kernel. Every name change goes through the fence, which reads the source fresh: the cached `source` above never decides whether the kernel is asked.
   let decided: 'app' | 'kernel' = 'app'
@@ -130,6 +133,10 @@ export const PATCH: RequestHandler = async (event) => {
     throw err
   }
   if (!updated) return json({ success: false, error: 'Not found' }, { status: 404 })
+  if (patch.visibility !== undefined) {
+    // written for every request that sets it, so no change is ever left out
+    await recordNewAudit({ userId: user.id, field: 'org_unit.visibility', oldValue: visibilityBefore, newValue: `${params.id}:${patch.visibility}:ok` })
+  }
   await recordNewAudit({
     userId: user.id, field: 'org_unit.update', oldValue: null,
     newValue: `${params.id}:${[patch.name !== undefined ? 'name' : null, moved ? 'parent' : null, patch.description !== undefined ? 'description' : null, patch.visibility !== undefined ? 'visibility' : null].filter(Boolean).join(',')}:ok`

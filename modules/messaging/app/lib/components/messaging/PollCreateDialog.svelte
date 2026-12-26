@@ -215,10 +215,11 @@
       const body = await res.json().catch(() => null)
       if (!res.ok || !body?.success) {
         console.error('[messages] creating a poll failed', { roomId: room, status: res.status, error: body?.error })
-        // The poll of an earlier try is deleted: nothing stands, and the next try is a new poll with a new send id.
-        if (body?.error === 'poll_deleted') {
+        // The poll is deleted (of an earlier try) or was taken back (of this one): nothing stands, and the next try is a
+        // new poll with a new send id.
+        if (body?.error === 'poll_deleted' || body?.error === 'poll_taken_back') {
           unsent = null
-          failure = $t('messaging.poll.errorDeleted')
+          failure = body.error === 'poll_deleted' ? $t('messaging.poll.errorDeleted') : $t('messaging.poll.errorTakenBack')
           return
         }
         // Only a clear refusal says that there is no poll, and only of the try it answers. The chat may have taken it

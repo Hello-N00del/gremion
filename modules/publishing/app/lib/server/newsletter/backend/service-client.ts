@@ -56,6 +56,17 @@ export class NewsletterServiceError extends Error {
   }
 }
 
+/**
+ * Thrown when the leaf has not answered within the time limit. The request may have reached it, so a change that
+ * was asked for may still happen.
+ */
+export class NewsletterNoAnswerError extends Error {
+  constructor() {
+    super(`[newsletter-service-client] Leaf did not answer within ${REQUEST_TIMEOUT_MS} ms`)
+    this.name = 'NewsletterNoAnswerError'
+  }
+}
+
 // ── Config ────────────────────────────────────────────────────────────────────
 
 export interface ServiceNewsletterClientOptions {
@@ -113,6 +124,8 @@ async function doLeafFetch(
       headers,
       body: body !== undefined ? JSON.stringify(body) : undefined,
       signal: controller.signal,
+    }).catch((err: unknown) => {
+      throw controller.signal.aborted ? new NewsletterNoAnswerError() : err
     })
     if (!res.ok) {
       let errMsg = `HTTP ${res.status}`
