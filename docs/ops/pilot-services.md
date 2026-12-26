@@ -1056,9 +1056,14 @@ not.
 
 ## Named residuals
 
-- **Leaf events.** The kernel NATS admits only the keys tenant-create holds,
-  so the three leaves run with `NATS_URL` unset (relay off): their outbox rows
-  accumulate and no event from these leaves reaches the kernel in this install.
+- **Audit entries of the leaves.** Calendar, content and newsletter deliver their outbox rows to
+  the app of their own colour over HTTP, not over NATS (`POST
+  /api/internal/leaf-audit/<service>`, the service's own internal secret and the customer's id).
+  Every 30 s a leaf sends each customer's waiting rows, oldest first, one call per row and at most
+  50 in a pass; rows written before the first release with this relay are delivered the same way.
+  No row is given up. A row that is not taken shows as an `[audit-relay]` line in the leaf's log;
+  there is no alert for it yet. A delivered row is removed 7 days after the change. Until then it
+  holds the id of the person the change was made for, and an erasure does not reach it.
 - **Leaf databases.** The calendar leaf now uses the lifecycle database (see
   "Calendar: move to the lifecycle database" above); an install that ran an earlier
   release moves its customers once with the operator script. The content and

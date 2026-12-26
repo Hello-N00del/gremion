@@ -785,8 +785,9 @@ Whether a duplicate dispatch is prevented, leaf by leaf, read from the code:
   count an attempt in both schedulers, so it reaches its limit of three attempts sooner
   (`recordCaldavSyncFailure`, `modules/calendar/src/store/caldav-queue.ts`, lines 74 to 81, and
   `modules/calendar/src/caldav/sync.ts`, line 28).
-- The outbox relays of all three leaves lock their rows with `FOR UPDATE SKIP LOCKED`
-  (`outbox.ts` of each leaf), so an event is published once.
+- The audit relays of all three leaves take no row lock (`outbox.ts` of each leaf), so both
+  colours can post the same outbox row, each to its own app. A row is posted under its own id
+  and the audit log takes it once.
 
 ## Reconcile after the commit point
 

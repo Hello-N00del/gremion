@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=README.md sha256=8315495c73c95e931fedfc5878d68445f9196007055de48b5adecb2fe44ae700 -->
+<!-- i18n-sync: source=README.md sha256=aca54d3aeafb59a47e433f1f47223b107594c968ad3e8733e798e69a74b4b99c -->
 [English](./README.md) | **Deutsch**
 
 # content
@@ -23,7 +23,7 @@ Veröffentlichung und eine Warteschlange für Veröffentlichungsvorgänge. Statu
 | Pfad | Inhalt |
 |---|---|
 | `app/` | Die In-Process-Hälfte, über `gremion-ui/src/` gelegt: Seiten unter `/content` und `/news`, API-Routen, Backend-Port, Manifest, Kernel-Migrationen unter `app/migrations/`, ein Nachweisskript unter `app/scripts/`. |
-| `src/` | Der Leaf-Service: `http/` (Routen und die Admin-Routen für den Abbau eines Mandanten), `store/`, `tenant-store.ts`, `publish-channel.ts`, `dispatch.ts`, `outbox.ts` und das NATS-Relay, `scheduler.ts`, `instagram/`, `kernel-client.ts`. |
+| `src/` | Der Leaf-Service: `http/` (Routen und die Admin-Routen für den Abbau eines Mandanten), `store/`, `tenant-store.ts`, `publish-channel.ts`, `dispatch.ts`, `outbox.ts` und das Audit-Relay (`relay.ts`), `scheduler.ts`, `instagram/`, `kernel-client.ts`. |
 | `migrations/` | Schema des Leafs und das erzeugte `manifest.json`. |
 | `scripts/` | `build-migration-manifest.mjs` (läuft als `prebuild`) und `backfill.ts` (einmaliges Kopieren aus der Datenbank eines Kernel-Mandanten in die Leaf-Datenbank). |
 | `test/` | Unit- und Integrationstests des Leafs. |
@@ -88,8 +88,8 @@ zurückgehalten (`module.json`). Dort sind zwei zeitgesteuerte Jobs deklariert,
 | `CONTENT_SERVICE_URL` | Kernel-App | Basis-URL des Leafs, wenn das Backend `service` ist. |
 | `INTERNAL_CONTENT_SECRET` | beide | Gemeinsames Geheimnis in `x-internal-auth`. |
 | `CONTENT_PG_URL` | Leaf | PostgreSQL-Server des Moduls; Pflicht, kein Standardwert. |
-| `NATS_URL` | Leaf | Aktiviert das Outbox-Relay. |
-| `KERNEL_BASE_URL` | Leaf | Basis-URL des Kernels für die Callbacks zu Portal-Veröffentlichung, Mailversand und Gruppenauflösung. |
+| `NATS_URL` | Kernel-App | Startet den Audit-Consumer der App am Bus. Der Leaf liest die Variable nicht. |
+| `KERNEL_BASE_URL` | Leaf | Basis-URL des Kernels für die Callbacks zu Portal-Veröffentlichung, Mailversand, Gruppenauflösung und Audit-Relay. |
 | `PUBLIC_BASE_URL` | Leaf | Dient den Instagram-Folien-URLs. Der Leaf protokolliert sie sonst nur beim Start: die Basis der Links in einer E-Mail (der Abmelde-Link) ist der eigene Host des sendenden Mandanten, den der Leaf bei jedem E-Mail-Versand beim Kernel erfragt (`GET /api/internal/content/link-base`). |
 | `CONTENT_ALLOW_LOOPBACK_LINKS` | Leaf | Erlaubt Loopback-Basen für Links (Entwicklung). |
 | `CONTENT_SCHEDULER_ENABLED`, `SCHEDULER_ENABLED` | Leaf | Schalten den Veröffentlichungs-Scheduler ein oder aus; die modulspezifische Variable hat Vorrang, wenn sie nicht leer ist. |
@@ -102,7 +102,6 @@ Der PostgreSQL-Server des Moduls ist `content-postgres` unter dem Compose-Profil
 
 ## Externe Dienste
 
-- NATS, für das Outbox-Relay.
 - SMTP, erreicht über den Callback `/api/internal/newsletter/send-mail` des Kernels.
 - Die Instagram-API (Meta Graph), nur wenn die Instagram-Zugangsdaten gesetzt sind.
 - Der PostgreSQL-Server des Moduls.

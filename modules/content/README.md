@@ -21,7 +21,7 @@ queue. Status: **supported**, part of the default build (not listed in `modules/
 | Path | Contents |
 |---|---|
 | `app/` | The in-process half, overlaid onto `gremion-ui/src/`: pages under `/content` and `/news`, API routes, backend port, manifest, kernel migrations under `app/migrations/`, a proof script under `app/scripts/`. |
-| `src/` | The leaf service: `http/` (routes and the tenant-teardown admin routes), `store/`, `tenant-store.ts`, `publish-channel.ts`, `dispatch.ts`, `outbox.ts` and the NATS relay, `scheduler.ts`, `instagram/`, `kernel-client.ts`. |
+| `src/` | The leaf service: `http/` (routes and the tenant-teardown admin routes), `store/`, `tenant-store.ts`, `publish-channel.ts`, `dispatch.ts`, `outbox.ts` and the audit relay (`relay.ts`), `scheduler.ts`, `instagram/`, `kernel-client.ts`. |
 | `migrations/` | Leaf schema and the generated `manifest.json`. |
 | `scripts/` | `build-migration-manifest.mjs` (runs as `prebuild`) and `backfill.ts` (one-shot copy from a kernel tenant database into the leaf database). |
 | `test/` | Leaf unit and integration tests. |
@@ -86,8 +86,8 @@ active colour only.
 | `CONTENT_SERVICE_URL` | kernel app | Base URL of the leaf when the backend is `service`. |
 | `INTERNAL_CONTENT_SECRET` | both | Shared secret in `x-internal-auth`. |
 | `CONTENT_PG_URL` | leaf | PostgreSQL server of the module; required, no default. |
-| `NATS_URL` | leaf | Enables the outbox relay. |
-| `KERNEL_BASE_URL` | leaf | Kernel base URL for the portal-publish, mail-send and group-resolution callbacks. |
+| `NATS_URL` | kernel app | Starts the app's audit consumer on the bus. The leaf does not read it. |
+| `KERNEL_BASE_URL` | leaf | Kernel base URL for the portal-publish, mail-send, group-resolution and audit-relay callbacks. |
 | `PUBLIC_BASE_URL` | leaf | Used for Instagram slide URLs. The leaf only logs it at boot: the origin of the links in an e-mail (the unsubscribe link) is the sending tenant's own host, which the leaf asks the kernel for on every e-mail send (`GET /api/internal/content/link-base`). |
 | `CONTENT_ALLOW_LOOPBACK_LINKS` | leaf | Permits loopback link bases (development). |
 | `CONTENT_SCHEDULER_ENABLED`, `SCHEDULER_ENABLED` | leaf | Switch the publish scheduler; the per-module variable wins when non-empty. |
@@ -100,7 +100,6 @@ The module's PostgreSQL server is `content-postgres` under the compose profile `
 
 ## External services
 
-- NATS, for the outbox relay.
 - SMTP, reached through the kernel's `/api/internal/newsletter/send-mail` callback.
 - The Instagram (Meta Graph) API, only when the Instagram credentials are set.
 - The module's PostgreSQL server.

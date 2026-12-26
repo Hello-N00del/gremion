@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=README.md sha256=221811e74fbb144e252435281af3c9b9c40b94ff527fceb5ddf96abbb72d235b -->
+<!-- i18n-sync: source=README.md sha256=54f9e28ed8ee1bf748756bc192f5e8310442244f11f790dcd2f2542e4f7023bf -->
 [English](./README.md) | **Deutsch**
 
 # calendar
@@ -6,7 +6,7 @@
 Termine und Terminarten mit Wiederholung, Kalendereinstellungen je Gremium, ein Public-Flag
 für die Anzeige im Portal und Automatisierungen, die Termine anlegen (Feiertagssync,
 Helios-Abstimmungen, Protokolle). Termine werden per Push an CalDAV übertragen, und
-Änderungsereignisse werden über eine transaktionale Outbox per NATS weitergereicht.
+Änderungsereignisse werden aus einer transaktionalen Outbox per HTTP an das Audit-Log der App zugestellt.
 Status: **unterstützt** ([docs/modules.de.md](../../docs/modules.de.md)).
 
 | | |
@@ -22,7 +22,7 @@ Status: **unterstützt** ([docs/modules.de.md](../../docs/modules.de.md)).
 | Pfad | Inhalt |
 |---|---|
 | `app/` | Die In-Process-Hälfte, die über `gremion-ui/src/` gelegt wird: Seiten, API-Routen, Kalenderkomponenten, CalDAV-Client und -Sync, Benachrichtigungs-Scheduler, Audit-Consumer, Backend-Port, Manifest, Seeder. |
-| `src/` | Der Leaf-Service: `http/`, `store/`, `tenant-store.ts`, `caldav/`, `outbox.ts` und das NATS-Relay, `scheduler.ts`. |
+| `src/` | Der Leaf-Service: `http/`, `store/`, `tenant-store.ts`, `caldav/`, `outbox.ts` und das Audit-Relay (`relay.ts`), `scheduler.ts`. |
 | `migrations/` | Leaf-Schema und das erzeugte `manifest.json`. |
 | `scripts/` | `build-migration-manifest.mjs` (läuft als `prebuild`), `backfill.ts`, eine einmalige Kopie von Kalenderzeilen aus einer Mandantendatenbank des Kernels in die Lebenszyklus-Datenbank des Mandanten (ein reiner Verifizierungsmodus ist verfügbar), und `move-to-lifecycle-db.mjs`, das Betreiberskript, das eine frühere `calendar_<slug>`-Datenbank in die Lebenszyklus-Datenbank verschiebt. |
 | `test/` | Unit- und Integrationstests des Leaf. |
@@ -135,8 +135,8 @@ Aufbewahrungsprofil `rp-cal-module-data` exportiert (`module.json`).
 | `INTERNAL_CALENDAR_SECRET` | beide | Shared Secret in `x-internal-auth`. |
 | `CALENDAR_PG_URL` | Leaf | PostgreSQL-Server des Moduls als Admin, nur für die Katalogdatenbank `calendar_control`; Pflicht, kein Standardwert. |
 | `GREMION_CALENDAR_PG_URL` | Leaf | PostgreSQL-Server des Moduls als App-Rolle `m_calendar_app`; der Datenbankname wird je Mandant ersetzt (`t_<hex32>__calendar`). Pflicht, kein Standardwert. |
-| `NATS_URL` | beide | Aktiviert das Outbox-Relay; ist sie nicht gesetzt, bleibt das Relay aus, und das Boot-Log vermerkt das in einer Zeile. |
-| `KERNEL_BASE_URL` | Leaf | Basis-URL des Kernels; wird gelesen, ein Callback an den Kernel erfolgt derzeit aber nicht. |
+| `NATS_URL` | Kernel-App | Startet den Audit-Consumer der App am Bus. Der Leaf liest die Variable nicht. |
+| `KERNEL_BASE_URL` | Leaf | Basis-URL des Kernels, an die das Audit-Relay die Outbox-Zeilen sendet; ist sie nicht gesetzt, warten die Zeilen in der Outbox. |
 | `NEXTCLOUD_URL`, `NEXTCLOUD_ADMIN_USER`, `NEXTCLOUD_ADMIN_PASSWORD` | beide | CalDAV-Push-Ziel und Zugangsdaten. |
 | `CALDAV_SHARED_CALENDAR`, `CALDAV_SHARED_USER`, `CALDAV_TENANT_CALENDARS`, `CALDAV_CALENDAR_TEMPLATE` | beide | Welcher CalDAV-Kalender welche Termine erhält. |
 | `CALENDAR_SCHEDULER_ENABLED`, `SCHEDULER_ENABLED` | Leaf | Schalten das Abarbeiten der CalDAV-Warteschlange (Drain) im 30-Sekunden-Takt. Ein nicht leeres `CALENDAR_SCHEDULER_ENABLED` hat Vorrang vor dem gemeinsamen `SCHEDULER_ENABLED`; nur die exakte Zeichenfolge `false` schaltet ab; Standard: an. |
@@ -149,7 +149,6 @@ Der PostgreSQL-Server des Moduls ist `calendar-postgres` unter dem Compose-Profi
 ## Externe Dienste
 
 - Nextcloud, für CalDAV.
-- NATS, für das Outbox-Relay (beim Start optional).
 - Der PostgreSQL-Server des Moduls.
 
 ## Aktivieren und Deaktivieren
