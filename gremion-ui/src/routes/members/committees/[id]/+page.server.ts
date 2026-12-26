@@ -6,6 +6,7 @@ import { listOrgUnitMembers, listOrgUnits, isMemberOf } from '$lib/server/govern
 import { loadOrgSchema } from '$lib/server/governance/org-schema'
 import { listRoles, listHistory, getActiveAssignment } from '$lib/server/governance/governance-db'
 import { getResources } from '$lib/server/governance/provisioning/ledger'
+import { countPublishedProtocols } from '$lib/server/protocols/protocol-db'
 import { folderOffer } from '$lib/server/governance/committee-folder'
 import { getKeycloakAdminClient } from '$lib/server/keycloak-admin'
 import { m } from '$lib/i18n/paraglide/messages.js'
@@ -73,8 +74,12 @@ export const load: PageServerLoad = async ({ params, locals, parent }) => {
     ? await moveParentsOf(user.id, { id: params.id, parent_id: committee.parent_id })
     : null
 
+  // for who may edit the committee: how many published minutes a change of its visibility reaches
+  const mayEdit = controls ? controls.editStructure : isAdmin
+  const publishedMinutes = mayEdit ? await countPublishedProtocols(params.id) : undefined
+
   // a button for the files folder, where the committee has none and the person may manage its structure
-  const folder = await folderOffer(locals, committee, resources, controls ? controls.editStructure : isAdmin)
+  const folder = await folderOffer(locals, committee, resources, mayEdit)
 
   const memberIds = members.map((m) => m.user_keycloak_id)
   const assignedIds = rolesWithAssignment
@@ -132,6 +137,7 @@ export const load: PageServerLoad = async ({ params, locals, parent }) => {
     ...(controls ? { roster: 'kernel' as const, rights: controls } : {}),
     ...(groupSetting ? { groupSetting } : {}),
     ...(moveParents ? { moveParents } : {}),
-    ...(folder ? { folder } : {})
+    ...(folder ? { folder } : {}),
+    ...(publishedMinutes === undefined ? {} : { publishedMinutes })
   }
 }

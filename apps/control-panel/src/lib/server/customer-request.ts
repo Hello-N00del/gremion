@@ -6,6 +6,7 @@
 import { randomUUID } from 'node:crypto'
 import type postgres from 'postgres'
 import type { NewestRequest } from '../lifecycle'
+import { describeRequest } from '../request-state'
 import type { Evidence } from './requests'
 import { accessWords } from './access-log'
 import { SubmitRefused, submitRefusal } from './requests'
@@ -61,13 +62,33 @@ export async function priorStructures(sql: postgres.Sql): Promise<{ slug: string
 }
 
 /**
- * Whether the customer was created with committees of its own: a create request that carried some and was neither
- * refused nor left unclaimed. A request that failed on the way counts, because its committees may have been written.
+ * The steps of a create that all come before its committees are written: customer_create in
+ * infra/host/lib/customer-ops.sh, under the names the executor gives them. A step not named here counts as after.
  */
+const STEPS_BEFORE_STRUCTURE = new Set(['create', 'phase-a', 'mail', 'record-step', 'phase-b', 'kernel-migrate', 'catalogue-sync', 'roster'])
+
+interface CreateEnd {
+  state: string
+  attempt: number
+  outcome: string | null
+}
+
+/**
+ * Only where it is certain. A request that was claimed again may have got further on an earlier attempt than its end
+ * tells, so only a first attempt can be.
+ */
+function wroteNoCommittees({ state, attempt, outcome }: CreateEnd): boolean {
+  if (attempt !== 0) return false
+  if (state === 'expired' || state === 'refused') return true
+  if (state !== 'failed') return false
+  const end = describeRequest({ kind: 'create', state, outcome, evidenceVerifiedAt: null, lastStep: null })
+  return end.code === 'verify_failed' || STEPS_BEFORE_STRUCTURE.has(end.step ?? '')
+}
+
+/** Whether a create request with committees of its own may have written them for the customer. */
 export async function createdWithStructure(sql: postgres.Sql, slug: string): Promise<boolean> {
-  const rows = await sql<{ one: number }[]>`
-    SELECT 1 AS one FROM plt.provisioning_request_status
-     WHERE customer_slug = ${slug} AND kind = 'create' AND args -> 'structure' IS NOT NULL AND state NOT IN ('refused', 'expired')
-     LIMIT 1`
-  return rows.length > 0
+  const rows = await sql<CreateEnd[]>`
+    SELECT state, attempt, outcome FROM plt.provisioning_request_status
+     WHERE customer_slug = ${slug} AND kind = 'create' AND args -> 'structure' IS NOT NULL`
+  return rows.some((r) => !wroteNoCommittees(r))
 }

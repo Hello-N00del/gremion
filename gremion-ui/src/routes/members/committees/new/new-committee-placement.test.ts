@@ -178,3 +178,49 @@ describe('members/committees/new action — a failed roster write', () => {
     await expect(actions.default(actionEvent({ name: 'Referat X', kind: 'council' }))).rejects.toThrow('boom')
   })
 })
+
+// A new committee starts closed: only the form's explicit "Öffentlich" opens it.
+describe('members/committees/new action — who may see the new committee', () => {
+  async function written(fields: Record<string, string>) {
+    mockCreateOrgUnit.mockResolvedValue({ id: 'ou-c', name: 'StuRa' })
+    mockProvision.mockResolvedValue({ overall: 'ok', subsystems: [] })
+    // a success is a thrown redirect; a returned fail() leaves the writer uncalled, which the tests see as undefined
+    await Promise.resolve(actions.default(actionEvent({ name: 'StuRa', kind: 'council', ...fields }))).catch((e: { status?: number }) => {
+      if (e.status !== 303) throw e
+    })
+    return (mockCreateOrgUnit.mock.lastCall?.[1] as { visibility?: string } | undefined)?.visibility
+  }
+
+  it('writes committee_only when the request names no visibility', async () => {
+    expect(await written({})).toBe('committee_only')
+  })
+
+  it('writes all_members when the form says so', async () => {
+    expect(await written({ visibility: 'all_members' })).toBe('all_members')
+  })
+
+  it('writes committee_only for the closed choice and for a value it does not know', async () => {
+    expect(await written({ visibility: 'committee_only' })).toBe('committee_only')
+    expect(await written({ visibility: 'everybody' })).toBe('committee_only')
+  })
+
+  const ofVisibility = () => mockWriteAuditEntry.mock.calls.map((c) => c[0] as { field: string }).filter((e) => e.field === 'org_unit.visibility')
+  const create = (fields: Record<string, string>) => actions.default(actionEvent({ name: 'StuRa', kind: 'council', ...fields }))
+
+  it('is in the audit log with what the new committee holds', async () => {
+    mockProvision.mockResolvedValue({ overall: 'ok', subsystems: [] })
+    mockCreateOrgUnit.mockResolvedValue({ id: 'ou-c', name: 'StuRa', visibility: 'all_members' })
+    await expect(create({ visibility: 'all_members' })).rejects.toMatchObject({ status: 303 })
+    expect(ofVisibility()).toEqual([expect.objectContaining({ oldValue: null, newValue: 'ou-c:all_members:ok' })])
+  })
+
+  it('an entry that cannot be written does not turn the creation into an error', async () => {
+    mockProvision.mockResolvedValue({ overall: 'ok', subsystems: [] })
+    mockCreateOrgUnit.mockResolvedValue({ id: 'ou-c', name: 'StuRa', visibility: 'all_members' })
+    mockWriteAuditEntry.mockImplementation(async (e: { field: string }) => {
+      if (e.field === 'org_unit.visibility') throw new Error('down')
+    })
+    await expect(create({ visibility: 'all_members' })).rejects.toMatchObject({ status: 303 })
+    expect(ofVisibility()).toHaveLength(1)
+  })
+})
