@@ -281,7 +281,8 @@ export async function reconcileRemovals(unitId: string, deps: ReconcileRemovalsD
         continue
       }
       try {
-        await adapters.keycloak.removeMember(group, subject)
+        // there are candidates only where there is a sign-in group
+        await adapters.keycloak.removeMember(group!, subject)
       } catch (err) {
         report.failed++
         report.reason = reasonOf(err, [subject])
@@ -295,7 +296,7 @@ export async function reconcileRemovals(unitId: string, deps: ReconcileRemovalsD
         // pass finds them when that placement ends. Otherwise they stay dormant and the worker decides by the roster.
         let failure: unknown = after === true ? null : after
         try {
-          await adapters.keycloak.addMember(group, subject)
+          await adapters.keycloak.addMember(group!, subject)
           if (after === true) {
             await dropRemoveOps(rows)
             report.readded.push(subject)
