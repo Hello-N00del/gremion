@@ -41,6 +41,14 @@ vi.mock('$lib/auth', () => ({
   Role: { Guest: 'guest', Member: 'member', CouncilAdmin: 'council-admin' },
 }))
 
+// Publish takes the hash of the preview the approver saw (held by publish.preview.test.ts): here every
+// request carries the matching one.
+vi.mock('$lib/server/protocols/public-rendition', async (orig) => ({
+  ...(await orig<typeof import('$lib/server/protocols/public-rendition')>()),
+  previewHash: () => 'seen',
+  readPublicBody: async () => ({ name: 'Finanzausschuss', isPublic: true }),
+}))
+
 import { parseConfig } from '$lib/server/config'
 import { POST as CREATE } from './+server'
 import { GET as DETAIL } from './[id]/+server'
@@ -109,7 +117,7 @@ describe('protocol routes for a customer whose files module is pinned off', () =
 
   it('publish: nothing is read from, moved in or uploaded to the shared Nextcloud; the in-app body is published', async () => {
     h.getProtocol.mockResolvedValue({ ...withDraft, status: 'submitted' })
-    const res = await PUBLISH({ locals: { user }, params: { id: ID } } as never)
+    const res = await PUBLISH({ locals: { user }, params: { id: ID }, request: { json: async () => ({ previewHash: 'seen' }) } } as never)
     expect(res.status).toBe(200)
     for (const op of ['downloadDraft', 'publishFile', 'uploadPublishedPdf', 'restoreDraftFile'] as const) {
       expect(h.port[op]).not.toHaveBeenCalled()
