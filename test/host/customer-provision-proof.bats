@@ -446,3 +446,129 @@ fake_queue='tenant() { cp "$4" "$PROOF_OUT/args.json"; echo 0b7c2e1a-3f4d-4a5b-8
     [[ "$out" == *"stopping the creation of proof-z here, once"*"rc=1 stopped=yes"* ]] || { echo "$out"; return 1; }
     [[ "$out" == *"rc=1 stopped=yes"$'\n'"real compose run --rm tenant-create render-router proof-z"$'\n'"rc=7 stopped=yes" ]] || { echo "$out"; return 1; }
 }
+
+@test "the five customer-structure phases are dispatched, documented in the header and defined" {
+    local p
+    for p in refuse stop repeat check rerun; do
+        grep -qE "^        customer-structure-${p}\) phase_customer_structure_${p} ;;$" "$PROOF" || { echo "not dispatched: $p"; return 1; }
+        grep -qE "^#   customer-structure-${p} " "$PROOF" || { echo "not in the header: $p"; return 1; }
+        grep -q "^phase_customer_structure_${p}() {" "$PROOF" || { echo "not defined: $p"; return 1; }
+    done
+}
+
+# The check phase against a fake running system. STRUCT_HELD=tree: the customer holds what the request asks for.
+# STRUCT_HELD=no-apply: what a creation leaves when the host never runs apply-structure (phase A's top unit, no offices).
+structure_world='
+STRUCT_TREE="$ROOT/test/host/fixtures/customer-provision/structure-tree.json"
+: "${STRUCT_HELD:=tree}" "${STRUCT_OTHERS:=1/0}" "${STRUCT_EVENTS:=0}"
+held_lines() { structure_wanted "$STRUCT_TREE" | { if [[ "$STRUCT_HELD" == no-apply ]]; then grep -E "^(unit|kernel)\|Studierendenrat\|"; else cat; fi; } | grep "^$1|" || true; }
+q() { case "$2" in
+    *"SELECT id FROM tenant"*) echo 01927f00-0000-7000-8000-000000000001 ;;
+    *"SELECT status FROM tenant"*) echo active ;;
+    *"concat_ws($(printf "\047|\047"), $(printf "\047unit\047")"*) held_lines unit ;;
+    *"$(printf "\047kernel\047"), u.name"*) held_lines kernel ;;
+    *"$(printf "\047resource\047"), u.name"*) held_lines resource ;;
+    *"$(printf "\047office\047"), u.name"*) held_lines office ;;
+    *"FROM org_units"*) echo "$STRUCT_OTHERS" ;;
+    *provisioning_request_event*) echo "$STRUCT_EVENTS" ;;
+    *) echo "fake q: $2" >&2; return 1 ;; esac; }
+need_pooled() { :; }; check_new_user_management() { ok "new user management of $1"; }
+host_of() { echo "rat.$1.proof.example.org"; }; edge_served_wait() { EDGE_SHAPE="302 /auth/login"; }'
+
+@test "customer-structure-check on a customer that holds the asked tree is GREEN (positive control for the drill below)" {
+    cp_unit_setup "$SHA_A"
+    run_cp "$structure_world"'; phase_customer_structure_check; echo "RED=$RED CHECKS=$CHECKS"'
+    [ "$status" -eq 0 ] || { echo "$output" >&2; return 1; }
+    [[ "$output" == *"exactly the ones asked for (9 committees, 4 offices)"* ]] || { echo "$output" >&2; return 1; }
+    [[ "$output" == *"RED=0 CHECKS=7"* ]] || { echo "$output" >&2; return 1; }
+}
+
+@test "customer-structure-check goes RED without apply-structure, and for a customer without a tree that got more than its first body" {
+    cp_unit_setup "$SHA_A"
+    local d want
+    while IFS='|' read -r d want; do
+        run_cp "$d"'; '"$structure_world"'; phase_customer_structure_check; echo "RED=$RED"'
+        [ "$status" -eq 0 ] || { echo "$output" >&2; return 1; }
+        [[ "$output" == *"RED=1"* && "$output" == *"$want"* ]] || { echo "not RED with '${want}' for ${d}: ${output}" >&2; return 1; }
+    done <<'EOF'
+STRUCT_HELD=no-apply|the committees and offices differ
+STRUCT_OTHERS=2/0|holds 2/0
+STRUCT_EVENTS=1|a structure step
+EOF
+}
+
+# The other four phases against the same fake world, run in their order. The real panel_create and the real
+# stop wrapper are used; the executor is faked, but its stopped run calls `docker` the way tc does.
+# STRUCT_BAD: one thing the running system does wrong.
+story_world='
+: "${STRUCT_BAD:=none}"
+now_phase() { cat "$PROOF_OUT/phase" 2>/dev/null || true; }
+seed_gate_fixtures() { mkdir -p "$OUT/ledger"; echo "{}" > "$2"; }
+tenant() { n=1; while [[ -e "$PROOF_OUT/args-$n.json" ]]; do n=$(( n + 1 )); done; cp "$4" "$PROOF_OUT/args-$n.json"; echo 0b7c2e1a-3f4d-4a5b-8c6d-7e8f9a0b1c2d; }
+skc() { echo "[{\"realm\":\"master\"}]"; }
+executor_once() {
+    local p="${2##*structure-}"; p="${p%.log}"; echo "$p" > "$PROOF_OUT/phase"; : > "$2"
+    case "$p" in
+        refuse) printf refused ;;
+        stop) if bash -c "docker compose run --rm tenant-create render-router proof-z" >> "$2" 2>&1; then printf succeeded; else printf failed; fi ;;
+        *) printf succeeded ;;
+    esac
+}
+request_outcome() { case "$(now_phase)" in
+    refuse) if [[ "$STRUCT_BAD" == named ]]; then echo "create proof-t: structure refused: Referat Kultur unit 8 parent"; else echo "create proof-t: structure refused (positions count from 0): unit 8 parent"; fi ;;
+    stop) echo "create proof-z: failed in router (exit 1); a new request resumes from the ledger" ;;
+    repeat) if [[ "$STRUCT_BAD" == open ]]; then echo "create proof-z: succeeded, open: the units and offices of this request were not written"; else echo "create proof-z: succeeded (last step trd-440)"; fi ;;
+    rerun) echo "create proof-z: succeeded, note: the customer has been live, so the units and offices of this request were not checked or written" ;;
+    esac; }
+structure_answer() { case "$(now_phase)" in
+    stop) echo "{\"status\":\"applied\",\"units\":{\"created\":8,\"adopted\":1,\"present\":0},\"seats\":{\"created\":4,\"present\":0}}" ;;
+    repeat) echo "{\"status\":\"applied\",\"units\":{\"created\":$([[ "$STRUCT_BAD" == doubles ]] && echo 1 || echo 0),\"adopted\":0,\"present\":9},\"seats\":{\"created\":0,\"present\":4}}" ;;
+    rerun) echo "{\"status\":\"skipped\"}" ;;
+    esac; }
+eval "tree_q() $(declare -f q | tail -n +2)"
+q() { case "$2" in
+    *"SELECT status FROM tenant"*) case "$(now_phase)" in stop) echo provisioning ;; *) echo active ;; esac ;;
+    *"string_agg(slug"*) echo "proof-x:active" ;;
+    *"count(DISTINCT args)"*) echo 2/1 ;;
+    *provisioning_step*) echo 27 ;;
+    *pg_database*) echo t_abc__kernel ;;
+    *"org_unit_id, parent_org_unit_id"*|*"seat_id, org_unit_id"*|*"org_unit_kind ORDER BY"*|*"provisioning_resources ORDER BY"*|*rollout_flag*|*idt.schema_migration*|*idt.role*|*idt.authz_grant*)
+        if [[ "$STRUCT_BAD" == touched && -e "$PROOF_OUT/args-1.json" ]]; then echo row-changed; else echo row; fi ;;
+    *) tree_q "$@" ;; esac; }'
+
+story() { # <phases>; repeat and rerun find the id of an earlier stopped request, as after customer-structure-stop
+    export PROOF_OPERATOR_ID="$OP_ID"
+    rm -f "${PROOF_OUT:?}/phase" "${PROOF_OUT:?}"/args-*.json
+    mkdir -p "$PROOF_OUT/ledger"
+    echo 0b7c2e1a-3f4d-4a5b-8c6d-7e8f9a0b1c2d > "$PROOF_OUT/ledger/request-proof-z-stopped.id"
+    run_cp "$structure_world"'; '"$story_world"'
+        for p in '"$1"'; do "phase_customer_structure_$p"; done; echo "RED=$RED CHECKS=$CHECKS"'
+}
+
+@test "refuse, stop, repeat and rerun run through on a system that behaves (positive control for the drill below)" {
+    cp_unit_setup "$SHA_A"
+    story "refuse stop repeat rerun"
+    [ "$status" -eq 0 ] || { echo "$output" >&2; return 1; }
+    [[ "$output" == *"RED=0 CHECKS=13"* ]] || { echo "$output" >&2; return 1; }
+    # queued in order: 1 the broken tree, 2 the stopped request, 3 its repeat, 4 the resend; 2 to 4 are the same
+    cmp "$PROOF_OUT/args-2.json" "$PROOF_OUT/args-3.json"
+    cmp "$PROOF_OUT/args-2.json" "$PROOF_OUT/args-4.json"
+    [ "$(jq -r '.structure.units | length' "$PROOF_OUT/args-2.json" | tr -d '\r')" = 9 ]
+    [ "$(jq -r '[.slug, .structure.units[8].parent] | join(":")' "$PROOF_OUT/args-1.json" | tr -d '\r')" = "proof-t:" ]
+}
+
+@test "the structure phases go RED on a quoted name, a second creation of a unit, an open point and a live customer that changed" {
+    cp_unit_setup "$SHA_A"
+    local d phase want
+    while IFS='|' read -r d phase want; do
+        export STRUCT_BAD="$d"
+        story "$phase"
+        [ "$status" -eq 0 ] || { echo "$output" >&2; return 1; }
+        [[ "$output" == *"RED=1"* && "$output" == *"$want"* ]] || { echo "not RED with '${want}' for ${d}: ${output}" >&2; return 1; }
+    done <<'EOF'
+named|refuse|the refusal quotes 'Referat Kultur'
+doubles|repeat|want applied with nothing created
+open|repeat|want a plain success
+touched|rerun|the live customer changed
+EOF
+}
