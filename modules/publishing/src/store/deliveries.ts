@@ -128,6 +128,38 @@ export async function markSent(
   `
 }
 
+// ── hasOpenClaimSince ─────────────────────────────────────────────────────────
+
+/**
+ * Whether a recipient claimed within the last `secondsAgo` seconds has not been delivered yet.
+ *
+ * A send pass asks this for the time it has been running: it has delivered everything it claimed
+ * itself, so such a claim is another pass's. An older open claim is left over from an earlier attempt,
+ * for example at an address that has since been taken off the list, and does not count.
+ */
+export async function hasOpenClaimSince(sql: Sql, newsletterId: number, secondsAgo: number): Promise<boolean> {
+  const rows = await sql<{ id: number }[]>`
+    SELECT id FROM deliveries
+    WHERE newsletter_id = ${newsletterId}
+      AND status = 'claimed'
+      AND claimed_at >= clock_timestamp() - make_interval(secs => ${secondsAgo})
+    LIMIT 1
+  `
+  return rows.length > 0
+}
+
+// ── deliveredAddresses ────────────────────────────────────────────────────────
+
+/** The addresses this newsletter has been delivered to. */
+export async function deliveredAddresses(sql: Sql, newsletterId: number): Promise<Set<string>> {
+  const rows = await sql<{ email: string }[]>`
+    SELECT email FROM deliveries
+    WHERE newsletter_id = ${newsletterId}
+      AND status = 'sent'
+  `
+  return new Set(rows.map((row) => row.email))
+}
+
 // ── releaseClaim ──────────────────────────────────────────────────────────────
 
 /**

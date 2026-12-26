@@ -61,6 +61,11 @@ const DRAFT = {
 const record = (text: string, values: unknown[]) => {
   statements.push({ text, values })
   if (text.includes('FROM newsletters WHERE id')) return Promise.resolve([{ ...DRAFT, status: rowStatus }])
+  if (text.includes("SET status = 'draft'")) {
+    if (sentMeanwhile) rowStatus = 'sent'
+    else rowStatus = 'draft'
+    return Promise.resolve(sentMeanwhile ? [] : [{ id: DRAFT.id }])
+  }
   if (text.includes("SET status = 'scheduled'")) {
     if (sentMeanwhile) rowStatus = 'sent'
     return Promise.resolve(sentMeanwhile ? [] : [{ id: DRAFT.id }])
@@ -146,7 +151,34 @@ describe('newsletter routes against the newsletter service', () => {
 
     expect({ status: res.status, body: await res.json() }).toEqual({
       status: 409,
-      body: { success: false, error: "Cannot schedule newsletter with status 'sent'" },
+      body: { success: false, error: "Cannot schedule newsletter with status 'sent'", newsletter_status: 'sent' },
+    })
+    expect(writeAuditEntry).not.toHaveBeenCalled()
+  })
+
+  const takeBack = () => {
+    const request = new Request('http://localhost/', { method: 'POST', body: JSON.stringify({ scheduled_at: null }) })
+    return schedule({ request, params: { id: '5' }, locals: { user: ADMIN, tenant: TENANT } } as never)
+  }
+
+  it('take back: the service makes the scheduled newsletter a draft', async () => {
+    rowStatus = 'scheduled'
+
+    const res = await takeBack()
+
+    expect(res.status).toBe(200)
+    expect(await res.json()).toMatchObject({ success: true, data: { status: 'draft' } })
+  })
+
+  it('take back: a newsletter sent since the app read it is refused, and the answer says so', async () => {
+    rowStatus = 'scheduled'
+    sentMeanwhile = true
+
+    const res = await takeBack()
+
+    expect({ status: res.status, body: await res.json() }).toEqual({
+      status: 409,
+      body: { success: false, error: "Cannot take back newsletter with status 'sent'", newsletter_status: 'sent' },
     })
     expect(writeAuditEntry).not.toHaveBeenCalled()
   })
