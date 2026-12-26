@@ -114,6 +114,12 @@ export function createNextcloudSubsystem(
     }
   }
 
+  /** errorLogDescriptor of a failure that concerns one account: another service's text may quote the account's id, which does not go into the log. */
+  function accountFailure(err: unknown, userId: string): ReturnType<typeof errorLogDescriptor> {
+    const found = errorLogDescriptor(err)
+    return found.message === undefined ? found : { ...found, message: found.message.split(userId).join('<account>') }
+  }
+
   /**
    * Brings every one of these people into the group. One who cannot be added does not keep the others out: each failure is logged under `where`
    * (no account id), and the first is thrown after the last.
@@ -125,7 +131,7 @@ export function createNextcloudSubsystem(
         await provisionMember(id)
         await nc.addUserToGroup(id, groupId)
       } catch (err) {
-        console.error(`[nextcloud] ${where}: adding an account to its group failed`, errorLogDescriptor(err))
+        console.error(`[nextcloud] ${where}: adding an account to its group failed`, accountFailure(err, id))
         failure ??= { err }
       }
     }

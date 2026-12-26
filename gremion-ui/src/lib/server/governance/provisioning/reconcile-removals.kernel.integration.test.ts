@@ -490,9 +490,12 @@ describe('reconcileRemovals: the folder is looked at too', () => {
 
   it('a folder that another unit holds too keeps everybody', async () => {
     const w = await withFolder({ group: true })
+    // units are seeded while the roster is the app's
+    await setRosterMode('app')
     const other = await seedKernelUnit(customerId)
     await ensureResourceRow(other.anchor.id, 'nextcloud')
     await markResourceOk(other.anchor.id, 'nextcloud', '7:ou-k-unit')
+    await setRosterMode('kernel')
     const f = fakes([w.current.subject])
     const nc = folder(f, [w.current.subject, w.gone.subject])
     expect((await reconcileRemovals(w.u.anchor.id, { adapters: nc.adapters, kc: f.kc as never })).queued).toEqual([])

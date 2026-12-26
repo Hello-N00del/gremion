@@ -506,7 +506,8 @@ describe('nextcloud subsystem', () => {
     const add = nc.addUserToGroup.bind(nc)
     nc.addUserToGroup = async (u: string, g: string) => {
       if (u === 'uuid-1') throw new NextcloudResponseError({ method: 'POST', path: '/users/uuid-1/groups', status: 500, contentType: null, bodySnippet: 'uuid-1' })
-      if (u === 'uuid-3') throw new TypeError('fetch failed')
+      // an error of another service may quote the account in its text
+      if (u === 'uuid-3') throw new TypeError('no answer for /users/uuid-3, uuid-3 unknown')
       await add(u, g)
     }
     await expect(subsystem(nc).reconcileMembers('77:ou-k1-abc', ['uuid-1', 'uuid-2', 'uuid-3'])).rejects.toThrow('500')
@@ -514,7 +515,7 @@ describe('nextcloud subsystem', () => {
     const line = '[nextcloud] group folder 77: adding an account to its group failed'
     expect(log.mock.calls).toEqual([
       [line, { error: 'NextcloudResponseError', status: 500 }],
-      [line, { error: 'TypeError', message: 'fetch failed' }],
+      [line, { error: 'TypeError', message: 'no answer for /users/<account>, <account> unknown' }],
     ])
   })
 
