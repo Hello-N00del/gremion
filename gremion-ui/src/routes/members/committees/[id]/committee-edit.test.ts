@@ -202,6 +202,47 @@ describe('a save that was refused', () => {
     expect(gone).not.toHaveBeenCalled()
   })
 
+  it('only what was changed waits out the second factor: a name or a place that somebody else set in the meantime stays', async () => {
+    const elsewhere = (over: object) => kernelData({ committee: { id: UNIT, name: 'Vorstand', description: null, kind: 'council', kind_label: null, parent_id: 'top', ...over } })
+    const refused = { status: 401, body: { error: 'STEP_UP_REQUIRED', requiredLoa: 2 } }
+    const done = { status: 200, body: { success: true, data: {} } }
+
+    answer = refused
+    mount(kernelData())
+    await open()
+    await moveTo('fin')
+    await fireEvent.click(save())
+    await waitFor(() => expect(gone).toHaveBeenCalled())
+    cleanup()
+    calls = []
+    answer = done
+    mount(elsewhere({ name: 'Leitung' }))
+    await waitFor(() => expect(parentField()!.value).toBe('fin'))
+    expect(nameField().value).toBe('Leitung')
+    await fireEvent.click(save())
+    await closed()
+    expect(patches().map((c) => c.body)).toEqual([{ parentId: 'fin' }])
+    cleanup()
+
+    calls = []
+    gone.mockClear()
+    answer = refused
+    mount(kernelData())
+    await open()
+    await rename('Präsidium')
+    await fireEvent.click(save())
+    await waitFor(() => expect(gone).toHaveBeenCalled())
+    cleanup()
+    calls = []
+    answer = done
+    mount(elsewhere({ parent_id: 'fin' }))
+    await waitFor(() => expect(nameField().value).toBe('Präsidium'))
+    expect(parentField()!.value).toBe('fin')
+    await fireEvent.click(save())
+    await closed()
+    expect(patches().map((c) => c.body)).toEqual([{ name: 'Präsidium' }])
+  })
+
   it('a sign-in group that could not move along is said after the save', async () => {
     answer = { status: 200, body: { success: true, data: {}, warnings: [{ code: 'group_move_failed', detail: 'membership' }] } }
     mount(kernelData())
@@ -333,5 +374,162 @@ describe('keyboard and phone', () => {
     await open()
     expect(nameField().maxLength).toBe(200)
     expect(nameField().required).toBe(true)
+  })
+})
+
+describe('who may see the committee', () => {
+  const unit = (visibility: string) => ({ id: UNIT, name: 'Vorstand', description: null, kind: 'council', kind_label: null, parent_id: null, visibility })
+  const data = (visibility: string, over: Record<string, unknown> = {}) => appData({ committee: unit(visibility), publishedMinutes: 4, ...over })
+  const radio = (name: string) => within(dialog()).getByRole('radio', { name }) as HTMLInputElement
+  const choose = (name: string) => fireEvent.click(radio(name))
+  const yes = () => within(dialog()).queryByRole('checkbox', { name: 'Ja, öffentlich machen' }) as HTMLInputElement | null
+  const dialogText = () => dialog().textContent!.replace(/\s+/g, ' ')
+  const OPENS = 'Veröffentlichte Protokolle, die damit ins öffentliche Portal kommen, auch ältere: 4'
+  const CLOSES = 'Veröffentlichte Protokolle, die aus dem öffentlichen Portal verschwinden: 4'
+
+  it('the page says which it is', () => {
+    const line = () => screen.getByTestId('committee-visibility').textContent!.replace(/\s+/g, ' ').trim()
+    mount(data('committee_only'))
+    expect(line()).toBe('Nicht öffentlich: Nur Mitglieder des Gremiums und Administratoren sehen Protokolle, Beschlüsse und Mitgliederliste.')
+    cleanup()
+    // also for a person who cannot change it
+    mount(data('all_members', { isAdmin: false }))
+    expect(line()).toBe('Öffentlich: Alle Mitglieder sehen das Gremium und seine Mitgliederliste. Name, Beschreibung und veröffentlichte Protokolle stehen im öffentlichen Portal.')
+  })
+
+  it('the dialog starts at what the committee has and says nothing about a change before one is chosen', async () => {
+    mount(data('all_members'))
+    await open()
+    expect([radio('Öffentlich').checked, radio('Nicht öffentlich').checked]).toEqual([true, false])
+    expect(save().disabled).toBe(true)
+    expect(yes()).toBeNull()
+    expect(dialogText()).not.toContain('aus dem öffentlichen Portal')
+  })
+
+  it('opening says the number of published minutes and saves only after a clear yes', async () => {
+    mount(data('committee_only'))
+    await open()
+    await choose('Öffentlich')
+    expect(dialogText()).toContain(OPENS)
+    expect(dialogText()).toContain('Alle Mitglieder sehen dann das Gremium, seine Mitgliederliste und die Beschlüsse aus veröffentlichten Protokollen.')
+    expect(yes()!.checked).toBe(false)
+    expect(save().disabled).toBe(true)
+    await submit()
+    expect(patches()).toEqual([])
+    await fireEvent.click(yes()!)
+    expect(save().disabled).toBe(false)
+    await fireEvent.click(save())
+    await closed()
+    expect(patches().map((c) => c.body)).toEqual([{ visibility: 'all_members' }])
+    expect(nav.invalidateAll).toHaveBeenCalled()
+  })
+
+  it('a yes counts for the choice it was given with: choosing again asks again', async () => {
+    mount(data('committee_only'))
+    await open()
+    await choose('Öffentlich')
+    await fireEvent.click(yes()!)
+    await choose('Nicht öffentlich')
+    await choose('Öffentlich')
+    expect(yes()!.checked).toBe(false)
+    expect(save().disabled).toBe(true)
+  })
+
+  it('closing says before the save what leaves the portal, and needs no tick', async () => {
+    mount(data('all_members'))
+    await open()
+    await choose('Nicht öffentlich')
+    expect(dialogText()).toContain(CLOSES)
+    expect(dialogText()).toContain('Links darauf führen dann ins Leere.')
+    expect(dialogText()).toContain('Ein PDF kann noch bis zu fünf Minuten aus einem Zwischenspeicher kommen.')
+    expect(yes()).toBeNull()
+    await fireEvent.click(save())
+    await closed()
+    expect(patches().map((c) => c.body)).toEqual([{ visibility: 'committee_only' }])
+  })
+
+  const spoken = (element: HTMLElement) => element.textContent!.replace(/\s+/g, ' ').trim()
+
+  it.each([
+    ['committee_only', 'Öffentlich', /auch ältere: 4/],
+    ['all_members', 'Nicht öffentlich', /verschwinden: 4/],
+  ])('from %s: what the choice does appears in a status region that was there before, so it is read out', async (visibility, choice, sentence) => {
+    mount(data(visibility))
+    await open()
+    const region = within(dialog()).getByRole('status')
+    expect(spoken(region)).toBe('')
+    await choose(choice)
+    expect(within(dialog()).getByRole('status')).toBe(region)
+    expect(spoken(region)).toMatch(sentence)
+    // the region is read as a whole on every change: the tick is not part of it
+    expect(region.querySelector('input')).toBeNull()
+  })
+
+  it('the tick and Save are described by what opening does', async () => {
+    mount(data('committee_only'))
+    await open()
+    await choose('Öffentlich')
+    expect(yes()).toHaveAccessibleDescription(/auch ältere: 4/)
+    await fireEvent.click(yes()!)
+    expect(save()).toHaveAccessibleDescription(/auch ältere: 4/)
+  })
+
+  it('Save is described by what closing does, and by nothing where the visibility stays', async () => {
+    mount(data('all_members'))
+    await open()
+    await rename('Präsidium')
+    expect(save().hasAttribute('aria-describedby')).toBe(false)
+    await choose('Nicht öffentlich')
+    expect(save()).toHaveAccessibleDescription(/verschwinden: 4/)
+  })
+
+  it('a visibility that was not changed does not wait out the second factor', async () => {
+    answer = { status: 401, body: { error: 'STEP_UP_REQUIRED', requiredLoa: 2 } }
+    const onKernel = (visibility: string) => kernelData({ committee: unit(visibility), publishedMinutes: 4 })
+    mount(onKernel('committee_only'))
+    await open()
+    await rename('Präsidium')
+    await fireEvent.click(save())
+    await waitFor(() => expect(gone).toHaveBeenCalled())
+    cleanup()
+    calls = []
+    answer = { status: 200, body: { success: true, data: {} } }
+
+    // somebody else opened the committee in between
+    mount(onKernel('all_members'))
+    await waitFor(() => expect(nameField().value).toBe('Präsidium'))
+    expect(radio('Öffentlich').checked).toBe(true)
+    await fireEvent.click(save())
+    await closed()
+    expect(patches().map((c) => c.body)).toEqual([{ name: 'Präsidium' }])
+  })
+
+  it('a rename sends no visibility', async () => {
+    mount(data('all_members'))
+    await open()
+    await rename('Präsidium')
+    await fireEvent.click(save())
+    await closed()
+    expect(patches().map((c) => c.body)).toEqual([{ name: 'Präsidium' }])
+  })
+
+  it('the choice waits out the second factor, the yes does not', async () => {
+    answer = { status: 401, body: { error: 'STEP_UP_REQUIRED', requiredLoa: 2 } }
+    const onKernel = () => kernelData({ committee: unit('committee_only'), publishedMinutes: 4 })
+    mount(onKernel())
+    await open()
+    await rename('Präsidium')
+    await choose('Öffentlich')
+    await fireEvent.click(yes()!)
+    await fireEvent.click(save())
+    await waitFor(() => expect(gone).toHaveBeenCalled())
+    cleanup()
+    calls = []
+
+    mount(onKernel())
+    await waitFor(() => expect(radio('Öffentlich').checked).toBe(true))
+    expect(yes()!.checked).toBe(false)
+    expect(save().disabled).toBe(true)
+    expect(calls).toEqual([])
   })
 })

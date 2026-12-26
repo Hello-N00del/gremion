@@ -214,18 +214,24 @@
       <p class="muted" role="status">Vertikale und Mitgliederlisten können nur für einen aktiven Mandanten ohne laufende Anfrage angestoßen werden.</p>
     {:else}
       <h3>Vertikale einspielen</h3>
-      <p class="muted">Spielt die Vorlage der Vertikale (Gremien, Rollen, Einheiten) in den Mandanten ein. Wiederholbar: ein zweiter Lauf ändert nichts.</p>
-      <form method="POST" action="?/seedVertical" use:enhance>
-        <label>
-          Vertikale
-          <select name="vertical" required>
-            <!-- the list is sorted and seeding cannot be taken back: nothing is chosen for the operator -->
-            <option value="" disabled selected>Bitte wählen</option>
-            {#each ms.verticals as v (v.id)}<option value={v.id}>{v.label}</option>{/each}
-          </select>
-        </label>
-        <button type="submit">Vertikale einspielen</button>
-      </form>
+      {#if ms.structured === true}
+        <p class="muted">Für diesen Mandanten liegt eine Anfrage mit eigenen Gremien vor. Eine Vertikale wird deshalb nicht eingespielt, sie würde ihre Beispielgremien dazuschreiben. Gremien und Ämter werden in der App geändert; was von der Anfrage dort fehlt, legt die Gremienverwaltung im Menübereich „Gremien“ mit „Gremium anlegen“ an.</p>
+      {:else if ms.structured === null}
+        <p class="error" role="alert">Ob der Mandant mit eigenen Gremien angelegt wurde, ist nicht lesbar (Plattform-Datenbank; Details im Panel-Log). Das Einspielen wird erst wieder angeboten, wenn es gelesen werden kann.</p>
+      {:else}
+        <p class="muted">Spielt die Vorlage der Vertikale (Gremien, Rollen, Einheiten) in den Mandanten ein. Wiederholbar: ein zweiter Lauf ändert nichts.</p>
+        <form method="POST" action="?/seedVertical" use:enhance>
+          <label>
+            Vertikale
+            <select name="vertical" required>
+              <!-- the list is sorted and seeding cannot be taken back: nothing is chosen for the operator -->
+              <option value="" disabled selected>Bitte wählen</option>
+              {#each ms.verticals as v (v.id)}<option value={v.id}>{v.label}</option>{/each}
+            </select>
+          </label>
+          <button type="submit">Vertikale einspielen</button>
+        </form>
+      {/if}
 
       <h3>Mitgliederliste prüfen</h3>
       <p class="muted">CSV-Datei in UTF-8, höchstens 1 MiB. Die Prüfung schreibt nichts; sie meldet die Nummern abgelehnter Zeilen, nie Namen oder Adressen.</p>

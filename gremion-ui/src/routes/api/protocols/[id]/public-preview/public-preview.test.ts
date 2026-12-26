@@ -27,12 +27,18 @@ vi.mock('$lib/server/governance/org-units-db', () => ({ getOrgUnit: h.getOrgUnit
 vi.mock('$lib/server/documents/collabora-convert', () => ({ convertOdtToHtml: h.convert, convertOdtToPdf: h.convertPdf }))
 vi.mock('$lib/auth', () => ({ hasRole: h.isAdmin, Role: { CouncilAdmin: 'council-admin' } }))
 
+import { comment, odt, odtOf, p, span } from '../../../../../../tests/helpers/odt'
+import { cleanOdt } from '$lib/server/documents/odt-clean'
+import { previewHash } from '$lib/server/protocols/public-rendition'
 import { GET } from './+server'
 import { GET as GET_PDF } from './pdf/+server'
 import { registerProtocolDocumentPort, _resetRuntimeRegistryForTests } from '$lib/server/modules/runtime-registry'
 import type { ProtocolDocumentPort } from '$lib/server/modules/runtime-registry'
 
 const ID = '123e4567-e89b-12d3-a456-426614174001'
+const DRAFT = odtOf('LAMPEA')
+/** What a converter is given for a draft. */
+const cleaned = (draft: Buffer) => cleanOdt(draft).bytes
 const inApp = {
   id: ID, committee_id: 'c1', title: 'Sitzung im April', meeting_date: '2026-04-16', status: 'submitted',
   nextcloud_draft_path: null as string | null, body_html: '<p>Text in der App</p>' as string | null,
@@ -82,7 +88,7 @@ beforeEach(() => {
   h.getProtocol.mockResolvedValue(withDocument)
   h.listResolutions.mockResolvedValue([resolution])
   h.getOrgUnit.mockResolvedValue({ id: 'c1', name: 'Finanzausschuss', visibility: 'all_members' })
-  h.port.downloadDraft.mockResolvedValue(Buffer.from('document bytes'))
+  h.port.downloadDraft.mockResolvedValue(DRAFT)
   h.convert.mockResolvedValue('<p>Text aus dem Dokument</p>')
   h.convertPdf.mockResolvedValue(Buffer.from('%PDF-preview'))
   registerProtocolDocumentPort(h.port as unknown as ProtocolDocumentPort)
@@ -105,7 +111,7 @@ describe('GET /api/protocols/[id]/public-preview', () => {
     })
     expect(body.hash).toMatch(/^[0-9a-f]{64}$/)
     expect(h.port.downloadDraft).toHaveBeenCalledWith('/protocols/drafts/p1.odt')
-    expect((h.convert.mock.calls[0][0] as Buffer).toString()).toBe('document bytes')
+    expect(h.convert.mock.calls[0][0]).toEqual(cleaned(DRAFT))
     expectNothingChanged()
   })
 
@@ -149,7 +155,7 @@ describe('GET /api/protocols/[id]/public-preview', () => {
   it.each([
     ['the title', () => h.getProtocol.mockResolvedValue({ ...withDocument, title: 'Anderer Titel' })],
     ['the meeting date', () => h.getProtocol.mockResolvedValue({ ...withDocument, meeting_date: '2026-04-17' })],
-    ['the document', () => h.port.downloadDraft.mockResolvedValue(Buffer.from('other bytes'))],
+    ['the document', () => h.port.downloadDraft.mockResolvedValue(odtOf('TASSEB'))],
     ['the text of a resolution', () => h.listResolutions.mockResolvedValue([{ ...resolution, text: 'Anders.' }])],
     ['the result of a resolution', () => h.listResolutions.mockResolvedValue([{ ...resolution, result: 'rejected' }])],
     ['the votes for it', () => h.listResolutions.mockResolvedValue([{ ...resolution, votes_yes: 3 }])],
@@ -168,12 +174,11 @@ describe('GET /api/protocols/[id]/public-preview', () => {
     expect((await preview()).body.hash).not.toBe(before)
   })
 
-  it('gives another hash when a document with the same bytes takes the place of the in-app text', async () => {
-    h.getProtocol.mockResolvedValue(inApp)
-    const before = (await preview()).body.hash
-    h.getProtocol.mockResolvedValue(withDocument)
-    h.port.downloadDraft.mockResolvedValue(Buffer.from(inApp.body_html!))
-    expect((await preview()).body.hash).not.toBe(before)
+  it('gives another hash for a document than for in-app text of the same bytes', () => {
+    const content = { protocol: inApp, body: { name: 'a', isPublic: true }, resolutions: [] }
+    expect(previewHash({ ...content, source: { kind: 'document', bytes: Buffer.from('<p>a</p>') } as never })).not.toBe(
+      previewHash({ ...content, source: { kind: 'text', bodyHtml: '<p>a</p>' } }),
+    )
   })
 
   it('gives another hash after a change of the in-app text', async () => {
@@ -181,6 +186,66 @@ describe('GET /api/protocols/[id]/public-preview', () => {
     const before = (await preview()).body.hash
     h.getProtocol.mockResolvedValue({ ...inApp, body_html: '<p>Neu</p>' })
     expect((await preview()).body.hash).not.toBe(before)
+  })
+})
+
+describe('what of the document is not published', () => {
+  const refusal = async () => {
+    try {
+      await GET(ev())
+    } catch (e) {
+      return e as { status: number; body: { code?: string; message: string } }
+    }
+    throw new Error('not refused')
+  }
+
+  it('says what was left out of the document', async () => {
+    h.port.downloadDraft.mockResolvedValue(odt({ body: p(`LAMPEA ${comment('TASSEB')}${span('T1', 'WOLKEC')}`) }))
+    expect((await preview()).body.leftOut).toEqual({
+      comments: 1, deletions: 0, insertions: 0, struck: 1, hidden: 0, indexes: 0, references: 0,
+    })
+  })
+
+  it('says nothing of that kind about in-app text, and takes its struck words out', async () => {
+    h.getProtocol.mockResolvedValue({ ...inApp, body_html: '<p>Text in der <del>alten </del>App<s> nicht</s></p>' })
+    const { body } = await preview()
+    expect(body.html).toBe('<p>Text in der App</p>')
+    expect(body).not.toHaveProperty('leftOut')
+  })
+
+  it('does not count the pictures the converter writes into the text, which are not shown', async () => {
+    h.convert.mockResolvedValue(`<p>LAMPEA<img src="data:image/png;base64,${'A'.repeat(3 * 1024 * 1024)}" alt="b"></p>`)
+    expect((await preview()).body.html).toBe('<p>LAMPEA</p>')
+  })
+
+  it.each<[string, string]>([
+    ['markup', '<p>a</p>'.repeat(25_100)],
+    ['text', `<p>${'wort '.repeat(420_000)}</p>`],
+  ])('refuses a conversion with more %s than the limit', async (_what, html) => {
+    h.convert.mockResolvedValue(html)
+
+    const refused = await refusal()
+
+    expect(refused.status).toBe(422)
+    expect(refused.body.code).toBe('document_refused')
+    expect(refused.body.message).toContain('lässt sich nicht prüfen')
+    expectNothingChanged()
+  })
+
+  it('refuses a conversion that still holds struck or hidden words, without saying which', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    h.convert.mockResolvedValue('<p>LAMPEA <strike>TASSEB</strike><span style="display: none">WOLKEC</span></p>')
+
+    const refused = await refusal()
+
+    expect(refused.status).toBe(422)
+    expect(refused.body.code).toBe('document_refused')
+    expect(refused.body.message).toContain('nicht sicher weglassen')
+    expect(refused.body.message).toContain('zurück in den Entwurf')
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('public-rendition'), { struck: 1, hidden: 1 })
+    expect(JSON.stringify(log.mock.calls)).not.toMatch(/TASSEB|WOLKEC/)
+    expectNothingChanged()
+    log.mockRestore()
   })
 })
 
@@ -240,7 +305,7 @@ describe('GET /api/protocols/[id]/public-preview/pdf', () => {
     expect(res.headers.get('content-type')).toBe('application/pdf')
     expect(res.headers.get('cache-control')).toBe('no-store')
     expect(await res.text()).toBe('%PDF-preview')
-    expect((h.convertPdf.mock.calls[0][0] as Buffer).toString()).toBe('document bytes')
+    expect(h.convertPdf.mock.calls[0][0]).toEqual(cleaned(DRAFT))
     expectNothingChanged()
   })
 

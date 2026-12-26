@@ -75,6 +75,7 @@ describe('the vertical pickers', () => {
         memberSection: {
           canAct: true,
           unreadable: false,
+          structured: false,
           noPlatformDb: false,
           verticals: [{ id: 'aaa', label: 'A (aaa)' }, { id: 'bbb', label: 'B (bbb)' }],
           validated: null,
@@ -105,5 +106,45 @@ describe('the vertical pickers', () => {
       expect(first).toMatch(/\bselected\b/)
       expect(first).toContain('Bitte wählen')
     }
+  })
+})
+
+describe('the vertical seed of a customer with committees of its own', () => {
+  const section = (structured: boolean | null): string =>
+    render(Page, {
+      props: {
+        data: {
+          slug: 'proof-z',
+          status: { id: 'c1', status: 'active', host: 'rat.proof.example', steps: [] },
+          requests: [],
+          latest: null,
+          refresh: false,
+          offer: { suspend: false, resume: false },
+          moduleSection: null,
+          memberSection: { canAct: true, unreadable: false, noPlatformDb: false, structured, verticals: [{ id: 'aaa', label: 'A (aaa)' }], validated: null, importEvents: [], wiringWarning: null },
+          reconcileEvents: [],
+          failureEvents: [],
+        },
+        form: undefined,
+      } as never,
+    }).body.replace(/<!--[\s\S]*?-->/g, '')
+
+  it('is not offered, and the page says what is known and the way out', () => {
+    const markup = section(true)
+    expect(markup).not.toContain('action="?/seedVertical"')
+    // a request with committees is what is known; whether it wrote all of them is not
+    expect(markup).toContain('liegt eine Anfrage mit eigenen Gremien vor')
+    expect(markup).not.toContain('mit eigenen Gremien angelegt')
+    expect(markup).toContain('in der App')
+    expect(markup).toContain('„Gremium anlegen“')
+    expect(markup).toContain('action="?/importValidate"')
+  })
+  it('is not offered while that cannot be read', () => {
+    const markup = section(null)
+    expect(markup).not.toContain('action="?/seedVertical"')
+    expect(markup).toContain('nicht lesbar')
+  })
+  it('is offered for every other customer', () => {
+    expect(section(false)).toContain('action="?/seedVertical"')
   })
 })

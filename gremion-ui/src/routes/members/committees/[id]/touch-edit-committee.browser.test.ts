@@ -44,8 +44,11 @@ async function mount() {
   return screen.getByRole('button', { name: /bearbeiten|Edit/ }) as HTMLButtonElement
 }
 
+// a radio button or a tick box inside its label is hit through the label (lib/test/touch-targets.ts)
+const hit = (el: Element) => (el.matches('input[type="radio"], input[type="checkbox"]') ? (el.closest('label') ?? el) : el)
+
 const targets = (elements: Element[], width: number) => {
-  for (const el of elements) {
+  for (const el of elements.map(hit)) {
     const box = el.getBoundingClientRect()
     expect(box.height, `${el.tagName} ${el.textContent?.trim()} height`).toBeGreaterThanOrEqual(44)
     expect(box.width, `${el.tagName} width`).toBeGreaterThanOrEqual(44)
@@ -66,10 +69,16 @@ describe('committee page: edit committee on a phone', () => {
       // a new name shows the sentence about the chat room, the tallest state of the dialog
       await fireEvent.input(within(dialog).getByLabelText('Name'), { target: { value: `${LONG} neu` } })
       const controls = Array.from(dialog.querySelectorAll('input, select, button'))
-      expect(controls.length, 'control: name, parent, cancel and save are there').toBe(4)
+      expect(controls.length, 'control: name, parent, the two visibility choices, cancel and save are there').toBe(6)
       targets(controls, width)
-      for (const field of dialog.querySelectorAll('input, select')) expect(parseFloat(getComputedStyle(field).fontSize)).toBeGreaterThanOrEqual(16)
+      const typed = dialog.querySelectorAll('input:not([type="radio"]):not([type="checkbox"]), select')
+      for (const field of typed) expect(parseFloat(getComputedStyle(field).fontSize)).toBeGreaterThanOrEqual(16)
       expect(dialog.scrollWidth, 'the dialog does not scroll sideways').toBeLessThanOrEqual(dialog.clientWidth)
+      // opening a committee adds the sentences about it and the tick that has to be set
+      await fireEvent.click(within(dialog).getByRole('radio', { name: /^(Öffentlich|Public)$/ }))
+      const yes = within(dialog).getByRole('checkbox', { name: /öffentlich machen|make it public/ })
+      targets([yes], width)
+      expect(dialog.scrollWidth, 'the dialog with the notice does not scroll sideways').toBeLessThanOrEqual(dialog.clientWidth)
       asserted++
     })
   }

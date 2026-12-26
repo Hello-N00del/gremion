@@ -6,6 +6,7 @@ import { resolve } from 'node:path'
 import { flushSync, hydrate, unmount } from 'svelte'
 import { createServer, type ViteDevServer } from 'vite'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { structureView, takeOver } from '$lib/server/structure-form'
 import Page from './+page.svelte'
 
 const DATA = {
@@ -18,7 +19,18 @@ const DATA = {
   ],
   expectedHost: 'haupt.example.org',
   secondaryHosts: ['zweit.example.org'],
+  starts: [
+    { id: 'single', label: 'Nur ein Gremium (wie bisher)' },
+    { id: 'stura', label: 'Studierendenrat (stura)' },
+  ],
   disabled: null,
+}
+
+/** The page after "Liste übernehmen" of a starting point. */
+function takenList() {
+  const modules = { chat: true, files: true }
+  const taken = takeOver({ start: 'stura', list: '', template: '', taken: null, rows: [] }, modules, [])
+  return { ...REFUSED, structure: structureView(taken.form, modules, []), issues: [], note: taken.note }
 }
 
 /** What the server hands back after it refused a submit: the values as they were sent, wrong ones too. */
@@ -79,8 +91,10 @@ afterEach(async () => {
   document.body.innerHTML = ''
 })
 
-async function open(form?: unknown): Promise<void> {
+/** `early`: what the operator does in the drawn page before its script has started. */
+async function open(form?: unknown, early?: () => void): Promise<void> {
   document.body.innerHTML = serverMarkup(form)
+  early?.()
   // recover: false -- a mismatch must fail here, not be repaired by a fresh mount that hydrates nothing
   page = hydrate(Page, { target: document.body, props: { data: DATA, form } as never, recover: false })
   // what follows hydration (onMount, the clean-up of the server's value attributes) happens first
@@ -188,5 +202,78 @@ describe('Neuer Mandant, the copy control once the page script runs', () => {
   it('is shown', async () => {
     await open()
     expect(find<HTMLElement>('#dpia-all').hidden).toBe(false)
+  })
+})
+
+describe('Neuer Mandant, the committees once the page script runs', () => {
+  const area = (name: string) => find<HTMLTextAreaElement>(`textarea[name="${name}"]`)
+  const tick = (name: string) => find<HTMLInputElement>(`input[type="checkbox"][name="${name}"]`)
+  const choice = (value: string) => find<HTMLInputElement>(`input[type="radio"][name="u1_visibility"][value="${value}"]`)
+
+  it('hydrates the drawn list and rows as the server sent them', async () => {
+    await open(takenList())
+    expect(area('list').value).toBe('Studierendenrat\n  Vorstand')
+    expect(area('u1_elected').value).toBe('Vorsitz\nStellvertretung')
+    expect([tick('u1_room').checked, tick('u1_folder').checked, tick('u1_advisory').checked]).toEqual([true, true, false])
+    expect(field('start').value).toBe('stura')
+    expect(field('u1_kind').value).toBe('committee')
+    expect([choice('committee_only').checked, choice('all_members').checked]).toEqual([true, false])
+  })
+
+  const counted = () => find<HTMLElement>('#public-count').textContent!.replace(/\s+/g, ' ')
+
+  it('keeps a choice and ticks made before the script starts, and counts what is drawn', async () => {
+    await open(takenList(), () => {
+      choice('all_members').click()
+      tick('u1_room').click()
+      tick('u1_advisory').click()
+    })
+    expect([choice('committee_only').checked, choice('all_members').checked]).toEqual([false, true])
+    expect([tick('u1_room').checked, tick('u1_folder').checked, tick('u1_advisory').checked]).toEqual([false, true, true])
+    expect(counted()).toContain('Öffentliche Gremien: 2 von 2')
+  })
+
+  it('keeps a choice made before the script starts that goes back to not public', async () => {
+    const open_ = takenList()
+    open_.structure.rows[1]!.visibility = 'all_members'
+    await open(open_, () => choice('committee_only').click())
+    expect([choice('committee_only').checked, choice('all_members').checked]).toEqual([true, false])
+    expect(counted()).toContain('Öffentliche Gremien: 1 von 2')
+  })
+
+  it('counts the public committees again when a choice changes, and leaves every field as typed', async () => {
+    await open(takenList())
+    const count = () => find<HTMLElement>('#public-count').textContent!.replace(/\s+/g, ' ')
+    expect(count()).toContain('Öffentliche Gremien: 1 von 2')
+    // without the script the number is that of the last answer, which is said then, and only then
+    expect(find<HTMLElement>('#public-count-stale').hidden).toBe(true)
+    area('u1_elected').value = 'Sprecheramt'
+
+    choice('all_members').click()
+    flushSync()
+    expect(count()).toContain('Öffentliche Gremien: 2 von 2')
+    choice('committee_only').click()
+    flushSync()
+    expect(count()).toContain('Öffentliche Gremien: 1 von 2')
+    expect(area('u1_elected').value).toBe('Sprecheramt')
+  })
+
+  it('leaves the list and the rows as typed when the script changes something else on the page', async () => {
+    await open(takenList())
+    area('list').value = 'Studierendenrat\n  Vorstand\n  Finanzen'
+    area('u1_elected').value = 'Sprecheramt'
+    tick('u1_room').checked = false
+    choice('all_members').checked = true
+    field('start').value = 'single'
+
+    box('board').checked = true
+    fillShared()
+    pressButton()
+
+    expect(area('list').value).toBe('Studierendenrat\n  Vorstand\n  Finanzen')
+    expect(area('u1_elected').value).toBe('Sprecheramt')
+    expect(tick('u1_room').checked).toBe(false)
+    expect([choice('committee_only').checked, choice('all_members').checked]).toEqual([false, true])
+    expect(field('start').value).toBe('single')
   })
 })

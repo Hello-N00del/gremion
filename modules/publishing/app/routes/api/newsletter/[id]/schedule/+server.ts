@@ -3,7 +3,8 @@ import type { RequestHandler } from './$types'
 import { hasRole, Role } from '$lib/auth'
 import { resolveNewsletterBackendOr503 } from '$lib/server/newsletter/backend/resolve'
 import type { NewsletterBackendPort } from '$lib/server/newsletter/backend/port'
-import { NewsletterServiceError } from '$lib/server/newsletter/backend/service-client'
+import { NewsletterNoAnswerError, NewsletterServiceError } from '$lib/server/newsletter/backend/service-client'
+import { changed, outcomeUnknown, statusAfterRefusal } from '$lib/server/newsletter/service-answers'
 import { writeAuditEntry } from '$lib/server/audit-db'
 import { z } from 'zod'
 import { parseRouteId } from '$lib/server/newsletter/route-ids'
@@ -43,14 +44,15 @@ async function takeBack(backend: NewsletterBackendPort, id: number, userId: stri
       await backend.updateNewsletter(id, { status: 'draft' })
       await audit(userId, 'newsletter_unscheduled', id, { newsletter_id: id })
     } catch (err) {
+      if (err instanceof NewsletterNoAnswerError) return outcomeUnknown('take back', id, err)
       // The service refuses a newsletter that is not scheduled any more: sending began, or someone
       // else took it back first.
       if (!(err instanceof NewsletterServiceError) || err.status !== 409) throw err
-      const status = (await backend.getNewsletter(id))?.status ?? newsletter.status
+      const status = await statusAfterRefusal(backend, id, newsletter.status)
       if (status !== 'draft') return refused('take back', status)
     }
   }
-  return json({ success: true, data: await backend.getNewsletter(id) })
+  return changed(backend, id)
 }
 
 export const POST: RequestHandler = async ({ request, params, locals }) => {
@@ -80,11 +82,12 @@ export const POST: RequestHandler = async ({ request, params, locals }) => {
   try {
     await backend.updateNewsletter(id, { status: 'scheduled', scheduled_at: scheduledAt })
   } catch (err) {
+    if (err instanceof NewsletterNoAnswerError) return outcomeUnknown('schedule', id, err)
     // The service refuses a newsletter whose sending has begun since it was read above.
     if (!(err instanceof NewsletterServiceError) || err.status !== 409) throw err
-    const status = (await backend.getNewsletter(id))?.status ?? newsletter.status
+    const status = await statusAfterRefusal(backend, id, newsletter.status)
     return refused('schedule', status)
   }
   await audit(locals.user.id, 'newsletter_scheduled', id, { newsletter_id: id, scheduled_at: utc })
-  return json({ success: true, data: await backend.getNewsletter(id) })
+  return changed(backend, id)
 }
