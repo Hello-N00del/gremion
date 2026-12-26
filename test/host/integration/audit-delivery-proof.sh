@@ -29,7 +29,7 @@
 #                   none in the other customer
 #   audit-freeze    the server of the app's databases paused: changes are made
 #                   meanwhile, a calendar read answers quickly; after the thaw
-#                   one entry each, and no app or service container restarted
+#                   one entry each, and no container of the state or app projects restarted
 #   audit-old-row   a waiting row without a person and without committees, put
 #                   into the outbox by hand: written as <service>-service under
 #                   the whole customer (calendar; content and newsletter too)
@@ -293,10 +293,10 @@ FROZEN=""
 thaw() { [[ -z "$FROZEN" ]] || { docker unpause "$FROZEN" >/dev/null && FROZEN=""; }; }
 freeze() { trap thaw EXIT; FROZEN="$1"; docker pause "$1" >/dev/null; } # thawed however the phase ends
 
-snapshot_containers() { # the app and service containers of both colours
-    local c cid
-    for c in blue green; do
-        for cid in $(docker ps -aq --filter "label=com.docker.compose.project=${PSTACK}-app-$c"); do
+snapshot_containers() { # the state containers and the app and service containers of both colours
+    local project cid
+    for project in state app-blue app-green; do
+        for cid in $(docker ps -aq --filter "label=com.docker.compose.project=${PSTACK}-${project}"); do
             docker inspect -f '{{.Name}} {{.State.StartedAt}} {{.RestartCount}}' "$cid"
         done
     done | tr -d '\r' | sort

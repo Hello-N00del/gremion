@@ -215,6 +215,17 @@ judge() { sourced 'judge_entries "'"$T"'/expected" "'"$T"'/actual" "${KNOWN_FILE
     [ "$status" -eq 1 ]
 }
 
+@test "containers: the snapshot covers the state project beside both app colours" {
+    mkdir -p "$T/bin"
+    # docker stand-in: one container per project, named after it
+    printf '#!/usr/bin/env bash\nif [[ "$1" == ps ]]; then echo "${4##*=}"; else echo "/${4} 2027-01-01T10:00:00Z 0"; fi\n' > "$T/bin/docker"
+    chmod +x "$T/bin/docker"
+    PATH="$T/bin:$PATH" POOLED_STACK=t040-shim sourced 'snapshot_containers'
+    [ "$status" -eq 0 ]
+    [ "${#lines[@]}" -eq 3 ]
+    [[ "$output" == *"/t040-shim-state "* && "$output" == *"/t040-shim-app-blue "* && "$output" == *"/t040-shim-app-green "* ]]
+}
+
 @test "the services start with the module role's password from the scratch root, handed over by environment only" {
     mkdir -p "$T/bin" "$T/root/etc/secrets/tenant-create" "$T/env"
     printf '#!/usr/bin/env bash\necho "argv: $*" >> "%s"\necho "env: ${CALENDAR_APP_PASSWORD:-none}" >> "%s"\n' \
