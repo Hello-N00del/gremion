@@ -31,9 +31,10 @@ function windowDaysOf(line: string): number[] {
 }
 
 describe('PURGE_RULES against the retention catalogue', () => {
-  it('covers four kernel tables and the platform job log (the categories with a window AND a table)', () => {
+  it('covers five kernel tables and the platform job log (the categories with a window AND a table)', () => {
     expect(PURGE_RULES.map((r) => `${r.scope}:${r.table}`).sort()).toEqual([
       'kernel:event_consumption',
+      'kernel:poll_action',
       'kernel:rights_shadow_log',
       'kernel:scheduled_notifications',
       'kernel:term_reminder_sent',
@@ -44,6 +45,13 @@ describe('PURGE_RULES against the retention catalogue', () => {
   it('the record of reminder mails goes 7 days after the end date it is about, never by the send time: a sent row must outlast its reminder', () => {
     const rule = PURGE_RULES.find((r) => r.table === 'term_reminder_sent')
     expect(rule).toMatchObject({ catalogueRow: 'RC-K1-PLUMB', windowDays: 7, startEvent: 'ends_on', columns: ['ends_on'] })
+  })
+
+  // give_up_at is a day after the job first took the row, or later by a late outcome, so it dates a closed row
+  it('a chat poll action goes 90 days after its row closed; an open row, which the job still needs, has no start event', () => {
+    const rule = PURGE_RULES.find((r) => r.table === 'poll_action')
+    expect(rule).toMatchObject({ catalogueRow: 'RC-MSG-ACTION', windowDays: 90, startEvent: 'CASE WHEN run_at IS NULL THEN give_up_at END', columns: ['run_at', 'give_up_at'] })
+    expect(rowLine('RC-MSG-ACTION')).toContain('operational default')
   })
 
   it('the shadow log of the rights check is kept 90 days, and its catalogue row calls that an operational default', () => {

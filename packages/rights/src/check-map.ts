@@ -365,6 +365,7 @@ const msg = (p: string): Gate => file(`${mod('messaging')}${p}`)
 const rooms = 'routes/api/messages/rooms/'
 const messagingSites: CheckSite[] = [
   msg('lib/server/messages/auto-join.ts')('fn:autoJoinOwnUnitRooms:1', 'messaging', 'messages.use', 'customer', MEMBER),
+  msg('lib/server/messages/poll-actions/target.ts')('fn:meetingTarget:1', 'messaging', 'cal.event.create', 'customer', MEMBER, 'who may set a chat poll to enter its date into the calendar, as by hand'),
   msg(`${rooms}+server.ts`)('POST:POST:1', 'messaging', 'messages.rooms.manage', 'unit', COUNCIL),
   msg(`${rooms}[roomId]/+server.ts`)('PATCH:PATCH:1', 'messaging', 'messages.rooms.manage', 'unit', COUNCIL),
   msg(`${rooms}[roomId]/+server.ts`)('DELETE:DELETE:1', 'messaging', 'messages.rooms.delete', 'customer', IT),

@@ -21,6 +21,7 @@ const h = vi.hoisted(() => ({
   getResource: vi.fn(),
   writeAuditEntry: vi.fn(),
   auditEntryExists: vi.fn(),
+  removeAction: vi.fn(),
 }))
 
 vi.mock('$lib/server/env/service-env', () => ({
@@ -60,6 +61,7 @@ vi.mock('$lib/server/governance/provisioning/orchestrator', () => ({
   attachSubsystem: vi.fn(), releaseSubsystem: vi.fn(),
 }))
 vi.mock('$lib/server/db', () => ({ getDb: vi.fn() }))
+vi.mock('$lib/server/messages/poll-actions/store', () => ({ remove: h.removeAction }))
 vi.mock('$lib/server/audit-db', () => ({
   writeAuditEntry: h.writeAuditEntry, auditEntryExists: h.auditEntryExists,
 }))
@@ -992,5 +994,62 @@ describe('DELETE message: the ends of a poll', () => {
 
     expect(h.getPollEndIds).not.toHaveBeenCalled()
     expect(h.getPollEndIdsAsAdmin).not.toHaveBeenCalled()
+  })
+})
+
+// A poll whose result does something has a row that waits for the job; a deleted poll must lose it.
+describe('DELETE message: the waiting row of a poll', () => {
+  const pollBy = (sender: string) => ({ ...eventBy(sender), type: 'org.matrix.msc3381.poll.start' })
+
+  it.each([
+    ['an own poll', MEMBER, ME],
+    ['a poll deleted by an admin', COUNCIL_ADMIN, OTHER],
+  ])('goes with %s', async (_name, user, sender) => {
+    h.getEvent.mockResolvedValue(pollBy(sender))
+    h.getEventAsAdmin.mockResolvedValue(pollBy(sender))
+
+    expectDeleted(await remove({ user }))
+
+    expect(h.removeAction.mock.calls).toEqual([[ROOM, EVENT]])
+  })
+
+  // the admin does not see into the room with their own token, so what was deleted is not known here
+  it('is looked for when an admin deletes what they cannot read themselves', async () => {
+    h.getEvent.mockResolvedValue(null)
+    h.getEventAsAdmin.mockResolvedValue(pollBy(OTHER))
+
+    expectDeleted(await remove({ user: COUNCIL_ADMIN }))
+
+    expect(h.removeAction.mock.calls).toEqual([[ROOM, EVENT]])
+  })
+
+  it.each([
+    ['their own message', MEMBER, ME],
+    ['moderation', COUNCIL_ADMIN, OTHER],
+  ])('is not looked for when a message is deleted that is no poll (%s)', async (_name, user, sender) => {
+    h.getEvent.mockResolvedValue(eventBy(sender))
+
+    expectDeleted(await remove({ user }))
+
+    expect(h.removeAction).not.toHaveBeenCalled()
+  })
+
+  it('stays when the poll is not deleted', async () => {
+    h.getEvent.mockResolvedValue(pollBy(ME))
+    h.redactEvent.mockRejectedValue(new Error('down'))
+
+    await remove({ user: MEMBER })
+
+    expect(h.removeAction).not.toHaveBeenCalled()
+  })
+
+  it('that cannot be removed leaves the poll deleted', async () => {
+    h.getEvent.mockResolvedValue(pollBy(ME))
+    h.removeAction.mockRejectedValue(new Error('no table'))
+
+    const result = await remove({ user: MEMBER })
+
+    expect(result.status).toBe(200)
+    expect(h.removeAction).toHaveBeenCalledTimes(1)
   })
 })

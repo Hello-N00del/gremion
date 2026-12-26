@@ -225,8 +225,9 @@ none of them is read by anything that deletes**: the in-process `audit_log` tick
 (`audit_log` is a governance record, see "PostgreSQL" above). The daily host purge
 (`gremion-purge.timer`, `purge-run`) applies the database windows of
 `PURGE_RULES`: the plumbing tables `event_consumption` and `scheduled_notifications` (7 d),
-`term_reminder_sent` (the record of the reminder mails, 7 d after the end date a row is about)
-and `plt.job_run` (29 d), and records one outcome row in
+`term_reminder_sent` (the record of the reminder mails, 7 d after the end date a row is about),
+`rights_shadow_log` (the shadow log of the rights check, 90 d), `poll_action` (a chat poll whose
+result does something, 90 d after its row closed) and `plt.job_run` (29 d), and records one outcome row in
 `plt.job_run`. The values are configuration and Löschkonzept text; the Settings tab and the
 generated Löschkonzept say so. The edge files are bounded independently of these
 values (see "Upper bound"); container stdout stays size-bounded only (see "Container
