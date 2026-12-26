@@ -239,4 +239,17 @@ describe('startRelayLoop', () => {
     expect(started).toBe(2)
     expect(logged).toEqual(['[audit-relay] tick failed: RangeError', '[audit-relay] tick failed: RangeError'])
   })
+
+  it('logs the code of a failed tick next to its class, and a code that is no string not at all', async () => {
+    vi.useFakeTimers()
+    const codes: unknown[] = ['42501', 7]
+    const loop = startRelayLoop(async () => {
+      throw Object.assign(new Error(MARKER), { name: 'PostgresError', code: codes.shift() })
+    }, 1000)
+
+    await vi.advanceTimersByTimeAsync(2000)
+    loop.stop()
+
+    expect(logged).toEqual(['[audit-relay] tick failed: PostgresError 42501', '[audit-relay] tick failed: PostgresError'])
+  })
 })

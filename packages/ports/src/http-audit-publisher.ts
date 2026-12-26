@@ -129,7 +129,10 @@ export function startRelayLoop(tick: () => Promise<unknown>, intervalMs = RELAY_
       try {
         await tick()
       } catch (err) {
-        console.error(`[audit-relay] tick failed: ${(err as Error | null)?.name ?? 'non-Error throw'}`)
+        // The class and the code (a database's SQLSTATE) only: a message may quote a value.
+        const { name, code } = (err ?? {}) as { name?: string; code?: unknown }
+        const suffix = typeof code === 'string' ? ` ${code}` : ''
+        console.error(`[audit-relay] tick failed: ${name ?? 'non-Error throw'}${suffix}`)
       } finally {
         running = false
       }

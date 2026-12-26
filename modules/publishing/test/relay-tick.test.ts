@@ -58,6 +58,16 @@ describe('runRelayTick - per-tenant isolation', () => {
     expect(seen).toEqual([FIRST.id, SECOND.id])
   })
 
+  it('logs the class and the code of a failed pass, never its message', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const failure = Object.assign(new Error('refused for second-slug'), { name: 'PostgresError', code: '42501' })
+    const pass = async () => {
+      throw failure
+    }
+    await runRelayTick({ listTenants: async () => [FIRST], storeFn: async () => SQL_SECOND, pass })
+    expect(warn.mock.calls).toEqual([[`[relay] tenant ${FIRST.id} skipped this tick:`, 'PostgresError', '42501']])
+  })
+
   it('does not swallow a listing failure (the caller\'s tick-level handler owns it)', async () => {
     const storeFor = vi.fn()
     await expect(
