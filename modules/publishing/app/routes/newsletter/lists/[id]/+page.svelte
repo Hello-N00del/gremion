@@ -3,6 +3,7 @@
   import PageTitle from '$lib/components/PageTitle.svelte'
   import { invalidateAll } from '$app/navigation'
   import type { PageData } from './$types'
+  import { deleteRequest } from '$lib/auth/sign-in-again'
 
   let { data }: { data: PageData } = $props()
 
@@ -47,7 +48,8 @@
   }
 
   async function removeMember(memberId: number) {
-    const res = await fetch(`/api/newsletter/lists/${data.list.id}/members/${memberId}`, { method: 'DELETE' })
+    const res = await deleteRequest(`/api/newsletter/lists/${data.list.id}/members/${memberId}`)
+    if (!res) return
     if (res.ok) await invalidateAll()
   }
 </script>

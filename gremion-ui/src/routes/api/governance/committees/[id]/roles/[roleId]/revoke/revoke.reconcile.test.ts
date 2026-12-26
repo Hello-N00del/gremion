@@ -105,7 +105,7 @@ const ACTIVE_ASSIGNMENT = {
   created_at: new Date('2026-01-01'),
 }
 
-function event(body: unknown, user: typeof ADMIN | typeof MEMBER = ADMIN) {
+function event(body: unknown, user: typeof ADMIN | typeof MEMBER = ADMIN, signedInAgo = 5) {
   return {
     params: { id: '00000000-0000-4000-8000-0000000000a1', roleId: '00000000-0000-4000-8000-0000000000b1' },
     request: new Request('http://stura.test/api/governance/committees/ou-1/roles/role-1/revoke', {
@@ -113,7 +113,7 @@ function event(body: unknown, user: typeof ADMIN | typeof MEMBER = ADMIN) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     }),
-    locals: { auth: async () => ({ user }) },
+    locals: { user: { ...user, signInAt: Math.floor(Date.now() / 1000) - signedInAgo }, auth: async () => ({ user }) },
   } as never
 }
 
@@ -143,6 +143,20 @@ describe('POST /api/governance/committees/[id]/roles/[roleId]/revoke — INV-3 r
   })
   afterEach(() => {
     _resetRuntimeRegistryForTests()
+  })
+
+  it('an old sign-in answers 403 SIGN_IN_AGAIN and ends no office', async () => {
+    const res = await POST(event({ reason: 'x' }, ADMIN, 900))
+    expect(res.status).toBe(403)
+    expect((await res.json()).code).toBe('SIGN_IN_AGAIN')
+    expect(h.revokeMandate).not.toHaveBeenCalled()
+    expect(h.removeUserFromGroup).not.toHaveBeenCalled()
+  })
+
+  it('without the right an old sign-in gets the plain refusal, no sign-in prompt', async () => {
+    const res = await POST(event({ reason: 'x' }, MEMBER, 900))
+    expect(res.status).toBe(403)
+    expect((await res.json()).code).toBeUndefined()
   })
 
   it('(a) CouncilAdmin recall with a reason → 200; revokeMandate runs and the holder is reconciled via the SAME reconcile module as assign', async () => {

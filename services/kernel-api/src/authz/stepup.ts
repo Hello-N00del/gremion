@@ -21,3 +21,13 @@ export function checkStepUp(claims: Record<string, unknown>, nowSeconds: number 
   if (t > nowSeconds + SKEW_SECONDS || nowSeconds - t > maxAge) return { ok: false, reason: 'auth_time_stale' }
   return { ok: true }
 }
+
+/**
+ * A deletion asks for less than a step-up: the person signed in just now (auth_time inside the same window), with no level asked.
+ * A missing claim refuses.
+ */
+export function checkRecentSignIn(claims: Record<string, unknown>, nowSeconds: number = Math.floor(Date.now() / 1000), maxAge: number = STEPUP_MAX_AGE_SECONDS): { ok: boolean } {
+  const t = claims.auth_time
+  if (typeof t === 'number' && Number.isFinite(t) && t <= nowSeconds + SKEW_SECONDS && nowSeconds - t <= maxAge) return { ok: true }
+  return { ok: false }
+}

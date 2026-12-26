@@ -36,7 +36,7 @@ export function rosterHandlers(deps: Deps): Record<
     updateOrgUnit: personWrite(
       deps,
       { status: 200, respond: (o: { orgUnitId: string; rowVersion: number }) => written(o.orgUnitId, o.rowVersion) },
-      (svc, ctx, request) => svc.updateOrgUnit(ctx, idOf(request, 'orgUnitId'), request.body as { name?: string; parentOrgUnitId?: string | null; state?: 'archived'; memberRoleKey?: string | null; expectedVersion?: number }),
+      (svc, ctx, request) => svc.updateOrgUnit({ ...ctx, confirmRemovals: true }, idOf(request, 'orgUnitId'), request.body as { name?: string; parentOrgUnitId?: string | null; state?: 'archived'; memberRoleKey?: string | null; expectedVersion?: number }),
     ),
 
     createSeat: personWrite(
@@ -66,7 +66,7 @@ export function rosterHandlers(deps: Deps): Record<
       { status: 200, respond: (o: { membershipId: string; rowVersion: number; changeId: string | null }) => written(o.membershipId, o.rowVersion, o.changeId) },
       (svc, ctx, request) => {
         const b = request.body as EndBody
-        return svc.endMembership(ctx, idOf(request, 'membershipId'), { ...b, endReason: reasonOf(b) as 'term_end' | 'removed' | 'resigned' | 'data_correction' })
+        return svc.endMembership({ ...ctx, confirmRemovals: true }, idOf(request, 'membershipId'), { ...b, endReason: reasonOf(b) as 'term_end' | 'removed' | 'resigned' | 'data_correction' })
       },
     ),
 

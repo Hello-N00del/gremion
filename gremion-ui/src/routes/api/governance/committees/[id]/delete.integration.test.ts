@@ -35,7 +35,7 @@ async function makeUnit(name: string, parentId: string | null = null) {
 }
 
 async function del(id: string): Promise<{ status: number; body: { success: boolean; error?: string } }> {
-  const res = await DELETE({ params: { id }, locals: { auth: async () => ({ user: ADMIN }) } } as never)
+  const res = await DELETE({ params: { id }, locals: { user: { ...ADMIN, signInAt: Math.floor(Date.now() / 1000) }, auth: async () => ({ user: ADMIN }) } } as never)
   return { status: res.status, body: (await res.json()) as { success: boolean; error?: string } }
 }
 

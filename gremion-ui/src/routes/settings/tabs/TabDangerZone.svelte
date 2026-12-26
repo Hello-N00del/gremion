@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { goToSignInAgain, needsSignInAgain } from '$lib/auth/sign-in-again'
   import { t } from '$lib/i18n'
   import { Button } from '$lib/components/ui/button'
   import { Input } from '$lib/components/ui/input'
@@ -49,6 +50,10 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ confirm: resetConfirmText }),
       })
+      if (await needsSignInAgain(res)) {
+        goToSignInAgain()
+        return
+      }
       if (!res.ok) {
         const body = await res.json().catch(() => ({}))
         resetError = body.error ?? $t('settings.errorWhileResetting')

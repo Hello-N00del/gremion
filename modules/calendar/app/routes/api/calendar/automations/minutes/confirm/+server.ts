@@ -33,6 +33,7 @@ import { hasRole, Role } from '$lib/auth'
 import type { SessionUser } from '$lib/auth/types'
 import { resolveCalendarBackendOr503 } from '$lib/server/calendar/backend/resolve'
 import { isInternalBearerRequest } from '$lib/server/internal-fetch'
+import { requireRecentSignIn } from '$lib/server/auth/recent-sign-in'
 
 const eventSchema = z.object({
   title: z.string().min(1).max(500),
@@ -71,6 +72,9 @@ export const POST: RequestHandler = async ({ request, locals }) => {
     if (!user || !hasRole(user.roles, Role.CouncilAdmin)) {
       return json({ success: false, error: 'Forbidden' }, { status: 403 })
     }
+    // A confirmation replaces the events of an earlier one, so a person has to have signed in just now.
+    const again = requireRecentSignIn(locals)
+    if (again) return again
     actorId = user.id
   }
 

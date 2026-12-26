@@ -13,6 +13,7 @@ import {
 } from '$lib/server/news/news-db';
 import { sanitizeRichHtml } from '$lib/server/security/html-sanitize';
 import { parseNewsId } from '$lib/server/content/news-id';
+import { requireRecentSignIn } from '$lib/server/auth/recent-sign-in';
 
 export const PATCH: RequestHandler = async (event) => {
   // G-075: accept either a CouncilAdmin session OR a trusted internal
@@ -71,6 +72,8 @@ export const DELETE: RequestHandler = async (event) => {
   const post = await getNewsPostById(id);
   if (!post) throw error(404, 'Not found');
 
+  const again = requireRecentSignIn(event.locals);
+  if (again) return again;
   await deleteNewsPost(id);
   return json({ ok: true });
 };

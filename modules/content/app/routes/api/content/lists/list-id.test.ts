@@ -30,7 +30,7 @@ import { DELETE as removeMember } from './[id]/members/[memberId]/+server'
 
 const LIST = '6f2d1c3b-8a4e-4f0a-9b7c-1d2e3f4a5b6c'
 const MEMBER = 'a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d'
-const author = { roles: ['member'], groups: ['authors'], id: 'u1' }
+const author = { roles: ['member'], groups: ['authors'], id: 'u1', signInAt: Math.floor(Date.now() / 1000) }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function ev(params: Record<string, string>, body?: unknown): any {

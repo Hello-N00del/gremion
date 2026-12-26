@@ -50,7 +50,7 @@ interface Opts {
 
 /** Calls a route handler as `p` (null: nobody signed in), inside a request of that person (token and tenant host). */
 async function call(handler: unknown, p: Person | null, path: string, o: Opts = {}, method = 'POST'): Promise<Response> {
-  const user = p === null ? null : { id: p.sub, roles: [], groups: [], loa: o.loa ?? 2, authTime: o.authTime ?? now() }
+  const user = p === null ? null : { id: p.sub, roles: [], groups: [], loa: o.loa ?? 2, authTime: o.authTime ?? now(), signInAt: now() }
   const url = `http://localhost${path}${o.query ?? ''}`
   const event = {
     locals: { user },

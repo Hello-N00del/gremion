@@ -14,6 +14,7 @@ import { decideResolution } from '$lib/server/governance/resolution-decision'
 import { getQuorumContext } from '$lib/server/governance/quorum'
 import { isDecisionRuleInputError } from '$lib/server/governance/decision-rule'
 import { m } from '$lib/i18n/paraglide/messages.js'
+import { requireRecentSignIn } from '$lib/server/auth/recent-sign-in'
 
 function requireAdmin(event: RequestEvent): SessionUser {
   const user = event.locals.user as SessionUser | undefined
@@ -224,6 +225,8 @@ export async function DELETE(event: RequestEvent) {
   requireAdmin(event)
   requireUuidParams(event, 'id', 'resId')
   await loadEditableResolution(event)
+  const signInAgain = requireRecentSignIn(event.locals)
+  if (signInAgain) return signInAgain
   await refusePublished(() => deleteResolution(event.params.resId!))
   return new Response(null, { status: 204 })
 }

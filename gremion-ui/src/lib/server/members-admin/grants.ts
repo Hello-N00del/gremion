@@ -284,7 +284,7 @@ export async function issueFlow(site: string, e: Entered, event: Ev, raw: Record
 // ---- POST (take back) --------------------------------------------------------------------------------------------------------
 
 /** Takes back one grant by id. The id is resolved to its committee; an id of another committee and an id nobody has are the same refusal. */
-export async function revokeFlow(site: string, e: Entered, event: Ev, grantId: string, opts: { adminOnly?: boolean } = {}): Promise<Response> {
+export async function revokeFlow(site: string, e: Entered, event: Ev, grantId: string, opts: { adminOnly?: boolean; confirm?: () => Response | null } = {}): Promise<Response> {
   const located = await locateGrant(grantId)
   const row = located.row
   const field = row === null ? 'right.revoke' : revokeField(row.kind, row.key)
@@ -293,6 +293,9 @@ export async function revokeFlow(site: string, e: Entered, event: Ev, grantId: s
   const grant = row!
   // the admins route takes back admin grants only
   if (opts.adminOnly === true && field !== 'admin.revoke') return refuse(e, field, { code: 'forbidden', scopeId: await scopeIdOf(located.scope) }, [grant.grantId])
+  // after the right, before anything is taken back: the route's own condition (a recent sign-in)
+  const again = opts.confirm?.()
+  if (again) return again
   const admin = field === 'admin.revoke'
   const scopeId = await scopeIdOf(located.scope)
   if (admin && !OPEN_STATES.has(grant.state)) return repeatAdminRevoke(e, grant, scopeId)

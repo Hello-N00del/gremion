@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte'
 import Page from './+page.svelte'
 import Detail from './[key]/+page.svelte'
+import { get } from 'svelte/store'
+import { signInAgainNotice } from '$lib/auth/sign-in-again'
 import { m } from '$lib/i18n/paraglide/messages.js'
 
 const nav = vi.hoisted(() => ({ goto: vi.fn(), invalidateAll: vi.fn(async () => {}), leave: vi.fn() }))
@@ -246,5 +248,72 @@ describe('retiring a privileged role asks for the second sign-in', () => {
     expect(nav.leave).not.toHaveBeenCalled()
     await fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: m['members.admin.roles.stepUpAgain']() }))
     expect(nav.leave).toHaveBeenCalledWith(returnTo)
+  })
+})
+
+describe('retiring a role asks to sign in again', () => {
+  it('keeps the dialog for the way back and leaves for /auth/confirm', async () => {
+    const real = window.location
+    const assign = vi.fn()
+    Object.defineProperty(window, 'location', { configurable: true, value: { assign, pathname: '/members/roles', search: `?unit=${UNIT}` } })
+    try {
+      fetchMock.mockResolvedValue(answer(403, { code: 'SIGN_IN_AGAIN' }))
+      render(Page, { props: { data: listData() as never } })
+      await fireEvent.click(screen.getByRole('button', { name: m['members.admin.roles.retireNamed']({ name: 'Kasse' }) }))
+      await fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: m['members.admin.roles.retireConfirm']() }))
+      await waitFor(() => expect(assign).toHaveBeenCalledWith(`/auth/confirm?returnTo=${encodeURIComponent(`/members/roles?unit=${UNIT}`)}`))
+      cleanup()
+      render(Page, { props: { data: listData() as never } })
+      expect(await screen.findByRole('dialog')).toBeTruthy()
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+    } finally {
+      Object.defineProperty(window, 'location', { configurable: true, value: real })
+    }
+  })
+})
+
+describe('retiring a role that goes through', () => {
+  it.each([
+    ['the list', () => render(Page, { props: { data: listData() as never } }), () => m['members.admin.roles.retireNamed']({ name: 'Kasse' })],
+    ['the role page', () => render(Detail, { props: { data: { selected: UNIT, role: role(), rights: RIGHTS, error: null } as never } }), () => m['members.admin.roles.retire']()],
+  ])('from %s forgets the way back from signing in again', async (_n, mountPage, opener) => {
+    sessionStorage.setItem('gremion.sign-in-again', 'x')
+    fetchMock.mockImplementation(async () => answer(200, { success: true, data: role({ state: 'retired' }) }))
+    mountPage()
+    await fireEvent.click(screen.getByRole('button', { name: opener() }))
+    await fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: m['members.admin.roles.retireConfirm']() }))
+    await waitFor(() => expect(sessionStorage.getItem('gremion.sign-in-again')).toBeNull())
+  })
+})
+
+describe('retiring a role: asked to sign in again right after the way back', () => {
+  it.each([
+    ['the list', () => render(Page, { props: { data: listData() as never } }), () => m['members.admin.roles.retireNamed']({ name: 'Kasse' }), '/members/roles'],
+    ['the role page', () => render(Detail, { props: { data: { selected: UNIT, role: role(), rights: RIGHTS, error: null } as never } }), () => m['members.admin.roles.retire'](), '/members/roles/cr_000000000001'],
+  ])('from %s: the page stays, says so and keeps nothing for a later visit', async (_n, mountPage, opener, pathname) => {
+    const real = window.location
+    const assign = vi.fn()
+    Object.defineProperty(window, 'location', { configurable: true, value: { assign, pathname, search: `?unit=${UNIT}` } })
+    const confirm = () => fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: m['members.admin.roles.retireConfirm']() }))
+    try {
+      signInAgainNotice.set(false)
+      fetchMock.mockImplementation(async () => answer(403, { code: 'SIGN_IN_AGAIN' }))
+      mountPage()
+      await fireEvent.click(screen.getByRole('button', { name: opener() }))
+      await confirm()
+      await waitFor(() => expect(assign).toHaveBeenCalledTimes(1))
+      cleanup()
+      mountPage()
+      await screen.findByRole('dialog')
+      await confirm()
+      await waitFor(() => expect(get(signInAgainNotice)).toBe(true))
+      expect(assign).toHaveBeenCalledTimes(1)
+      cleanup()
+      mountPage()
+      expect(screen.queryByRole('dialog')).toBeNull()
+    } finally {
+      signInAgainNotice.set(false)
+      Object.defineProperty(window, 'location', { configurable: true, value: real })
+    }
   })
 })

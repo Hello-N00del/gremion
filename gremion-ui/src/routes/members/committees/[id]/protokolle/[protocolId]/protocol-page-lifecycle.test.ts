@@ -224,6 +224,18 @@ describe('protocol page: a locked record', () => {
   })
 })
 
+describe('protocol page: delete a draft that asks to sign in again', () => {
+  it('leaves for /auth/confirm and does not go to the list', async () => {
+    Object.assign(window.location, { pathname: '/members/committees/c1/protokolle/p1', search: '' })
+    stubFetch(403, { code: 'SIGN_IN_AGAIN' })
+    render(Page, { props: { data: data('draft', { canDelete: true }) as never } })
+    await fireEvent.click(screen.getByRole('button', { name: 'Entwurf löschen' }))
+    await fireEvent.click(screen.getByRole('button', { name: 'Endgültig löschen' }))
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/auth/confirm?returnTo=%2Fmembers%2Fcommittees%2Fc1%2Fprotokolle%2Fp1'))
+    expect(assign).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('protocol page: who reads minutes that are not published', () => {
   const line = () => screen.queryByTestId('unpublished-readers')
 

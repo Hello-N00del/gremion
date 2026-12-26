@@ -6,6 +6,7 @@
   import PageTitle from '$lib/components/PageTitle.svelte'
   import { sourceLabel } from '$lib/components/news/format-de'
   import type { PageData } from './$types'
+  import { deleteRequest } from '$lib/auth/sign-in-again'
 
   let { data }: { data: PageData } = $props()
 
@@ -33,9 +34,8 @@
 
   async function removeMember(memberId: string) {
     error = ''
-    const res = await fetch(`/api/content/lists/${data.list.id}/members/${memberId}`, {
-      method: 'DELETE',
-    })
+    const res = await deleteRequest(`/api/content/lists/${data.list.id}/members/${memberId}`)
+    if (!res) return
     if (res.ok) await invalidateAll()
     else error = $t('content.memberCouldNotBe')
   }

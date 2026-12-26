@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Gremion kernel API: core (tenancy and the module registry)",
-    "version": "1.4.0",
+    "version": "1.5.0",
     "description": "TASK-077 (L3-17; TRD-407 first half, TRD-082, TRD-353). The kernel API's one spec (Q5, Q11): dependants append their operations under their own tag (bodies: TASK-080-a, authz: TASK-081 - the policy decision point and the grant table) and their handlers to src/handlers/index.ts, sorted by operationId. Every operation except getHealth is tenant-resolved: the WHOLE X-Forwarded-Host (equal to Host) selects the customer in the control registry, behind the proxy-trust header; or a module caller asserts the customer id with its own module secret. Every response body is checked against this document before it is sent (Q4): an undeclared field is a 500 response-contract-violation, never a silent drop.",
     "license": {
       "name": "AGPL-3.0-only",
@@ -32,7 +32,7 @@
     },
     {
       "name": "roster",
-      "description": "The people-management writes of a signed-in person (usermgmt U8): ensure a person, committees, offices, memberships, tenures. Every write is one transaction, asked of the policy decision point first for the committee or the customer it is about, and answers a problem+json with a stable type on refusal (self_grant, unit_scope, admin_reach, basis_required, same_day_restart, unit_required, voting_not_allowed, seat_bundle_invalid, unit_member_role_invalid, statute_bound_refused, last_council_admin, role_owner_scope, insufficient_user_authentication)."
+      "description": "The people-management writes of a signed-in person (usermgmt U8): ensure a person, committees, offices, memberships, tenures. Every write is one transaction, asked of the policy decision point first for the committee or the customer it is about, and answers a problem+json with a stable type on refusal (self_grant, unit_scope, admin_reach, basis_required, same_day_restart, unit_required, voting_not_allowed, seat_bundle_invalid, unit_member_role_invalid, statute_bound_refused, last_council_admin, role_owner_scope, insufficient_user_authentication, sign_in_again)."
     }
   ],
   "paths": {
@@ -1698,7 +1698,7 @@
       "patch": {
         "operationId": "updateOrgUnit",
         "summary": "Renames, moves or archives a committee, or sets what the ordinary members of a group may do",
-        "description": "A person's write, as the person the token's subject belongs to. Asked of the policy decision point for the committee (or the customer) it is about, in the write's own transaction; a refusal writes nothing. Archiving ends every live membership and tenure of the committee now and retires its seats, in the same transaction.",
+        "description": "A person's write, as the person the token's subject belongs to. Asked of the policy decision point for the committee (or the customer) it is about, in the write's own transaction; a refusal writes nothing. Archiving ends every live membership and tenure of the committee now and retires its seats, in the same transaction. Archiving a committee that holds other people needs a recent sign-in (or a fresh level-2 step-up): else 403 urn:gremion:problem:sign-in-again (sign_in_again).",
         "tags": [
           "roster"
         ],
@@ -1935,7 +1935,7 @@
       "post": {
         "operationId": "endMembership",
         "summary": "Ends a membership, planned or now",
-        "description": "A person's write, as the person the token's subject belongs to. Asked of the policy decision point for the committee (or the customer) it is about, in the write's own transaction; a refusal writes nothing. A person may end their own membership.",
+        "description": "A person's write, as the person the token's subject belongs to. Asked of the policy decision point for the committee (or the customer) it is about, in the write's own transaction; a refusal writes nothing. A person may end their own membership. Ending another person's membership needs a recent sign-in (or a fresh level-2 step-up): else 403 urn:gremion:problem:sign-in-again (sign_in_again).",
         "tags": [
           "roster"
         ],

@@ -5,6 +5,7 @@ import { Role, type SessionUser } from '$lib/auth/types'
 import { checkRight } from '$lib/rights/check'
 import { getKeycloakAdminClient, KcAdminError } from '$lib/server/keycloak-admin'
 import { parseJsonBody } from '$lib/server/parse-json-body'
+import { requireRecentSignIn } from '$lib/server/auth/recent-sign-in'
 import { isUuid } from '../../../../params/uuid'
 import { m } from '$lib/i18n/paraglide/messages.js'
 
@@ -68,6 +69,8 @@ export const DELETE: RequestHandler = async (event) => {
     return json({ success: false, error: 'Forbidden: deleting groups requires it-admin role' }, { status: 403 })
   }
   if (!isUuid(params.id)) return notFound()
+  const signInAgain = requireRecentSignIn(locals)
+  if (signInAgain) return signInAgain
 
   const kc = getKeycloakAdminClient(locals.tenant)
   await kc.deleteGroup(params.id)

@@ -11,13 +11,13 @@ import Page from './+page.svelte'
 
 const REFUSAL = 'Das Gremium kann nicht gelöscht werden, solange noch Daten daran hängen: 2 Protokolle.'
 
-function mount() {
+function mount(navigate?: (url: string) => void) {
   const data = {
     committee: { id: 'ou-1', name: 'Vorstand', description: null, kind: 'council', kind_label: null },
     members: [], roles: [], history: [], resources: [],
     user: { id: 'admin', roles: [] }, isAdmin: true,
   }
-  return render(Page, { props: { data: data as never } })
+  return render(Page, { props: { data: data as never, ...(navigate ? { navigate } : {}) } })
 }
 
 afterEach(() => {
@@ -65,5 +65,28 @@ describe('Gremium löschen', () => {
     mount()
     await deleteViaDialog()
     await vi.waitFor(() => expect(nav.goto).toHaveBeenCalledWith('/members'))
+  })
+})
+
+describe('Gremium löschen: sign in again', () => {
+  it('leaves for /auth/confirm with the way back', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ code: 'SIGN_IN_AGAIN' }), { status: 403 })))
+    const navigate = vi.fn()
+    mount(navigate)
+    await deleteViaDialog()
+    await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith('/auth/confirm?returnTo=%2Fmembers%2Fcommittees%2Fou-1'))
+    expect(nav.goto).not.toHaveBeenCalled()
+  })
+})
+
+describe('Gremium löschen: back from signing in again', () => {
+  it('opens the question again, also while the roster is kept in the app, and sends nothing by itself', async () => {
+    const fetchSpy = vi.fn()
+    vi.stubGlobal('fetch', fetchSpy)
+    sessionStorage.setItem('gremion.members.step-up.committee.ou-1', JSON.stringify({ at: Date.now(), kept: { deleteUnit: true, viaConfirm: true } }))
+    mount()
+    expect(await screen.findByRole('dialog')).toBeTruthy()
+    expect(fetchSpy).not.toHaveBeenCalled()
+    sessionStorage.clear()
   })
 })

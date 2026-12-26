@@ -32,9 +32,12 @@ vi.mock('$lib/auth', () => ({
 import { GET, PATCH, DELETE } from './+server'
 
 const UUID = '3f2c1d0e-1a2b-4c3d-8e9f-0a1b2c3d4e5f'
+const admin = { id: 'u-admin', roles: ['council-admin', 'it-admin'], groups: [], loa: 1, authTime: 0 }
+const signedInAgo = (seconds: number) => ({ ...admin, signInAt: Math.floor(Date.now() / 1000) - seconds })
 const locals = {
   tenant: { id: 'default' },
-  auth: async () => ({ user: { id: 'u-admin', roles: ['council-admin', 'it-admin'], groups: [] } }),
+  user: signedInAgo(5),
+  auth: async () => ({ user: admin }),
 }
 const patchReq = () =>
   new Request('http://localhost/api/groups/x', {
@@ -117,5 +120,39 @@ describe('api/groups/[id] id validation', () => {
     // @ts-expect-error partial event
     const res = await GET({ params: { id: '..' }, locals: guest })
     expect(res.status).toBe(403)
+  })
+})
+
+describe('DELETE api/groups/[id] asks for a recent sign-in', () => {
+  const run = (user: unknown) =>
+    // @ts-expect-error partial event
+    DELETE({ params: { id: UUID }, locals: { ...locals, user } })
+
+  it.each([
+    ['an old sign-in', signedInAgo(900)],
+    ['no sign-in time', admin],
+    ['a stale level-2 step-up', { ...admin, loa: 2, authTime: Math.floor(Date.now() / 1000) - 900 }],
+  ])('%s answers 403 SIGN_IN_AGAIN and makes no Keycloak call', async (_name, user) => {
+    const res = await run(user)
+    expect(res.status).toBe(403)
+    expect((await res.json()).code).toBe('SIGN_IN_AGAIN')
+    expect(kc.deleteGroup).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['a recent sign-in', signedInAgo(5)],
+    ['a fresh level-2 step-up', { ...admin, loa: 2, authTime: Math.floor(Date.now() / 1000) - 5 }],
+  ])('%s deletes the group', async (_name, user) => {
+    const res = await run(user)
+    expect(res.status).toBe(200)
+    expect(kc.deleteGroup).toHaveBeenCalledWith(UUID)
+  })
+
+  it('the right check still comes first: without the right there is no sign-in prompt', async () => {
+    const { hasRole } = await import('$lib/auth')
+    vi.mocked(hasRole).mockReturnValueOnce(false)
+    const res = await run(signedInAgo(900))
+    expect(res.status).toBe(403)
+    expect((await res.json()).code).toBeUndefined()
   })
 })

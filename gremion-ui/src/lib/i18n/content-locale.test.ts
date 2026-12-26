@@ -54,6 +54,7 @@ describe('contentLocaleFor (route id)', () => {
     ['/settings/[section]', 'en'],
     ['/auth/login', 'en'],
     ['/auth/step-up', 'en'],
+    ['/auth/confirm', 'en'],
     ['/auth/logout', 'en'],
     // A route nobody has classified yet follows the person.
     ['/some/new/route', 'en'],

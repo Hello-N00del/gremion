@@ -8,7 +8,7 @@
 //                       confers it: the question the self-grant fence asks;
 //  - holdsCapabilityAnywhere  does a person hold a right in some committee or body (tells unit_scope from forbidden).
 import { GrantError, type GrantErrorCode } from './errors.ts'
-import { checkStepUp } from './stepup.ts'
+import { checkRecentSignIn, checkStepUp } from './stepup.ts'
 import type { Sql } from './tx.ts'
 
 /** The sources whose grants the database writes from a roster row (migration 0008); they follow that row and emit no grant events. */
@@ -30,6 +30,11 @@ export async function personBySub(tx: Sql, claims: Record<string, unknown>): Pro
 export function requireStepUp(claims: Record<string, unknown>, nowSeconds: number): void {
   const v = checkStepUp(claims, nowSeconds)
   if (!v.ok) throw new GrantError('insufficient_user_authentication', `a fresh step-up is required (${v.reason})`)
+}
+
+/** A recent sign-in in the claims (a fresh level-2 step-up counts too), or sign_in_again (403). */
+export function requireRecentSignIn(claims: Record<string, unknown>, nowSeconds: number): void {
+  if (!checkRecentSignIn(claims, nowSeconds).ok) throw new GrantError('sign_in_again', 'sign in again before this is carried out')
 }
 
 /** The tokens the database guards raise (check_violation, token first in the message) and the typed error each one is. */

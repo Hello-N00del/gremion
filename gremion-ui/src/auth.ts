@@ -239,6 +239,9 @@ const jwtCallback: NonNullable<NonNullable<SvelteKitAuthConfig['callbacks']>['jw
               ? Math.floor(Date.now() / 1000)
               : undefined
         }
+        // When this sign-in happened, as Keycloak states it (the `auth_time` claim), never a server time. Set on a sign-in only, so a refresh
+        // keeps the value and it ages out; a sign-in without the claim leaves none.
+        token.signInAt = token.authTime as number | undefined
         return token
       }
 
@@ -404,6 +407,7 @@ const sessionCallback: NonNullable<NonNullable<SvelteKitAuthConfig['callbacks']>
         (token.stepUpAt as number | undefined) ??
         (token.authTime as number | undefined) ??
         0
+      user.signInAt = token.signInAt as number | undefined
       // A failed refresh / decode (jwtCallback sets token.error) must reach the
       // authGuard: hooks.server.ts forces re-login on session.error. Without this
       // a stale cookie kept rendering pages after the SSO session ended and every
