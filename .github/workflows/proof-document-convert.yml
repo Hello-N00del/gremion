@@ -1,0 +1,107 @@
+# TEMPORARY, never merged: what the pinned converter keeps of a document. It lives on the branch
+# proof/document-convert only. It builds docker/collabora, starts it as the compose service does, and runs
+# gremion-ui/tests/proof/document-convert.proof.ts against it. The documents are invented.
+name: Proof of the document conversion
+
+on:
+  push:
+    branches: ['proof/document-convert']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: proof-document-convert-${{ github.ref }}
+  cancel-in-progress: true
+
+# `shell: bash` is `bash -eo pipefail`; the implicit shell has no pipefail.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  convert:
+    name: "Proof: what a converted document holds"
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # The number of cases the spec must collect.
+      PROOF_CASES: "17"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115  # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with:
+          node-version: 26
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Install dependencies
+        timeout-minutes: 5
+        run: pnpm install --frozen-lockfile
+
+      - name: Overlay the modules onto the app
+        working-directory: gremion-ui
+        run: node scripts/interim-module-overlay.mjs
+
+      - name: Install the PDF tools
+        timeout-minutes: 5
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y poppler-utils
+
+      - name: "Collabora: build the pinned image"
+        timeout-minutes: 8
+        run: docker build -t proof-collabora docker/collabora
+
+      # The environment of the `collabora` service in docker-compose.yml, without a customer host.
+      - name: "Collabora: start"
+        timeout-minutes: 5
+        run: |
+          docker run -d --name proof-collabora -p 127.0.0.1:9980:9980 \
+            -e aliasgroup1=http://nextcloud:80 \
+            -e server_name= \
+            -e DONT_GEN_SSL_CERT=YES \
+            -e "dictionaries=de_DE en_GB en_US" \
+            -e "extra_params=--o:ssl.enable=false --o:ssl.termination=true --o:net.service_root=/office --o:logging.disable_server_audit=true --o:fetch_update_check=0 --o:allow_update_popup=false --o:zotero.enable=false" \
+            proof-collabora
+          timeout 180 bash -c 'until docker exec proof-collabora /usr/bin/coolwsd --probe --use-env-vars; do sleep 3; done'
+
+      - name: Run the proof
+        timeout-minutes: 10
+        working-directory: gremion-ui
+        env:
+          COLLABORA_URL: http://127.0.0.1:9980/office
+        run: |
+          export PROOF_OUT="$RUNNER_TEMP/document-convert"
+          pnpm exec vitest run --config vitest.proof-document-convert.config.ts \
+            --reporter=default --reporter=json --outputFile="$RUNNER_TEMP/proof.json"
+
+      - name: Every case was collected, ran and passed
+        if: ${{ !cancelled() }}
+        run: node gremion-ui/tests/proof/document-convert-count.mjs "$RUNNER_TEMP/proof.json" "$PROOF_CASES"
+
+      - name: The table in the job summary
+        if: ${{ !cancelled() }}
+        run: cat "$RUNNER_TEMP/document-convert/table.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the table, the HTML and the XML the converter wrote
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: document-convert
+          path: |
+            ${{ runner.temp }}/document-convert/table.md
+            ${{ runner.temp }}/document-convert/*.html
+            ${{ runner.temp }}/document-convert/*.xml
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: The log of the converter
+        if: ${{ failure() || cancelled() }}
+        timeout-minutes: 2
+        run: docker logs --tail 200 proof-collabora
