@@ -348,13 +348,23 @@ judge() { sourced 'judge_entries "'"$T"'/expected" "'"$T"'/actual" "${KNOWN_FILE
 
 # ── which stack the proof may touch ─────────────────────────────────────────
 
+# the env files of a pooled stack in $T/env, as far as the proof reads them
+env_files() { # <stack>
+    local p
+    mkdir -p "$T/env"
+    for p in state app-blue app-green; do
+        printf 'STACK=%s\nCOMPOSE_PROJECT_NAME=%s-%s\n' "$1" "$1" "$p" > "$T/env/$p.env"
+    done
+    echo "GREMION_ROOT=$T/root" >> "$T/env/state.env"
+}
+
 # a docker stand-in that logs every call, the env dir of a pooled stack and a complete ledger made for <stack>
-ready_for() { # <stack of the ledger>
+ready_for() { # <stack of the ledger> [stack of the env files, else the same]
     local ledger="$PROOF_OUT/ledger/audit"
-    mkdir -p "$T/bin" "$T/env" "$ledger"
+    mkdir -p "$T/bin" "$ledger"
     printf '#!/usr/bin/env bash\necho "$*" >> "%s"\n' "$T/docker.log" > "$T/bin/docker"
     chmod +x "$T/bin/docker"
-    echo "GREMION_ROOT=$T/root" > "$T/env/state.env"
+    env_files "${2:-$1}"
     echo 00000000-0000-4000-8000-00000000000a > "$ledger/customer-x"
     echo 00000000-0000-4000-8000-00000000000b > "$ledger/customer-y"
     echo proofmark-1 > "$ledger/marker"
@@ -387,15 +397,41 @@ every_phase_refuses() { # <POOLED_STACK> <pattern of the output>
 }
 
 @test "a ledger of another scratch stack: every phase ends before the engine is called" {
-    ready_for t040-aaaaaaaa
+    ready_for t040-aaaaaaaa t040-bbbbbbbb
     every_phase_refuses t040-bbbbbbbb '*made for the stack t040-aaaaaaaa*scratch pooled stacks only*POOLED_STACK=t040-bbbbbbbb*'
     [ "$(cat "$PROOF_OUT/ledger/audit/stack")" = t040-aaaaaaaa ]
+}
+
+@test "env files of another stack: every phase ends before the engine is called" {
+    ready_for t040-aaaaaaaa example-stack
+    mkdir -p "$T/root/etc/secrets/tenant-create"
+    echo 'role-password-of-the-file' > "$T/root/etc/secrets/tenant-create/module_app_password_calendar"
+    every_phase_refuses t040-aaaaaaaa '*scratch pooled stacks only*state.env does not name it*POOLED_STACK=t040-aaaaaaaa*'
+}
+
+@test "each of the three env files has to be there and to name the stack and its own project" {
+    local case file
+    for case in 'state:rm "$T/env/state.env"' 'state:rm -r "$T/env"' 'app-green:rm "$T/env/app-green.env"' \
+                'state:sed -i /^STACK=/d "$T/env/state.env"' \
+                'app-blue:sed -i s/^STACK=.*/STACK=example-stack/ "$T/env/app-blue.env"' \
+                'app-green:sed -i s/^COMPOSE_PROJECT_NAME=.*/COMPOSE_PROJECT_NAME=example-stack-app-green/ "$T/env/app-green.env"'; do
+        file="${case%%:*}"
+        ready_for t040-aaaaaaaa
+        eval "${case#*:}"
+        on_stack t040-aaaaaaaa run bash "$PROOF" audit-backlog
+        [[ "$status" -eq 2 && "$output" == *"scratch pooled stacks only"*"/$file.env does not name it"*"POOLED_STACK=t040-aaaaaaaa"* ]] \
+            || { echo "$case: status $status: $output"; return 1; }
+        [[ "$output" != *"No such file"* ]] || { echo "$case: $output"; return 1; }
+        [ ! -e "$T/docker.log" ] || { echo "$case called the engine: $(head -n 3 "$T/docker.log")"; return 1; }
+    done
 }
 
 @test "audit-customers writes the stack into the ledger, a phase on that stack begins, and none without it" {
     local stubs='need_pooled() { :; }; seed_gate_fixtures() { :; }; panel_create() { echo rid; }; executor_once() { echo succeeded; }
         customer_id() { if [[ "$1" == "$X" ]]; then echo 00000000-0000-4000-8000-00000000000a; else echo 00000000-0000-4000-8000-00000000000b; fi; }
         dbs_module() { printf "t_%s__calendar\n" 0000000000004000800000000000000a 0000000000004000800000000000000b; }'
+    env_files t040-aaaaaaaa
+    export POOLED_ENV_DIR="$T/env"
     POOLED_STACK=t040-aaaaaaaa sourced "$stubs"'; phase_audit_customers; phase_begin; echo "begun RED=$RED"'
     [ "$status" -eq 0 ]
     [[ "$output" == *"begun RED=0" ]] || { echo "$output"; return 1; }

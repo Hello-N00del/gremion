@@ -13,8 +13,9 @@
 # PROOF_OUT), and makes its own two customers, proof-x and proof-y. Scratch
 # stacks only: it stops services, pauses a database server and writes rows into
 # outbox tables. Every phase asks scratch_stack first and ends without an answer
-# from it. audit-customers writes the stack's name into the ledger, and a ledger
-# serves that stack only.
+# from it, and state.env, app-blue.env and app-green.env of POOLED_ENV_DIR have to
+# name the same stack and their own compose project. audit-customers writes the
+# stack's name into the ledger, and a ledger serves that stack only.
 #
 # The changes are made by calling a service from inside an app container, with
 # the service's own secret and an invented person as subject. Every entry is
@@ -314,11 +315,22 @@ snapshot_containers() { # the state containers and the app and service container
 }
 
 # ── phases ──────────────────────────────────────────────────────────────────
-# Scratch pooled stacks only, and a ledger belongs to the stack it was made for. The first thing a phase does.
+# one key of an env file of POOLED_ENV_DIR, read as penv reads state.env; nothing when the file cannot be read
+env_value() { # <project> <key>
+    [[ ! -r "$PENV/$1.env" ]] || sed -n "s/^$2=//p" "$PENV/$1.env" | tr -d '"\r' | tail -n1
+}
+
+# Scratch pooled stacks only, on that stack's own env files, and a ledger belongs to the stack it was made for.
+# The first thing a phase does.
 require_scratch_stack() {
-    local of=""
+    local of="" project
     [[ -n "$(scratch_stack)" ]] \
         || die "this proof runs on scratch pooled stacks only (a tNNN-<sha8> name and no PROOF_GREMION_ROOT): POOLED_STACK=${PSTACK}"
+    # compose takes its project from the app files, and the root of the host tools comes from state.env
+    for project in state app-blue app-green; do
+        [[ "$(env_value "$project" STACK)" == "$PSTACK" && "$(env_value "$project" COMPOSE_PROJECT_NAME)" == "${PSTACK}-${project}" ]] \
+            || die "this proof runs on scratch pooled stacks only, each on its own env files: ${PENV:-(no POOLED_ENV_DIR)}/${project}.env does not name it in STACK and COMPOSE_PROJECT_NAME$(perm_hint "$PENV/${project}.env"): POOLED_STACK=${PSTACK}"
+    done
     [[ ! -s "$AUDIT_LEDGER/stack" ]] || of="$(tr -d '\r\n' < "$AUDIT_LEDGER/stack")"
     [[ -z "$of" || "$of" == "$PSTACK" ]] \
         || die "the ledger ${AUDIT_LEDGER} was made for the stack ${of}; this proof runs on scratch pooled stacks only, each with its own ledger: POOLED_STACK=${PSTACK}"
