@@ -163,8 +163,17 @@ describe('minutesHandoverSection', () => {
       await expect(section({ ...REQ, actorRoles: ['guest'] })).rejects.toThrow(denied)
     })
 
-    it('a member who is not in the unit sees an all-members unit in full, as the minutes show it to them', async () => {
+    it('rejects for a member of the realm who is not on the roster of an all-members unit: its drafts are not theirs', async () => {
       h.getOrgUnitIdsForUser.mockResolvedValue([])
+      h.actionRows = [row('a'), row('b')]
+      await expect(section({ ...REQ, actorRoles: ['member'] })).rejects.toThrow(denied)
+      expect(h.calls.some((c) => c.text.includes('protocol_action_items'))).toBe(false)
+      // the same rejection with nothing in it: the call does not say whether there are drafts
+      h.actionRows = []
+      await expect(section({ ...REQ, actorRoles: ['member'] })).rejects.toThrow(denied)
+    })
+
+    it('a member on the roster of an all-members unit sees everything of it', async () => {
       h.actionRows = [row('a'), row('b')]
       const { open } = await section({ ...REQ, actorRoles: ['member'] })
       expect(open.items.map((i) => i.id).toSorted()).toEqual(['a', 'b'])

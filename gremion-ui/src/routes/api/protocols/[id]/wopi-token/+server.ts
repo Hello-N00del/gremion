@@ -5,8 +5,8 @@ import type { SessionUser } from '$lib/auth'
 import { getProtocol } from '$lib/server/protocols/protocol-db'
 import { requireUuidParams } from '$lib/server/protocols/route-ids'
 import { getTenantProtocolDocumentPort } from '$lib/server/protocols/document-port'
-import { isMemberOf } from '$lib/server/governance/org-units-db'
-import { seesAllGovernance } from '$lib/server/governance/visibility'
+import { getOrgUnit, isMemberOf } from '$lib/server/governance/org-units-db'
+import { seesAllGovernance, viewerCanSeeProtocol } from '$lib/server/governance/visibility'
 import { m } from '$lib/i18n/paraglide/messages.js'
 
 function requireAuth(event: RequestEvent): SessionUser {
@@ -20,6 +20,14 @@ export async function GET(event: RequestEvent) {
   requireUuidParams(event, 'id')
   const protocol = await getProtocol(event.params.id!)
   if (!protocol) throw error(404, m['api.minutesNotFound']())
+  // Who may not read these minutes is told there are none, before anything about their state
+  // (governance/visibility.ts), with the same answer as for a missing one.
+  if (!seesAllGovernance(user)) {
+    const unit = await getOrgUnit(protocol.committee_id)
+    if (!unit || !(await viewerCanSeeProtocol(user, protocol.committee_id, unit, protocol.status))) {
+      throw error(404, m['api.minutesNotFound']())
+    }
+  }
   if (protocol.status !== 'draft') throw error(403, m['api.onlyDraftsCanBe2']())
 
   const isGuest = user.roles.length === 1 && user.roles[0] === Role.Guest

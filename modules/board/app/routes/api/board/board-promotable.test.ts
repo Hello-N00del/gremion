@@ -41,6 +41,7 @@ vi.mock('$lib/server/identity/display-names', () => ({
 
 import { GET as promotable } from './[id]/promotable/+server'
 import { InprocessBoardClient } from '$lib/server/board/backend/inprocess-client'
+import { resolveBoardOrgUnitScope } from '$lib/server/board/scope'
 
 const member = { auth: async () => ({ user: { id: 'u1', roles: ['member'] } }) } as any
 const BOARD = { id: 'b1', org_unit_id: 'ou-1', name: 'StuRa', archived: false, created_at: new Date() }
@@ -107,5 +108,16 @@ describe('GET /api/board/[id]/promotable — service-mode exclusion (#384)', () 
     expect(stubListPromoted).toHaveBeenCalledWith(['ai-1', 'ai-2', 'ai-3'])
     // The kernel boardDb card read must NOT be consulted in service mode.
     expect(mockListPromotedActionItemIds).not.toHaveBeenCalled()
+  })
+})
+
+// The open items come from drafts and submitted minutes too, so the board's scope (the roster, or an IT
+// admin) has to refuse before they are read.
+describe('GET /api/board/[id]/promotable — a person outside the committee', () => {
+  it('is refused before any action item is read, whatever the unit is open to', async () => {
+    mockResolveBackend.mockImplementation(() => new InprocessBoardClient())
+    vi.mocked(resolveBoardOrgUnitScope).mockResolvedValueOnce([])
+    await expect(callRoute()).rejects.toMatchObject({ status: 403 })
+    expect(mockSql).not.toHaveBeenCalled()
   })
 })

@@ -100,11 +100,11 @@ describe('protokolle load — membership lookup failure fails closed (R29-F104-K
   const guestEv = { locals: { user: { id: 'g', roles: ['guest'] } } } as unknown as Parameters<typeof load>[0]
   const noSessionEv = { locals: {} } as unknown as Parameters<typeof load>[0]
 
-  it('a Member keeps the all_members rows (drafts included) and nothing of the committee_only unit; logged', async () => {
+  it('a Member keeps the published all_members row only: no draft, nothing of the committee_only unit; logged', async () => {
     listProtocols.mockResolvedValue(ROWS)
     getOrgUnitIdsForUser.mockRejectedValue(new Error('membership db down'))
     const out = (await load(memberEv)) as unknown as { protocols: Array<{ id: string }> }
-    expect(out.protocols.map((p) => p.id)).toEqual(['open-draft', 'open-pub'])
+    expect(out.protocols.map((p) => p.id)).toEqual(['open-pub'])
     const record = errorSpy.mock.calls.map((c: unknown[]) => c.map(String).join(' ')).join('\n')
     expect(record).toContain('[protokolle] membership lookup failed')
     expect(record).toContain('membership db down')

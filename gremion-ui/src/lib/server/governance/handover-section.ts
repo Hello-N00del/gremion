@@ -7,20 +7,20 @@
 // protocol, drafts included: they are tasks somebody has to pick up.
 //
 // WHO MAY READ is decided per requested unit, before any item is read, with the one rule of
-// governance/visibility.ts (R29-F104-KTWIN, D-3), for the actor the answer is fetched for: a member of the unit
-// or an admin sees all of it, a member of the realm sees an all-members unit, anyone else sees nothing of it for
-// the purpose of a handover (a guest's published-only view would be a thinned answer). The result has no way to
-// say "withheld", and a zero count would read as "nothing is open": so an actor who may not see a requested
-// unit in full gets a rejection for the whole call, which the caller records as unavailable. The rejection does
-// not depend on whether the unit holds anything, so it does not reveal whether hidden items exist. The actor's
-// roles are optional in the request; absent means none, which can only narrow the answer, never widen it. A
-// failure (the database, the membership lookup) rejects the same way.
+// governance/visibility.ts, for the actor the answer is fetched for. The open action items come from drafts and
+// submitted minutes too, so the actor must be somebody who reads those: a person on the unit's roster or a
+// governance admin, in an all-members unit as well. The result has no way to say "withheld", and a zero count would
+// read as "nothing is open" (a published-only view would be a thinned answer): so an actor who may not see a
+// requested unit in full gets a rejection for the whole call, which the caller records as unavailable. The
+// rejection does not depend on whether the unit holds anything, so it does not reveal whether hidden items exist.
+// The actor's roles are optional in the request; absent means none, which can only narrow the answer, never widen
+// it. A failure (the database, the membership lookup) rejects the same way.
 import { Role } from '$lib/auth/types'
 import type { HandoverSectionItem, HandoverSectionRequest, HandoverSectionResult } from '$lib/server/modules/runtime-registry'
 import { capHandoverSection, emptyHandoverSection } from '$lib/server/modules/handover-section'
 import { getDb } from '../db'
 import { getOrgUnitIdsForUser } from './org-units-db'
-import { canSeeOrgUnit, seesAllGovernance, type OrgUnitVisibility } from './visibility'
+import { canSeeProtocol, seesAllGovernance, type OrgUnitVisibility } from './visibility'
 
 /** How many months before the handover's date the term starts when the request does not say. */
 const DEFAULT_TERM_MONTHS = 12
@@ -133,6 +133,7 @@ async function assertMayReadUnits(req: HandoverSectionRequest, unitIds: string[]
   const units = await getDb()<{ id: string; visibility: OrgUnitVisibility }[]>`
     SELECT id::text AS "id", visibility AS "visibility" FROM org_units WHERE id = ANY(${unitIds}::uuid[])`
   const memberOf: ReadonlySet<string> = seesAllGovernance(viewer) ? new Set() : new Set(await getOrgUnitIdsForUser(viewer.id))
-  const denied = units.find((u) => !canSeeOrgUnit(viewer, u, memberOf.has(u.id)))
+  // asked for a draft: who reads a unit's drafts reads all of its minutes
+  const denied = units.find((u) => !canSeeProtocol(viewer, u, 'draft', memberOf.has(u.id)))
   if (denied) throw new Error(`minutes handover section: the actor may not read the minutes of unit ${denied.id}`)
 }

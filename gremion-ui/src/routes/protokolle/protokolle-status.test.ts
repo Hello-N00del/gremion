@@ -66,4 +66,11 @@ describe('/protokolle status and link wording', () => {
     expect(sub).toContain('final')
     expect(sub).not.toContain('finalisiert')
   })
+
+  test('the subtitle does not promise drafts to everybody', () => {
+    const { container } = mount({ protocols: [protocol()], isAdmin: false })
+    expect(container.querySelector('.page-sub')?.textContent ?? '').toContain(
+      'Entwürfe und eingereichte Protokolle sehen nur die Mitglieder des Gremiums und die Administration.',
+    )
+  })
 })

@@ -15,6 +15,8 @@ async function unit(name: string, visibility: Visibility = 'all_members'): Promi
   const u = await createOrgUnit({
     name, description: null, parentId: null, kind: 'council', visibility, wantsMatrixRoom: false, wantsNextcloudFolder: false,
   })
+  // the default actor of titles() sits on every unit: drafts go to the roster and the governance admins only
+  await getDb()`INSERT INTO org_unit_members (org_unit_id, user_keycloak_id, membership_type) VALUES (${u.id}, 'member-0', 'elected')`
   return u.id
 }
 
@@ -113,11 +115,12 @@ describe('minutesHandoverSection on Postgres', () => {
     await expect(titles([closed], 'stranger-0')).rejects.toThrow(/may not read the minutes/)
   })
 
-  it('refuses a guest, who would see only a thinned answer, and shows an all-members unit in full to a member', async () => {
+  it('shows an all-members unit in full to its roster, and refuses a guest or a member of the realm who is not on it', async () => {
     const a = await unit('Gremium A')
     await actionItem(await protocol(a, 'Entwurf', '2026-11-01', 'draft'), 'aus dem Entwurf')
     await actionItem(await protocol(a, 'Veroeffentlicht', '2026-11-02'), 'aus dem Protokoll')
     await expect(titles([a], 'guest-0', ['guest'])).rejects.toThrow(/may not read the minutes/)
+    await expect(titles([a], 'stranger-0')).rejects.toThrow(/may not read the minutes/)
     expect((await titles([a])).open).toEqual(['aus dem Entwurf', 'aus dem Protokoll'])
   })
 

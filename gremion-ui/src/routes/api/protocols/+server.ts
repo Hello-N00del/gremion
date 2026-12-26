@@ -15,11 +15,11 @@ function requireAuth(event: RequestEvent): SessionUser {
   return user
 }
 
-// R29-F104-KTWIN (kernel twin of F1-FIX-04 / H19, operator decision D-3): the
-// list is filtered through the ONE visibility rule (governance/visibility.ts).
-// A Guest gets only the published protocols of an all_members unit, nothing of
-// a committee_only unit; a unit member and a CouncilAdmin get every status. An
-// unknown unit, and a unit the caller may see nothing of, is a 404.
+// R29-F104-KTWIN (kernel twin of F1-FIX-04 / H19): the list is filtered through
+// the ONE visibility rule (governance/visibility.ts). Drafts and submitted
+// protocols go to a unit member or a CouncilAdmin only; anybody else gets the
+// published protocols of an all_members unit and nothing of a committee_only
+// unit. An unknown unit, and a unit the caller may see nothing of, is a 404.
 export async function GET(event: RequestEvent) {
   try {
     const user = requireAuth(event)
