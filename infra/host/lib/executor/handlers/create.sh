@@ -7,7 +7,8 @@
 # handle_create <request-id> <slug> <operator-id> <args.json> <workdir>
 #   <args.json> is request-verify's NORMALISED args (never the raw request):
 #   slug, host, itAdmin, councilAdmin, bodyName, brand {product, orgShort,
-#   termMonths?}, enable [], dpia {}. The tenant config the engine needs is ONLY
+#   termMonths?}, enable [], dpia {}, structure? (units and offices, written
+#   0600 into the workdir and applied before the customer goes live). The tenant config the engine needs is ONLY
 #   the brand identity (materialize.ts requires brand.product and
 #   brand.org_short, plus the optional semester start months); it
 #   is written 0600 into the request's workdir, which the executor removes
@@ -16,7 +17,7 @@
 #   router, the TRD-440 fingerprint.
 handle_create() {
     local id="$1" slug="$2" operator="$3" args="$4" work="$5"
-    local cfg="${work}/tenant-config.json" dpia="${work}/dpia.json" v want_host got_host secondary why mod off='{}' pinned='[]' platform panel control
+    local cfg="${work}/tenant-config.json" dpia="${work}/dpia.json" structure="${work}/structure.json" v want_host got_host secondary why mod off='{}' pinned='[]' platform panel control
     [[ -f "$args" ]] || die "create ${id}: no verified args" "$GREMION_EXIT_ASSERT"
     jq -e --arg s "$slug" '.slug == $s' "$args" >/dev/null \
         || die "create ${id}: the verified args name another customer than ${slug}" "$GREMION_EXIT_ASSERT"
@@ -86,6 +87,14 @@ handle_create() {
         jq -c '.dpia' "$args" | atomic_write "$dpia" 600 \
             || die "create ${id}: could not write the DPIA decisions" "$GREMION_EXIT_ASSERT"
         argv+=(--dpia-json "$dpia")
+    fi
+    # a jq that fails must not read as "no structure": the tree would be dropped without a word
+    v="$(jq -r '.structure != null' "$args")" \
+        || die "create ${id}: the verified args could not be read" "$GREMION_EXIT_ASSERT"
+    if [[ "$v" == true ]]; then
+        jq -c '.structure' "$args" | atomic_write "$structure" 600 \
+            || die "create ${id}: could not write the structure" "$GREMION_EXIT_ASSERT"
+        argv+=(--structure-json "$structure")
     fi
     customer_create "${argv[@]}"
 }

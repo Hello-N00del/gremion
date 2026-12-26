@@ -9,28 +9,36 @@ import {
 } from '$lib/server/protocols/protocol-db'
 import { requireUuidParams } from '$lib/server/protocols/route-ids'
 import { evaluateApprover, APPROVAL_MESSAGES } from '$lib/governance/protocol-approval'
-import { convertOdtToHtml, convertOdtToPdf } from '$lib/server/documents/collabora-convert'
-import { resolveTenantProtocolDocumentPort } from '$lib/server/protocols/document-port'
+import { convertOdtToPdf } from '$lib/server/documents/collabora-convert'
+import { previewHash, publicText, readPublicBody, readPublicSource } from '$lib/server/protocols/public-rendition'
+import { PREVIEW_OUTDATED_CODE, PREVIEW_REQUIRED_CODE } from '$lib/governance/public-preview'
 import { getDb } from '$lib/server/db'
 import { getQuorumContext } from '$lib/server/governance/quorum'
 import { firstMisfittingResolution } from '$lib/governance/resolution-plausibility'
 import type { PgTransaction } from '$lib/server/db/tx'
-import { sanitizeRichHtml } from '$lib/server/security/html-sanitize'
 import { untalliedResolutionsMessage, UNTALLIED_RESOLUTION_CODE } from '$lib/governance/resolution-vote-state'
 import { UntalliedResolutionError, untalliedResolutionMessage } from '$lib/server/protocols/untallied-resolution'
 import { ProtocolStatusChangedError, protocolStatusChangedMessage } from '$lib/server/protocols/protocol-status-changed'
 import { m } from '$lib/i18n/paraglide/messages.js'
 
-// G-011: Collabora-converted HTML is stored in body_html and rendered via
-// {@html} in the protocol detail page. The sanitizer + allowlist now lives
-// in `$lib/server/security/html-sanitize` so news (G-011 analog) reuses the
-// same tested implementation. See that module for the tag/attr allowlist
-// and the data:/javascript:/vbscript: URI-attribute hook.
+// G-011: the converted text is stored in body_html and rendered via {@html}, so
+// it is sanitized first (protocols/public-rendition.ts, shared with the preview).
 
 function requireAuth(event: RequestEvent): SessionUser {
   const user = event.locals.user as SessionUser | undefined
   if (!user) throw error(401, 'Unauthenticated')
   return user
+}
+
+/** The hash of the preview the approver saw (public-preview), as the request carries it. */
+async function previewedHash(event: RequestEvent): Promise<string | undefined> {
+  const body: unknown = await event.request.json().catch(() => null)
+  const hash = (body as { previewHash?: unknown } | null)?.previewHash
+  return typeof hash === 'string' && hash ? hash : undefined
+}
+
+function refuseOutdatedPreview(): never {
+  error(409, { message: m['api.previewOutdated'](), code: PREVIEW_OUTDATED_CODE })
 }
 
 /**
@@ -92,6 +100,9 @@ export async function POST(event: RequestEvent) {
   })
   if (!verdict.ok) throw error(403, verdict.message)
   if (protocol.status !== 'submitted') throw error(400, m['api.onlySubmittedMinutesCan']())
+  // Nothing is published that the approver was not shown: the request names the preview it saw.
+  const previewed = await previewedHash(event)
+  if (!previewed) throw error(409, { message: m['api.previewRequired'](), code: PREVIEW_REQUIRED_CODE })
 
   // Governance Core INV-5 — quorum gates ADOPTION (publish), not draft
   // data-entry. Checked BEFORE any Nextcloud side-effects so a non-quorate
@@ -103,56 +114,42 @@ export async function POST(event: RequestEvent) {
   // on the resolutions as the publish transaction reads them (below).
   await assertAdoptable(protocol.id, resolutions)
 
-  // F1 (operator ruling Q1, 2026-10-21) + R33b: the protocol body lives IN-APP
-  // (protocols.body_html) and publish never needs Nextcloud when there is no
-  // ODT. When an ODT exists (files module on, draft path set) it IS the reviewed
-  // artefact: publish must use it, and any failure propagates (no silent
-  // fallback to a different text). The body_html fallback applies only when
-  // there is no ODT to read (files off, or never uploaded).
-  const docState = await resolveTenantProtocolDocumentPort(event.locals)
-  // Level 1 (the platform enablement) could not be read: whether the files module is served is unknown. With an
-  // ODT draft that is NOT "no files module": the in-app fallback would publish another text than the reviewed
-  // one, and a publish cannot be undone. Refuse before anything is written or moved; the caller may retry.
-  if (docState.kind === 'unavailable' && protocol.nextcloud_draft_path) {
-    throw error(503, m['api.documentServiceNotAvailable']())
-  }
-  const docs = docState.kind === 'port' ? docState.port : undefined
+  // Where the text comes from (the draft document or the in-app text) is read once, and what is read
+  // here is what gets converted and stored. It must still be what the approver was shown, before any
+  // file is converted or moved.
+  const committee = await readPublicBody(protocol.committee_id)
+  const source = await readPublicSource(protocol, event.locals)
+  if (previewHash({ protocol, body: committee, source, resolutions }) !== previewed) refuseOutdatedPreview()
+
   let bodyHtml = ''
   let publishedDir: string | undefined
   let pdfNextcloudPath: string | undefined
-  const draftPath = protocol.nextcloud_draft_path
   // Undo the ODT move when publish fails after it, so a failed publish never
   // orphans the reviewed ODT in the published dir (best effort, logged).
   const restoreOdt = async () => {
-    if (!docs || !draftPath || !publishedDir) return
+    if (source.kind !== 'document' || !publishedDir) return
     try {
-      await docs.restoreDraftFile?.(draftPath, publishedDir)
+      await source.docs.restoreDraftFile?.(source.draftPath, publishedDir)
     } catch (e) {
       console.error('[api/protocols/publish] could not move the ODT back to the drafts:', e)
     }
   }
-  if (docs && draftPath) {
+  if (source.kind === 'document') {
     // #235 (defect 1): use the genuine NextcloudClient surface via the port.
-    const odtBuffer = await docs.downloadDraft(draftPath)
-    const [rawBodyHtml, pdfBuffer] = await Promise.all([
-      convertOdtToHtml(odtBuffer),
-      convertOdtToPdf(odtBuffer),
-    ])
-    // G-011: sanitize before any storage, downstream calls, or rendering.
-    bodyHtml = sanitizeRichHtml(rawBodyHtml)
+    const [html, pdfBuffer] = await Promise.all([publicText(source), convertOdtToPdf(source.bytes)])
+    bodyHtml = html
     // Side-effecting Nextcloud moves/uploads happen BEFORE the DB transaction
     // so the tx window stays short; if either fails we abort before mutating.
-    publishedDir = await docs.publishFile(protocol.id, draftPath)
+    publishedDir = await source.docs.publishFile(protocol.id, source.draftPath)
     try {
       // #235 (defect 4): persist the PDF's NC-relative path (public PDF proxies).
-      pdfNextcloudPath = await docs.uploadPublishedPdf(publishedDir, pdfBuffer)
+      pdfNextcloudPath = await source.docs.uploadPublishedPdf(publishedDir, pdfBuffer)
     } catch (e) {
       await restoreOdt()
       throw e
     }
   } else {
-    if (!protocol.body_html) throw error(400, m['api.noMinutesTextAvailable']())
-    bodyHtml = sanitizeRichHtml(protocol.body_html)
+    bodyHtml = await publicText(source)
   }
 
   const year = new Date(protocol.meeting_date).getFullYear()
@@ -172,7 +169,7 @@ export async function POST(event: RequestEvent) {
   let stmtsDone = false
   try {
     updated = await getDb().begin(async (tx) => {
-      await updateProtocol(
+      const row = await updateProtocol(
         protocol.id,
         { bodyHtml, nextcloudPublishedPath: publishedDir, pdfNextcloudPath },
         { tx, allowPublished: true },
@@ -188,6 +185,12 @@ export async function POST(event: RequestEvent) {
       // pool. A 422 here rolls the transaction back.
       const current = await listResolutions(protocol.id, { tx })
       await assertAdoptable(protocol.id, current, tx)
+      // The title, the resolutions and the body (name, public or not) can change while the files are
+      // converted: what this transaction reads must still be what was previewed. A refusal rolls back.
+      const now = { protocol: row, body: await readPublicBody(protocol.committee_id, tx) }
+      if (previewHash({ ...now, source, resolutions: current }) !== previewed) {
+        refuseOutdatedPreview()
+      }
       await assignGlobalNrs(protocol.committee_id, year, current.map((r) => r.id), tx)
       // INV-5 + INV-1 (#320, ported gremion#22 G2): publish IS adoption. Stamp
       // decided_at on each binding resolution and append a tamper-evident

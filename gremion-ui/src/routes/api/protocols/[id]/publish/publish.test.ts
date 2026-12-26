@@ -104,6 +104,14 @@ vi.mock('$lib/server/internal-fetch', () => ({
   internalFetch: fetchSpy,
 }))
 
+// Publish takes the hash of the preview the approver saw (held by publish.preview.test.ts): here every
+// request carries the matching one.
+vi.mock('$lib/server/protocols/public-rendition', async (orig) => ({
+  ...(await orig<typeof import('$lib/server/protocols/public-rendition')>()),
+  previewHash: () => 'seen',
+  readPublicBody: async () => ({ name: 'Finanzausschuss', isPublic: true }),
+}))
+
 import { POST } from './+server'
 import { UntalliedResolutionError } from '$lib/server/protocols/untallied-resolution'
 import {
@@ -145,7 +153,7 @@ function makeEvent() {
     locals: { user: { id: 'u1', roles: ['council-admin'] } },
     params: { id: '123e4567-e89b-12d3-a456-426614174001' },
     url: { origin: 'http://localhost:4001' },
-    request: { headers: { get: () => '' } },
+    request: { headers: { get: () => '' }, json: async () => ({ previewHash: 'seen' }) },
   } as unknown as Parameters<typeof POST>[0]
 }
 

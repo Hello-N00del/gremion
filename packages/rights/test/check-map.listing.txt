@@ -117,6 +117,7 @@ gremion-ui/src/routes/api/protocols/[id]/+server.ts#PATCH:PATCH:1 | kernel | idt
 gremion-ui/src/routes/api/protocols/[id]/+server.ts#DELETE:DELETE:1 | kernel | idt.protocol.write | unit | hasRole council-admin
 gremion-ui/src/routes/api/protocols/[id]/action-items/+server.ts#fn:requireAdmin:1 | kernel | idt.protocol.write | unit | hasRole council-admin
 gremion-ui/src/routes/api/protocols/[id]/action-items/[itemId]/+server.ts#fn:requireAdmin:1 | kernel | idt.protocol.write | unit | hasRole council-admin
+gremion-ui/src/lib/server/protocols/public-preview-access.ts#fn:requirePreviewableProtocol:1 | kernel | idt.protocol.publish | unit | hasRole council-admin
 gremion-ui/src/routes/api/protocols/[id]/publish/+server.ts#POST:POST:1 | kernel | idt.protocol.publish | unit | hasRole council-admin
 gremion-ui/src/routes/api/protocols/[id]/resolutions/+server.ts#fn:requireAdmin:1 | kernel | idt.protocol.write | unit | hasRole council-admin
 gremion-ui/src/routes/api/protocols/[id]/resolutions/[resId]/+server.ts#fn:requireAdmin:1 | kernel | idt.protocol.write | unit | hasRole council-admin

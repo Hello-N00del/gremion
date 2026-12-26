@@ -28,6 +28,8 @@ vi.mock('$lib/server/db', () => {
 
 import * as protocolOne from './[id]/+server'
 import * as publish from './[id]/publish/+server'
+import * as publicPreview from './[id]/public-preview/+server'
+import * as publicPreviewPdf from './[id]/public-preview/pdf/+server'
 import * as wopi from './[id]/wopi-token/+server'
 import * as resolutions from './[id]/resolutions/+server'
 import * as resolutionOne from './[id]/resolutions/[resId]/+server'
@@ -75,6 +77,8 @@ const CASES: Case[] = [
   { label: 'GET /api/protocols/[id]', handler: protocolOne.GET as Handler, param: 'id' },
   { label: 'PATCH /api/protocols/[id]', handler: protocolOne.PATCH as Handler, param: 'id', body: { title: 'x' } },
   { label: 'POST /api/protocols/[id]/publish', handler: publish.POST as Handler, param: 'id' },
+  { label: 'GET /api/protocols/[id]/public-preview', handler: publicPreview.GET as Handler, param: 'id' },
+  { label: 'GET /api/protocols/[id]/public-preview/pdf', handler: publicPreviewPdf.GET as Handler, param: 'id' },
   { label: 'GET /api/protocols/[id]/wopi-token', handler: wopi.GET as Handler, param: 'id' },
   { label: 'POST /api/protocols/[id]/resolutions', handler: resolutions.POST as Handler, param: 'id', body: { text: 'x' } },
   { label: 'PATCH /api/protocols/[id]/resolutions/[resId] (bad resId)', handler: resolutionOne.PATCH as Handler, param: 'resId', body: { text: 'x' } },
@@ -95,7 +99,7 @@ describe('non-UUID ids under /api/protocols answer 400/404, never 500', () => {
   })
 
   it('exercises every route handler (a scan of zero cases proves nothing)', () => {
-    expect(CASES.length).toBe(15)
+    expect(CASES.length).toBe(17)
     for (const c of CASES) expect(typeof c.handler, c.label).toBe('function')
   })
 

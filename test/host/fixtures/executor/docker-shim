@@ -8,6 +8,8 @@
 #   docker compose ... run ... tenant-create <verb> ...   the one-shot:
 #       request-verify prints verdict.json, the phases print log lines,
 #       render-router prints a router document; fail-<verb> fails it;
+#       apply-structure answers `applied` (structure-answer and
+#       structure-exit replace line and status);
 #       status answers with the customer's state (customer-status, default
 #       provisioning, `active` once activate ran; status-answer replaces the
 #       whole line), adopt-kernel-roster answers `adopted` (adopt-answer
@@ -173,9 +175,12 @@ case " $* " in
     *" run "*" tenant-create "*)
         all="$*"
         label="$(request_label "$@")"
-        # the read-only mounts the create passes (tenant config, DPIA decisions)
+        # the read-only mounts the create passes (tenant config, DPIA decisions, structure)
         for a in "$@"; do
             case "$a" in
+                *:/run/gremion/structure.json:ro)
+                    src="${a%:/run/gremion/structure.json:ro}"
+                    { stat -c %a "$src" 2>/dev/null || echo "?"; cat "$src"; } > "$R/structure-seen" ;;
                 *:/run/gremion/tenant-config.json:ro)
                     src="${a%:/run/gremion/tenant-config.json:ro}"
                     { stat -c %a "$src" 2>/dev/null || echo "?"; cat "$src"; } > "$R/config-seen" ;;
@@ -208,6 +213,12 @@ case " $* " in
                         "$slug" "$(cat "$R/customer-status" 2>/dev/null || echo provisioning)"
                 fi ;;
             activate) echo active > "$R/customer-status" ;;
+            apply-structure)
+                # structure-answer replaces the line, structure-exit sets the verb's exit status
+                if [ -f "$R/structure-answer" ]; then cat "$R/structure-answer"
+                else printf '{"status":"applied","units":{"created":1,"adopted":1,"present":0}}\n'
+                fi
+                [ -f "$R/structure-exit" ] && exit "$(cat "$R/structure-exit")" ;;
             adopt-kernel-roster)
                 echo "[tenant-create] adopt-kernel-roster ${slug}: adopted" >&2
                 if [ -f "$R/adopt-answer" ]; then cat "$R/adopt-answer"

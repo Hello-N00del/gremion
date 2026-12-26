@@ -128,8 +128,8 @@ main branch, with a successful "Verify gate" job, and a merged pull request acco
 first-parent commit between the live release and it. The program walks back at most
 `CD_WALKBACK` commits from the tip for a green one. A commit whose CI run has not finished does
 not hold up a green one behind it: the walk passes it and takes the newest green commit, with
-the same checks and holds as for any other candidate (after a rollback there is one exception,
-see [Holds](#holds)). Anything it cannot read, a rate limit, a truncated page, an exhausted
+the same checks and holds as for any other candidate. There is no walk back while a rolled-back
+commit is in the way (see [After a rollback](#after-a-rollback)). Anything it cannot read, a rate limit, a truncated page, an exhausted
 budget of `CD_API_BUDGET_PER_HOUR` calls, is "no verdict", never green. It also checks, on every
 pick-up, that the branch rules are in force and that the
 repository allows squash merges only with a linear history (unless `CD_ALLOW_ANY_MERGE_METHOD` is
@@ -229,8 +229,10 @@ tick, so a request is taken within five minutes at the latest. The other verbs a
 `status` prints, in this order: a PROOF MODE banner if proof mode is on; whether automation is on
 or off; the phase (a parked release says what serves); the hold with its reason and age; the live
 and previous release (short id, tag, colour, and whether the previous one is startable); the
-release in flight and its stage; the minutes left in the watch; the last poll and its verdict; the
-open blocks by rule; the counts of the last reconcile, module step and leaf step; how long the
+release in flight and its stage; the minutes left in the watch; the last poll and its verdict; a
+`rolled back:` line while a rolled-back commit is between the live release and that tip (see
+[After a rollback](#after-a-rollback); `--json` has `poll.rolled_back_in_range`); the open blocks
+by rule; the counts of the last reconcile, module step and leaf step; how long the
 last release held the host lock; the live dump sets; the drift of the installed host programs
 against the manifest; the mail transport and the age of the oldest queued mail; the `ALERT`
 file; whether the lock span fits before the next backup and purge (`fits`), overlaps one (`overlap`) or waits for a backup or purge that is running now (`waiting`); the keys of `etc/cd.env` that
@@ -320,7 +322,7 @@ Every kind has a named way out.
 | Kind | Set by | Way out |
 |---|---|---|
 | `operator` | `gremion-cd hold` | `resume` |
-| `blocked` | a rollback or a failure that the commit caused; the commit is added to the block list | `release-now <sha12>` of a candidate that fixes it, or `resume --accept-descendants --reason TEXT` (see below) |
+| `blocked` | a rollback or a failure that the commit caused; the commit is added to the block list | `release-now <sha12>` of a candidate that fixes it, or `resume --accept-descendants --reason TEXT` (see [After a rollback](#after-a-rollback)) |
 | `state_tier` | the classifier: the release changes the compose state project, the edge, a host program, shared SQL or the platform database chain | `release-now <sha12> --with-state` (see the platform migration case in [Hand procedures](#hand-procedures)) |
 | `unsupported_chain` | the classifier: a new file in a migration chain no runner of stage 1 applies, or a changed `runtime.database` declaration of a module | a hand upgrade, then `adopt --re-adopt --reason TEXT` |
 | `contract_migration` | the classifier: a contract-phase migration file | a hand upgrade, then `adopt --re-adopt --reason TEXT`; it cannot be waived |
@@ -349,12 +351,52 @@ the host by hand and runs `adopt --re-adopt`.
 commits, because every later commit contains the bad one. A plain `resume` is refused while a block
 is open. The operator either releases a fix with `release-now <sha12>` (the blocks it contains are
 closed as superseded when it commits), or closes every open block with `resume
---accept-descendants --reason TEXT` (logged and mailed), after which pick-up continues with the
-next commit. The blocked commit itself is refused unless `release-now` is given `--force-blocked`.
-While a newer commit is still being checked, neither the tick nor `release-now main` takes a green
-commit that is, or contains, a blocked one that the live release does not already contain, whether
-the block is open or cleared, so the newer commit is waited for. A fix that is already green can be
-released by its commit id.
+--accept-descendants --reason TEXT` (logged and mailed).
+
+### After a rollback
+
+A commit that was rolled back, or whose release failed for a reason of the commit, does not come
+back by itself. The block list is how the program knows it: an entry is open or cleared, and none
+is removed. While a listed commit, open or cleared, is between the live release and the tip of
+`main`, the pick-up does not walk back. Only the newest commit counts. It is released once it is
+green and passes the other checks. While it is red or unfinished nothing is released: not the
+rolled-back commit, not one from before it and not one that came after it, green or not. This holds
+for the tick, for `poll` and for `release-now main`, with or without `--force-blocked`. While a
+block is still open the tick holds that newest commit too; `release-now` takes it. Once a release
+has gone past the listed commits, the walk back is as before.
+
+The program does not know which commit is the fix. After `resume --accept-descendants` the newest
+green commit of `main` is released whether or not it fixes anything, so run it once the fix is
+merged, or when the failure was not the commit's fault. In that second case, with no newer commit,
+the pick-up still does not take the rolled-back one: `release-now <sha12>` does.
+
+What the operator sees while no fixed version is there:
+
+- Before `resume`: the hold `blocked`, the open blocks, no new poll, and the `rolled back:` line
+  once the poll has named a tip that has a listed commit in its range.
+- After `resume --accept-descendants`: `blocks: 0 open` and the `rolled back:` line. The poll says
+  `verdict pending` (the newest commit has no finished run yet, or is itself the rolled-back one) or
+  `verdict red` (it failed). `gremion-cd poll` gives the reason, `rolled_back` when the newest
+  commit is the rolled-back one itself, and the journal says that only the newest commit counts.
+  This wait sends no mail of its own.
+
+What to do: the live release keeps serving, so merge the fix and wait for its checks. After
+`resume --accept-descendants` the pick-up takes the newest commit by itself once it is green.
+`release-now <sha12>` releases the fix by its id, before or after `resume`, also while newer
+commits are red or unfinished.
+
+`release-now` with a commit id judges the commit named and no other, so check that it holds the
+fix. The rolled-back commit itself is refused while its block is open, unless `--force-blocked` is
+given; once the block is cleared, naming it releases it like any other commit. `release-now main
+--force-blocked` takes the newest commit even when that is a rolled-back one.
+
+Not every release that goes back is listed:
+
+- A `commit_stuck` rollback (see [below](#rollback-rules-that-write-no-block)) writes no entry. It
+  holds `failure`, and after `resume` the same commit is picked up again.
+- A rollback by hand (`gremion-rollback`, then `adopt --re-adopt`) writes no entry either, and
+  `adopt` leaves the holds as they are. Run `gremion-cd hold` first, and `resume` only when the
+  newer commits of `main` may be released again.
 
 ### What release-now waives
 
@@ -395,7 +437,7 @@ The rule is the reason a block was written; `status` lists the open ones.
 | Rule | Written when |
 |---|---|
 | `proof_end` | a proof release's window ended clean (the hold is `proof`) |
-| `commit_stuck` | a release that had begun to switch but was not committed was taken back, with no block and no hold. The causes: steps 1 to 5 of the commit point did not finish within `CD_COMMIT_MAX_MIN`; the watch loop itself failed (not a verdict on the release); the commit stage failed before step 5 or ended without a commit point; a stage reached its third attempt after the switch began; a restart found the switch, commit or reconcile stage unfinished before the commit point; a pre-switch end was asked for after the switch began (a fault of the caller, which the driver turns into this rollback) |
+| `commit_stuck` | a release that had begun to switch but was not committed was taken back, with no block and the hold `failure`. The causes: steps 1 to 5 of the commit point did not finish within `CD_COMMIT_MAX_MIN`; the watch loop itself failed (not a verdict on the release); the commit stage failed before step 5 or ended without a commit point; a stage reached its third attempt after the switch began; a restart found the switch, commit or reconcile stage unfinished before the commit point; a pre-switch end was asked for after the switch began (a fault of the caller, which the driver turns into this rollback) |
 
 ## Kill switch
 
@@ -581,7 +623,8 @@ is live. The enable catch-up of the new image does not help on the old colour.
 A rollback that is asked for a committed release is refused for every rule except
 `manual_rollback`, with nothing touched. After the commit point `gremion-cd rollback` goes back one
 release and only when `previous` is startable; otherwise use `gremion-rollback` by hand, then
-`gremion-cd adopt --re-adopt --reason TEXT`.
+`gremion-cd adopt --re-adopt --reason TEXT`. A rollback by hand writes no block: set
+`gremion-cd hold` first (see [After a rollback](#after-a-rollback)).
 
 **The watch rules.** Each sample checks the public `/readyz` through the real edge, the internal
 `/readyz` of the new colour (ready, the right colour and release, and not more customers not ready

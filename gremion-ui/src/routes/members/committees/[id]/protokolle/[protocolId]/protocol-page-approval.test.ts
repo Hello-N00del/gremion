@@ -4,7 +4,7 @@
 // record of who submitted and who approved is shown. The page only reflects what the load
 // computed (the publish route decides).
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { render, screen } from '@testing-library/svelte'
+import { render, screen, fireEvent } from '@testing-library/svelte'
 
 const viewer = vi.hoisted(() => ({ roles: ['council-admin'] as string[] }))
 vi.mock('$app/stores', async () => {
@@ -49,6 +49,16 @@ const data = (status: 'submitted' | 'published', approval: Approval) => ({
 
 const submittedBy = { name: 'Anna Beispiel', at: '2026-06-22T08:30:00.000Z' }
 
+// The approval is offered below the preview of what becomes public (protocol-page-preview.test.ts).
+async function openPreview() {
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+    hash: 'h1', title: 'Sitzung', meetingDate: '2026-06-21', bodyIsPublic: true, html: '<p>Text</p>', hasPdf: false,
+    resolutions: [],
+  }))))
+  await fireEvent.click(screen.getByRole('button', { name: 'Vorschau ansehen' }))
+  await screen.findByTestId('public-preview')
+}
+
 afterEach(() => {
   viewer.roles = ['council-admin']
 })
@@ -68,7 +78,7 @@ describe('protocol page: publishing needs a second person', () => {
     expect(screen.queryByTestId('no-second-approver')).toBeNull()
   })
 
-  it('offers an eligible second person "Freigeben und veröffentlichen"', () => {
+  it('offers an eligible second person "Freigeben und veröffentlichen"', async () => {
     render(Page, {
       props: {
         data: data('submitted', {
@@ -76,11 +86,12 @@ describe('protocol page: publishing needs a second person', () => {
         }) as never,
       },
     })
+    await openPreview()
     expect(screen.getByRole('button', { name: 'Freigeben und veröffentlichen' })).toBeTruthy()
     expect(screen.queryByText('Wartet auf Freigabe durch eine zweite Person')).toBeNull()
   })
 
-  it('offers a voting member who is not an admin the approval button too', () => {
+  it('offers a voting member who is not an admin the approval button too', async () => {
     viewer.roles = ['member']
     render(Page, {
       props: {
@@ -89,6 +100,7 @@ describe('protocol page: publishing needs a second person', () => {
         }) as never,
       },
     })
+    await openPreview()
     expect(screen.getByRole('button', { name: 'Freigeben und veröffentlichen' })).toBeTruthy()
   })
 
