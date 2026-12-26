@@ -1,6 +1,10 @@
 // What the result of an ended poll with an action leads to. Pure: the caller counts with tallyPoll, the
 // same count as the card shows, and says what time it is.
+import { END_BEFORE_START_MS } from '$lib/components/messaging/poll-meeting'
 import type { PollResult } from '../polls/poll-tally'
+
+// The form says the same margin before it sends, so it is kept with the form.
+export { END_BEFORE_START_MS }
 
 /** What the creator of the poll chose, by answer id. A date is an instant with its offset or Z. */
 export type PollActionPlan =
@@ -16,6 +20,9 @@ export type PollDecision =
   | { result: 'too_few' | 'tie' | 'no_task' }
 
 const MIN_VOTERS = 2
+
+/** A row falls due this long after the end of its poll, so that votes of the last second are in. */
+export const RUN_DELAY_SECONDS = 30
 
 function startOf(plan: Extract<PollActionPlan, { kind: 'meeting' }>, answerId: string): number {
   const at = Date.parse(plan.starts[answerId] ?? '')

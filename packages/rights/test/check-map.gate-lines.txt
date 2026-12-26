@@ -110,6 +110,7 @@ gremion-ui/src/routes/api/protocols/[id]/+server.ts#PATCH:PATCH:1 | if (!hasRole
 gremion-ui/src/routes/api/protocols/[id]/+server.ts#DELETE:DELETE:1 | const isAdmin = hasRole(user.roles, Role.CouncilAdmin)
 gremion-ui/src/routes/api/protocols/[id]/action-items/+server.ts#fn:requireAdmin:1 | if (!hasRole(user.roles, Role.CouncilAdmin)) throw error(403, m['api.adminsOnly']())
 gremion-ui/src/routes/api/protocols/[id]/action-items/[itemId]/+server.ts#fn:requireAdmin:1 | if (!hasRole(user.roles, Role.CouncilAdmin)) throw error(403, m['api.adminsOnly']())
+gremion-ui/src/lib/server/protocols/public-preview-access.ts#fn:requirePreviewableProtocol:1 | const isAdmin = hasRole(user.roles, Role.CouncilAdmin)
 gremion-ui/src/routes/api/protocols/[id]/publish/+server.ts#POST:POST:1 | const isAdmin = hasRole(user.roles, Role.CouncilAdmin)
 gremion-ui/src/routes/api/protocols/[id]/resolutions/+server.ts#fn:requireAdmin:1 | if (!hasRole(user.roles, Role.CouncilAdmin)) throw error(403, m['api.adminsOnly']())
 gremion-ui/src/routes/api/protocols/[id]/resolutions/[resId]/+server.ts#fn:requireAdmin:1 | if (!hasRole(user.roles, Role.CouncilAdmin)) throw error(403, m['api.adminsOnly']())
@@ -195,6 +196,7 @@ modules/handover/app/lib/server/handover/screen-actions.ts#fn:sessionOf:1 | lega
 modules/handover/app/lib/server/handover/track-screens.ts#fn:screenLoad:1 | legacy: Role.Member,
 modules/handover/app/lib/server/handover/tracks-route.ts#fn:guarded:1 | legacy: Role.Member,
 modules/messaging/app/lib/server/messages/auto-join.ts#fn:autoJoinOwnUnitRooms:1 | { right: 'messages.use', scope: 'customer', legacy: Role.Member, site: 'modules/messaging/app/lib/server/messages/auto-join.ts#fn:autoJoinOwnUnitRooms:1', module: 'messaging' },
+modules/messaging/app/lib/server/messages/poll-actions/target.ts#fn:meetingTarget:1 | if (!hasRole(user.roles, Role.Member)) return { refused: 'forbidden' }
 modules/messaging/app/routes/api/messages/rooms/+server.ts#POST:POST:1 | if (!hasRole(user.roles, Role.CouncilAdmin)) {
 modules/messaging/app/routes/api/messages/rooms/[roomId]/+server.ts#PATCH:PATCH:1 | if (!hasRole(user.roles, Role.CouncilAdmin)) {
 modules/messaging/app/routes/api/messages/rooms/[roomId]/+server.ts#DELETE:DELETE:1 | if (!hasRole(user.roles, Role.ITAdmin)) {

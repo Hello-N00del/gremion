@@ -19,7 +19,7 @@ export const GET: RequestHandler = async (event) => {
 
     const data = await mc.getPoll(accessToken, roomId, eventId)
     if (!data) return refuse(404, 'not_found')
-    const result = await buildPollResult(data, userId, roomId)
+    const result = await buildPollResult(data, userId, roomId, eventId)
     return json({ success: true, data: result }, { headers: { 'Cache-Control': 'no-store' } })
   } catch (err) {
     return chatFailure(err)

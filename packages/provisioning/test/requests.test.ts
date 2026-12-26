@@ -4,7 +4,18 @@
 // enable list against the catalogue and the deny set); a kind without a
 // handler is refused naming its owner; args.slug must be the request's slug.
 import { describe, expect, it } from 'vitest'
-import { HANDLED_KINDS, KIND_OWNER, REQUEST_KINDS, modulesToEnable, verifyRequestArgs, verifyEnableLoaded, type RequestEnvelope } from '../src/index.ts'
+import {
+  checkStructure,
+  DEFAULT_STRUCTURE_KINDS,
+  HANDLED_KINDS,
+  KIND_OWNER,
+  REQUEST_KINDS,
+  modulesToEnable,
+  verifyRequestArgs,
+  verifyEnableLoaded,
+  type RequestEnvelope,
+  type VerifyContext,
+} from '../src/index.ts'
 
 const OPERATOR = '5b8e0a52-2f9f-4b46-9e3a-0b5c7f1a2d33'
 const CATALOGUE = ['board', 'calendar', 'content', 'finance', 'publishing', 'vault', 'votes']
@@ -141,6 +152,106 @@ describe('create args', () => {
       verdict: 'refused',
       reason: expect.stringMatching(/dpia\.votes\.reason_codes/),
     })
+  })
+})
+
+describe('a create with a structure', () => {
+  const asked: Array<{ structure: unknown; enable: readonly string[] }> = []
+  const context: NonNullable<VerifyContext['structureContext']> = (structure, enable) => {
+    asked.push({ structure, enable })
+    if ((structure as { start?: unknown }).start === 'nowhere') return null
+    return { kinds: DEFAULT_STRUCTURE_KINDS, messaging: enable.includes('messaging'), files: enable.includes('files') }
+  }
+  const catalogue = [...CATALOGUE, 'files', 'messaging']
+  const verifyTree = (args: Record<string, unknown>) => verifyRequestArgs(env({ args: createArgs(args) }), { catalogueIds: catalogue, disabledIds: DISABLED, structureContext: context })
+  const tree = (over: Record<string, unknown> = {}) => ({
+    start: null,
+    units: [
+      { name: 'Stadtrat', kind: 'council', parent: null },
+      { name: '  Haupt\u0061\u0308mter   und  Finanzen ', kind: 'committee', parent: 0 },
+    ],
+    offices: [{ unit: 1, title: ' Vorsitz ', by: 'election' }],
+    ...over,
+  })
+
+  it('without one (absent or null) the verified args are, byte for byte, those of a create that knows no structure', () => {
+    const today =
+      '{"slug":"musterstadt","host":"rat.musterstadt.example","itAdmin":"it@musterstadt.example","councilAdmin":"rat@musterstadt.example","bodyName":"Stadtrat","brand":{"product":"Ratsportal","orgShort":"MS"},"enable":["calendar","votes"],"dpia":{}}'
+    for (const over of [{}, { structure: null }, { structure: undefined }]) {
+      const r = verifyTree(over)
+      expect(r.verdict).toBe('ok')
+      expect(JSON.stringify((r as { args: unknown }).args)).toBe(today)
+    }
+  })
+
+  it('is carried in its normal form, bodyName is the top unit, and what is carried passes the same rules unchanged', () => {
+    asked.length = 0
+    const r = verifyTree({ structure: tree(), bodyName: '  Stadtrat ' })
+    expect(r.verdict).toBe('ok')
+    const args = (r as { args: { bodyName: string; structure: unknown } }).args
+    expect(args.bodyName).toBe('Stadtrat')
+    expect(args.structure).toMatchObject({
+      start: null,
+      units: [
+        { name: 'Stadtrat', kind: 'council', parent: null, visibility: 'all_members', room: false, folder: false },
+        { name: 'Haupt\u00e4mter und Finanzen', kind: 'committee', parent: 0, authority: 'deciding', childTerm: null, kindLabel: null },
+      ],
+      offices: [{ unit: 1, title: 'Vorsitz', by: 'election' }],
+    })
+    // the container checks the file it is given once more: what it gets has to pass, and to stay as it is
+    const sent = JSON.parse(JSON.stringify(args.structure)) as unknown
+    expect(checkStructure(sent, { kinds: DEFAULT_STRUCTURE_KINDS, messaging: false, files: false })).toEqual({ ok: true, structure: sent })
+    // the context is asked with the request's own structure and the checked enable list
+    expect(asked).toEqual([{ structure: tree(), enable: ['calendar', 'votes'] }])
+  })
+
+  it('a bodyName written with other spaces than the top unit is carried as the name of the top unit', () => {
+    const units = [{ name: 'Rat der  Stadt', kind: 'council', parent: null }]
+    const r = verifyTree({ structure: tree({ units, offices: [] }), bodyName: 'Rat  der Stadt' })
+    // phase A creates the first body from bodyName, so it gets the spelling the structure step looks for
+    expect(r).toMatchObject({ verdict: 'ok', args: { bodyName: 'Rat der Stadt', structure: { units: [{ name: 'Rat der Stadt' }] } } })
+  })
+
+  it('a room needs chat and a folder needs files among the modules of this request', () => {
+    const units = [{ name: 'Stadtrat', kind: 'council', parent: null, room: true, folder: true }]
+    const structure = tree({ units, offices: [] })
+    expect(verifyTree({ structure })).toEqual({
+      verdict: 'refused',
+      reason: 'structure refused (positions count from 0): unit 0 room_without_chat; unit 0 folder_without_files',
+    })
+    expect(verifyTree({ structure, enable: ['files', 'messaging'] })).toMatchObject({ verdict: 'ok', args: { structure: { units: [{ room: true, folder: true }] } } })
+  })
+
+  it('a tree that breaks a rule is refused by code and position, never by name', () => {
+    const units = [
+      { name: 'Stadtrat', kind: 'council', parent: null },
+      { name: 'Bauamt', kind: 'committee', parent: 0 },
+      { name: 'bauamt', kind: 'committee', parent: 0 },
+    ]
+    const r = verifyTree({ structure: tree({ units, offices: [{ unit: 1, title: '-Leitung', by: 'election' }] }) })
+    expect(r).toEqual({ verdict: 'refused', reason: 'structure refused (positions count from 0): unit 2 name_twice; office 0 title_dash' })
+    expect(verifyTree({ structure: tree({ units: [] }) })).toEqual({ verdict: 'refused', reason: 'structure refused (positions count from 0): unit_count' })
+    expect(verifyTree({ structure: 'Stadtrat' })).toEqual({ verdict: 'refused', reason: 'structure refused (positions count from 0): shape' })
+  })
+
+  it.each([
+    ['absent', undefined],
+    ['null', null],
+    ['another one', 'Gemeinderat'],
+    ['another spelling', 'STADTRAT'],
+  ])('bodyName %s is refused: it names the first body, which is the top unit', (_name, bodyName) => {
+    expect(verifyTree({ structure: tree(), bodyName })).toEqual({ verdict: 'refused', reason: 'bodyName must be the name of the top unit of the structure' })
+  })
+
+  it('an unknown starting point is refused, and so is a structure where nothing can check it', () => {
+    expect(verifyTree({ structure: tree({ start: 'nowhere' }) })).toEqual({ verdict: 'refused', reason: 'structure refused: this build holds no starting point of that id' })
+    expect(verify(env({ args: createArgs({ structure: tree() }) }))).toEqual({ verdict: 'refused', reason: 'structure cannot be checked here' })
+  })
+
+  it('a create that is refused for something else is refused for that, without asking for the structure context', () => {
+    asked.length = 0
+    expect(verifyTree({ structure: tree(), enable: ['nosuchmodule'] })).toMatchObject({ verdict: 'refused', reason: expect.stringMatching(/not in the catalogue/) })
+    expect(asked).toEqual([])
   })
 })
 
