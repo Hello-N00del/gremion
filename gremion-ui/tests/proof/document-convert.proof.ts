@@ -56,13 +56,14 @@ function strings(object: PDFObject | undefined, into: string[]) {
   else if (object instanceof PDFStream) strings(object.dict, into)
 }
 
-/** The four places of a PDF, each as one text to search. */
-async function readPdf(pdf: Buffer, name: string): Promise<string[]> {
-  const file = join(out, `${name}.pdf`)
-  writeFileSync(file, pdf)
-  const tool = (command: string, args: string[]) => execFileSync(command, args, { encoding: 'utf8' })
-  const text = tool('pdftotext', ['-enc', 'UTF-8', file, '-'])
-  const properties = [[], ['-meta'], ['-custom']].map((more) => tool('pdfinfo', ['-enc', 'UTF-8', ...more, file])).join('\n')
+type Attempt = <T>(what: string, call: () => T | Promise<T>) => Promise<T | undefined>
+/** One place of a PDF as one text to search; `whole` is false when a reading of it failed. */
+interface Place {
+  text: string
+  whole: boolean
+}
+
+async function linkTargets(pdf: Buffer): Promise<string> {
   const document = await PDFDocument.load(pdf, { updateMetadata: false })
   const links: string[] = []
   for (const page of document.getPages()) {
@@ -74,15 +75,44 @@ async function readPdf(pdf: Buffer, name: string): Promise<string[]> {
       strings(annotation.lookup(PDFName.of('Dest')), links)
     }
   }
+  return links.join('\n')
+}
+
+async function allStrings(pdf: Buffer): Promise<string> {
+  const document = await PDFDocument.load(pdf, { updateMetadata: false })
   const all: string[] = []
   for (const [, object] of document.context.enumerateIndirectObjects()) strings(object, all)
-  return [text, properties, links.join('\n'), all.join('\n')].map(flat)
+  return all.join('\n')
+}
+
+/** The four places of a PDF: text, properties, link targets, every string. Each reading fails on its own. */
+async function readPdf(pdf: Buffer, name: string, attempt: Attempt): Promise<Place[]> {
+  const file = join(out, `${name}.pdf`)
+  writeFileSync(file, pdf)
+  const tool = (command: string, args: string[]) => execFileSync(command, args, { encoding: 'utf8' })
+  const place = async (what: string, ...readings: Array<() => string | Promise<string>>): Promise<Place> => {
+    const texts: string[] = []
+    let whole = true
+    for (const reading of readings) {
+      const text = await attempt(`${name} ${what}`, reading)
+      if (text === undefined) whole = false
+      else texts.push(text)
+    }
+    return { text: flat(texts.join('\n')), whole }
+  }
+  const info = [[], ['-meta'], ['-custom']].map((more) => () => tool('pdfinfo', ['-enc', 'UTF-8', ...more, file]))
+  return [
+    await place('text', () => tool('pdftotext', ['-enc', 'UTF-8', file, '-'])),
+    await place('properties', ...info),
+    await place('links', () => linkTargets(pdf)),
+    await place('strings', () => allStrings(pdf))
+  ]
 }
 
 /** Runs one document through the three calls and records its rows. */
 async function record(name: string, source: Source) {
   const errors: string[] = []
-  const attempt = async <T>(what: string, call: () => T | Promise<T>): Promise<T | undefined> => {
+  const attempt: Attempt = async <T>(what: string, call: () => T | Promise<T>) => {
     try {
       return await call()
     } catch (err) {
@@ -95,9 +125,9 @@ async function record(name: string, source: Source) {
   const html = await attempt('HTML', () => convertOdtToHtml(source.odt))
   if (html !== undefined) writeFileSync(join(out, `case-${name}.html`), html)
   const plainFile = await attempt('PDF', () => convertOdtToPdf(source.odt))
-  const plain = plainFile && (await attempt('reading the PDF', () => readPdf(plainFile, `case-${name}`)))
+  const plain = plainFile && (await readPdf(plainFile, `case-${name}`, attempt))
   const optionsFile = await attempt('PDF with options', () => pdfWithOptions(source.odt))
-  const withOptions = optionsFile && (await attempt('reading the PDF with options', () => readPdf(optionsFile, `case-${name}-options`)))
+  const withOptions = optionsFile && (await readPdf(optionsFile, `case-${name}-options`, attempt))
 
   const entries = unzip(source.odt).map(([, data]) => data.toString('utf8'))
   const inFile = flat(entries.map((e) => `${decode(e)}\n${decode(e.replace(/<[^>]*>/g, ''))}`).join('\n'))
@@ -106,8 +136,8 @@ async function record(name: string, source: Source) {
   const missing: string[] = []
   for (const word of source.words) {
     const inHtml = inPage === undefined ? 'error' : inPage.includes(word) ? 'text' : inMarkup!.includes(word) ? 'markup' : '-'
-    const inPdf = (places: string[] | undefined) =>
-      [0, 1, 2, 3].map((i) => (places === undefined ? 'error' : places[i].includes(word) ? 'yes' : '-'))
+    const inPdf = (places: Place[] | undefined) =>
+      [0, 1, 2, 3].map((i) => (places?.[i].text.includes(word) ? 'yes' : places?.[i].whole ? '-' : 'error'))
     const first = inPdf(plain)
     const second = inPdf(withOptions)
     rows.push([name, word, inFile.includes(word) ? 'yes' : '-', inHtml, ...first, ...second])
