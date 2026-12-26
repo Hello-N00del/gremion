@@ -1,0 +1,334 @@
+name: Proof of a customer created with committees
+
+# TEMPORARY, never merged: it lives on proof/structure* branches only. It lays out
+# the pooled stack on a scratch engine and runs the customer phases of
+# test/host/integration/customer-provision-proof.sh: the two customers without a
+# tree as before, then one whose create request carries committees and offices
+# (refused when broken, stopped once after the structure step, repeated, read back
+# from its database, resent when live). No job of ci.yml runs this.
+# Every value is generated on the runner for this run; nothing is uploaded.
+on:
+  push:
+    branches: ['proof/structure*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: proof-structure-${{ github.ref }}
+  cancel-in-progress: true
+
+# `shell: bash` is `bash -eo pipefail`; the implicit shell has no pipefail.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # ──────────────────────────────────────────────────────────────────────────
+  # Three customers created on a scratch pooled stack, by the host's own tools
+  # ──────────────────────────────────────────────────────────────────────────
+  # The phases run as root, as both proof scripts ask for on Linux; `env` puts
+  # HOME and PATH back, which sudo resets. One step per phase, so that the log
+  # names the phase that fails. A later phase runs when what it needs is there,
+  # not only when every check before it was green: one run shows as much as it can.
+  structure:
+    name: "Proof: a customer with committees on a scratch stack"
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      POOLED_CUSTOMER: "1"
+      GREMION_EXECUTOR_HOST: proof-runner
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      # node alone, no install: the proof's judges use built-ins only.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          node-version: 26
+
+      # The scratch root lies OUTSIDE the checkout: the checkout is the release
+      # tree here, and gremion-tenant refuses a tenant secrets directory inside it.
+      # The image tag is named, so the images are the ones built below (the build
+      # phase would also build the module services, which this stack never starts).
+      - name: Name the scratch stack and make room for its images
+        run: |
+          stack="t040-${GITHUB_SHA:0:8}"
+          {
+            echo "POOLED_STACK=${stack}"
+            echo "POOLED_IMAGE_TAG=${stack}"
+            echo "POOLED_OUT=${RUNNER_TEMP}/proof/pooled/${stack}"
+            echo "POOLED_ENV_DIR=${RUNNER_TEMP}/proof/pooled/${stack}/env"
+            echo "PROOF_OUT=${RUNNER_TEMP}/proof/customer/t043-${GITHUB_SHA:0:8}"
+          } >> "$GITHUB_ENV"
+          # The runner's sudo ignores -E, so the settings of this job are named one by one.
+          cat > "$RUNNER_TEMP/asroot" <<'SH'
+          #!/usr/bin/env bash
+          args=()
+          while IFS= read -r name; do args+=("${name}=${!name}"); done < <(compgen -e | grep -E '^(HOME|PATH|RUNNER_TEMP|(POOLED|PROOF|GREMION)_[A-Z0-9_]+)$')
+          exec sudo env "${args[@]}" "$@"
+          SH
+          chmod 755 "$RUNNER_TEMP/asroot"
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gettext-base jq
+          # git runs as root in this checkout (the HEAD pin, the release tip)
+          sudo git config --system --add safe.directory "$GITHUB_WORKSPACE"
+          docker version --format 'docker {{.Server.Version}}'
+          docker compose version
+          df -h /
+
+      - name: "Pooled stack: prepare"
+        timeout-minutes: 15
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/pooled-stack-proof.sh prepare
+
+      # The generated scratch credentials never show in this log, whatever a later
+      # step prints. Paths (TENANT_SECRETS_DIR) are no credentials.
+      - name: Mask the scratch credentials
+        run: |
+          n=0
+          while IFS= read -r value; do
+            echo "::add-mask::${value}"
+            n=$(( n + 1 ))
+          done < <(sudo sh -c 'cat "$1"/*.env' _ "$POOLED_ENV_DIR" | sed -nE 's/^[A-Z0-9_]*(PASSWORD|SECRET|API_KEY)[A-Z0-9_]*=([^/"].{15,})$/\2/p' | sort -u)
+          echo "masked ${n} value(s)"
+          (( n > 0 ))
+
+      - name: "Pooled stack: names"
+        timeout-minutes: 5
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/pooled-stack-proof.sh names
+
+      # state-up starts with --pull never and no phase pulls: a fresh engine has
+      # none of the pinned images.
+      - name: Pull the pinned images of the state and mail projects
+        timeout-minutes: 15
+        run: |
+          "$RUNNER_TEMP/asroot" docker compose --env-file "$POOLED_ENV_DIR/state.env" pull --quiet --ignore-buildable
+          cd infra/host/mail || exit 1
+          "$RUNNER_TEMP/asroot" docker compose --env-file "$POOLED_ENV_DIR/mail.env" pull --quiet
+
+      - name: Build the state images (legal, vector, fallback)
+        timeout-minutes: 15
+        run: bash "$RUNNER_TEMP/asroot" docker compose --env-file "$POOLED_ENV_DIR/state.env" build
+
+      # One at a time: four Node builds at once do not fit the runner's memory.
+      # tenant-create runs the gremion-migrate image, kernel-api-migrate the
+      # kernel-api one.
+      - name: Build the app images this proof starts
+        timeout-minutes: 50
+        run: |
+          for service in gremion-ui migrate gremion-public control-panel kernel-api; do
+            echo "::group::build ${service}"
+            "$RUNNER_TEMP/asroot" docker compose --env-file "$POOLED_ENV_DIR/app-blue.env" --profile '*' build "$service"
+            echo "::endgroup::"
+          done
+          df -h /
+
+      - name: "Pooled stack: state-up"
+        timeout-minutes: 10
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/pooled-stack-proof.sh state-up
+
+      - name: "Pooled stack: state-wait"
+        id: state_wait
+        timeout-minutes: 15
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/pooled-stack-proof.sh state-wait
+
+      - name: "Pooled stack: pgbouncer-routed"
+        if: ${{ !cancelled() && steps.state_wait.outcome == 'success' }}
+        timeout-minutes: 5
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/pooled-stack-proof.sh pgbouncer-routed
+
+      - name: "Pooled stack: app-up blue"
+        id: app_up
+        if: ${{ !cancelled() && steps.state_wait.outcome == 'success' }}
+        timeout-minutes: 15
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/pooled-stack-proof.sh app-up blue
+
+      - name: "Pooled stack: app-wait blue"
+        if: ${{ !cancelled() && steps.app_up.outcome == 'success' }}
+        timeout-minutes: 10
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/pooled-stack-proof.sh app-wait blue
+
+      # aux-up would also start the ops project (monitoring), which no customer
+      # phase needs: the mail project alone, by the same command.
+      - name: "Pooled stack: the mail project"
+        id: mail_up
+        if: ${{ !cancelled() && steps.app_up.outcome == 'success' }}
+        timeout-minutes: 5
+        working-directory: infra/host/mail
+        run: bash "$RUNNER_TEMP/asroot" docker compose --env-file "$POOLED_ENV_DIR/mail.env" up -d --pull never
+
+      - name: "Pooled stack: mail-roles"
+        id: mail_roles
+        if: ${{ !cancelled() && steps.mail_up.outcome == 'success' }}
+        timeout-minutes: 10
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/pooled-stack-proof.sh mail-roles
+
+      - name: "Pooled stack: mail-realm"
+        id: mail_realm
+        if: ${{ !cancelled() && steps.mail_roles.outcome == 'success' }}
+        timeout-minutes: 5
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/pooled-stack-proof.sh mail-realm
+
+      - name: customer-layout
+        id: layout
+        if: ${{ !cancelled() && steps.mail_realm.outcome == 'success' }}
+        timeout-minutes: 5
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/customer-provision-proof.sh customer-layout
+
+      - name: customer-before
+        id: before
+        if: ${{ !cancelled() && (steps.layout.outcome == 'success' || steps.layout.outcome == 'failure') }}
+        timeout-minutes: 5
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/customer-provision-proof.sh customer-before
+
+      - name: customer-init
+        id: init
+        if: ${{ !cancelled() && steps.before.outcome == 'success' }}
+        timeout-minutes: 15
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/customer-provision-proof.sh customer-init
+
+      # An installation runs init twice: before the first customer, and again later. It must take its own roles again.
+      - name: init again, before the first customer
+        if: ${{ !cancelled() && steps.init.outcome == 'success' }}
+        timeout-minutes: 10
+        run: |
+          log="$RUNNER_TEMP/init-again.log"
+          rc=0
+          "$RUNNER_TEMP/asroot" "GREMION_ROOT=$POOLED_OUT/root" "GREMION_RELEASE_DIR=$GITHUB_WORKSPACE" TENANT_DNS_PREFLIGHT=off \
+            GREMION_PRODUCTION_STACK=none bash infra/host/bin/gremion-tenant init --panel-origin https://panel.proof.test > "$log" 2>&1 || rc=$?
+          echo "init again: exit $rc, PRECONDITION lines: $(grep -c PRECONDITION "$log" || true)"
+          if [ "$rc" -ne 0 ]; then
+            tail -n 30 "$log" | sed -E -e 's#://[^/@[:space:]]+@#://***@#g' -e 's/((password|passwd|secret|token|api_?key)[A-Za-z0-9_]*["'\'']?[[:space:]]*[=:][[:space:]]*)[^[:space:],}]+/\1***/Ig'
+          fi
+          exit "$rc"
+
+      - name: customer-create-refuse
+        if: ${{ !cancelled() && steps.init.outcome == 'success' }}
+        timeout-minutes: 10
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/customer-provision-proof.sh customer-create-refuse
+
+      - name: customer-create-x
+        id: create_x
+        if: ${{ !cancelled() && steps.init.outcome == 'success' }}
+        timeout-minutes: 25
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/customer-provision-proof.sh customer-create-x
+
+      - name: customer-create-y
+        id: create_y
+        if: ${{ !cancelled() && steps.init.outcome == 'success' }}
+        timeout-minutes: 25
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/customer-provision-proof.sh customer-create-y
+
+      # also after a failed create: it then shows how far the creation came
+      - name: customer-create-check
+        if: ${{ !cancelled() && steps.init.outcome == 'success' }}
+        timeout-minutes: 15
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/customer-provision-proof.sh customer-create-check
+
+      - name: customer-rerun
+        if: ${{ !cancelled() && steps.create_x.outcome == 'success' }}
+        timeout-minutes: 20
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/customer-provision-proof.sh customer-rerun
+
+      - name: customer-roster-repeat
+        if: ${{ !cancelled() && steps.create_x.outcome == 'success' }}
+        timeout-minutes: 15
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/customer-provision-proof.sh customer-roster-repeat
+
+      # An installation runs init twice: before the first customer, and again later. It must take its own roles again.
+      - name: init again, with both customers there
+        if: ${{ !cancelled() && steps.create_y.outcome == 'success' }}
+        timeout-minutes: 10
+        run: |
+          log="$RUNNER_TEMP/init-again.log"
+          rc=0
+          "$RUNNER_TEMP/asroot" "GREMION_ROOT=$POOLED_OUT/root" "GREMION_RELEASE_DIR=$GITHUB_WORKSPACE" TENANT_DNS_PREFLIGHT=off \
+            GREMION_PRODUCTION_STACK=none bash infra/host/bin/gremion-tenant init --panel-origin https://panel.proof.test > "$log" 2>&1 || rc=$?
+          echo "init again: exit $rc, PRECONDITION lines: $(grep -c PRECONDITION "$log" || true)"
+          if [ "$rc" -ne 0 ]; then
+            tail -n 30 "$log" | sed -E -e 's#://[^/@[:space:]]+@#://***@#g' -e 's/((password|passwd|secret|token|api_?key)[A-Za-z0-9_]*["'\'']?[[:space:]]*[=:][[:space:]]*)[^[:space:],}]+/\1***/Ig'
+          fi
+          exit "$rc"
+
+      # A third customer, after the checks that count what proof-x alone gained.
+      - name: customer-structure-refuse
+        if: ${{ !cancelled() && steps.init.outcome == 'success' }}
+        timeout-minutes: 10
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/customer-provision-proof.sh customer-structure-refuse
+
+      - name: customer-structure-stop
+        id: structure_stop
+        if: ${{ !cancelled() && steps.init.outcome == 'success' }}
+        timeout-minutes: 25
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/customer-provision-proof.sh customer-structure-stop
+
+      - name: customer-structure-repeat
+        id: structure_repeat
+        if: ${{ !cancelled() && (steps.structure_stop.outcome == 'success' || steps.structure_stop.outcome == 'failure') }}
+        timeout-minutes: 25
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/customer-provision-proof.sh customer-structure-repeat
+
+      - name: customer-structure-check
+        if: ${{ !cancelled() && (steps.structure_repeat.outcome == 'success' || steps.structure_repeat.outcome == 'failure') }}
+        timeout-minutes: 15
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/customer-provision-proof.sh customer-structure-check
+
+      - name: customer-structure-rerun
+        if: ${{ !cancelled() && (steps.structure_repeat.outcome == 'success' || steps.structure_repeat.outcome == 'failure') }}
+        timeout-minutes: 20
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/customer-provision-proof.sh customer-structure-rerun
+
+      # The proof writes one line per finished call into its run log. A phase that
+      # was skipped, died or ran no check has no green line, and that is a failure.
+      - name: Every customer phase ran and was green
+        if: ${{ !cancelled() }}
+        run: |
+          log="$PROOF_OUT/ledger/run.log"
+          sudo cat "$log" || echo "no run log: no customer phase finished"
+          missing=0
+          for phase in customer-layout customer-before customer-init customer-create-refuse customer-create-x \
+                       customer-create-y customer-create-check customer-rerun customer-roster-repeat \
+                       customer-structure-refuse customer-structure-stop customer-structure-repeat \
+                       customer-structure-check customer-structure-rerun; do
+            if sudo grep -qE " phases \[${phase}\] checks=[1-9][0-9]* RED=0$" "$log" 2>/dev/null; then echo "ok   ${phase}"
+            else echo "FAIL ${phase}: no green record"; missing=1; fi
+          done
+          exit "$missing"
+
+      # Never an environment, never an env file: container states, log tails and the
+      # executor's own audit trail (it withholds credential lines itself), with
+      # anything that still looks like a credential masked.
+      - name: Containers, log tails and the outcome of the requests
+        if: ${{ always() }}
+        timeout-minutes: 5
+        run: |
+          set +e
+          mask() {
+            sed -E -e 's#://[^/@[:space:]]+@#://***@#g' \
+                   -e 's/((password|passwd|secret|token|api_?key)[A-Za-z0-9_]*["'\'']?[[:space:]]*[=:][[:space:]]*)[^[:space:],}]+/\1***/Ig'
+          }
+          echo "::group::docker ps"
+          docker ps -a --format 'table {{.Names}}\t{{.Image}}\t{{.Status}}' | cut -c1-200
+          df -h /
+          free -m
+          echo "::endgroup::"
+          for id in $(docker ps -aq); do
+            state="$(docker inspect -f '{{.Name}} status={{.State.Status}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}} restarts={{.RestartCount}} health={{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$id")"
+            case "$state" in
+              *" status=running "*" restarts=0 health=healthy"|*" status=running "*" restarts=0 health=none") continue ;;
+            esac
+            echo "::group::log tail of ${state}"
+            docker logs --tail 60 "$id" 2>&1 | mask
+            echo "::endgroup::"
+          done
+          root="$POOLED_OUT/root"
+          echo "::group::the executor's requests (kind, customer, state, attempt, outcome)"
+          "$RUNNER_TEMP/asroot" "GREMION_ROOT=$root" "GREMION_RELEASE_DIR=$GITHUB_WORKSPACE" \
+            bash infra/host/bin/gremion-tenant requests 2>&1 | mask
+          echo "::endgroup::"
+          echo "::group::the executor's audit trail"
+          sudo tail -n 400 "$root/runtime/executor/audit.log" 2>&1 | mask
+          echo "::endgroup::"
+          exit 0
