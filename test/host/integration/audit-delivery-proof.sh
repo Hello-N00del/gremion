@@ -170,7 +170,7 @@ waiting() { outbox_q "$1" "$2" "SELECT count(*) FROM outbox WHERE status <> 'ok'
 leaf_compose() { # <colour> <compose args...>
     local c="$1" file password; shift
     file="$(croot)/etc/secrets/tenant-create/module_app_password_calendar"
-    password="$(tr -d '\r\n' < "$file" 2>/dev/null)" || password=""
+    password="$(tr -d '\r\n' 2>/dev/null < "$file")" || password=""
     [[ -n "$password" ]] || die "no module role password in ${file}: run audit-customers first"
     ( cd "$ROOT" && export CALENDAR_APP_PASSWORD="$password" \
         && docker compose --env-file "$(host_path "$PENV/app-${c}.env")" --profile calendar --profile content --profile newsletter "$@" \

@@ -421,6 +421,7 @@ every_phase_refuses() { # <POOLED_STACK> <pattern of the output>
         [ "$status" -eq 2 ] || { echo "$call: status $status: $output"; return 1; }
         [[ "$output" == *"FATAL: no module role password in $T/root/etc/secrets/tenant-create/module_app_password_calendar"* ]] \
             || { echo "$call: $output"; return 1; }
+        [[ "$output" != *"No such file"* ]] || { echo "$call: $output"; return 1; }
     done
     [ ! -e "$T/docker.log" ]
 }
