@@ -2,7 +2,7 @@
 // Tenancy D1 (§1.5) — HARDENING-3: a leaf callback selects its tenant by ID.
 //
 // ── The coupling this file removes ───────────────────────────────────────────
-// A leaf service (newsletter / content) identifies tenants by `x-tenant-id` +
+// A leaf service (newsletter / content / calendar) identifies tenants by `x-tenant-id` +
 // `x-tenant-slug`. It has no hostname of its own and no reason to know one. Yet
 // to reach a kernel callback it had to produce a `x-forwarded-host`, because the
 // element-0 resolver selects the tenant by looking that header up in
@@ -36,7 +36,8 @@
 //      `/api/internal/<leaf>/` inherits the trust by accident;
 //   2. `x-internal-auth` constant-time-matches the shared secret THAT ROUTE
 //      validates for itself (`INTERNAL_NEWSLETTER_SECRET` /
-//      `INTERNAL_CONTENT_SECRET`). Unset secret ⇒ no trust, ever;
+//      `INTERNAL_CONTENT_SECRET` / `INTERNAL_CALENDAR_SECRET`). Unset secret ⇒
+//      no trust, ever;
 //   3. `x-tenant-id` is present and UUID-shaped.
 //
 // Condition (2) is what makes this safe, and it is worth being precise about
@@ -46,7 +47,7 @@
 // selector — an external client would simply send `x-tenant-id: <victim>`. The
 // per-leaf internal secret is the opposite: the edge never injects it, no client
 // can obtain it, and the kernel already treats presenting it as "you are that
-// leaf" on these exact six routes.
+// leaf" on exactly these routes.
 //
 // Authority check — does the id path let a leaf do anything it could not do
 // before? No. A leaf holding `INTERNAL_NEWSLETTER_SECRET` could already invoke
@@ -57,7 +58,11 @@
 // it removes is real: a stale or moved host can no longer aim a callback at the
 // wrong tenant, because the host is no longer an input.
 //
-// Condition (1) is what keeps the blast radius at six routes: the leaf secret
+// The audit intake (/api/internal/leaf-audit/<service>) follows the same rule and
+// made the calendar service a third caller: each service's secret selects a
+// customer on its own intake path and writes that customer's audit rows there.
+//
+// Condition (1) is what keeps the blast radius at the listed routes: the leaf secret
 // selects a tenant ONLY on the callbacks it is the secret for. It cannot be used
 // to browse that tenant's app, because no other path consults this function.
 //
@@ -87,6 +92,10 @@ export const LEAF_CALLBACK_ROUTES: Readonly<Record<string, string>> = Object.fre
   '/api/internal/newsletter/link-base': 'INTERNAL_NEWSLETTER_SECRET',
   '/api/internal/content/portal-publish': 'INTERNAL_CONTENT_SECRET',
   '/api/internal/content/link-base': 'INTERNAL_CONTENT_SECRET',
+  // The audit intake, one path per service (events/leaf-audit.ts).
+  '/api/internal/leaf-audit/calendar': 'INTERNAL_CALENDAR_SECRET',
+  '/api/internal/leaf-audit/content': 'INTERNAL_CONTENT_SECRET',
+  '/api/internal/leaf-audit/newsletter': 'INTERNAL_NEWSLETTER_SECRET',
 })
 
 /** uuid shape — the same format-only regex the callback bodies use for ids. */
@@ -96,7 +105,7 @@ const TENANT_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9
  * Read a leaf secret from `process.env` and NOWHERE else.
  *
  * Deliberately NOT the `$env/dynamic/private`-first `readEnv` used elsewhere in
- * this trust family: the six handlers read `process.env.INTERNAL_*_SECRET`
+ * this trust family: the handlers read `process.env.INTERNAL_*_SECRET`
  * directly, and the whole point of condition (2) is that element-0's acceptance
  * is EXACTLY the handler's acceptance. Reading a second source could accept a
  * request the handler then rejects. (Under the Node adapter the two are the same

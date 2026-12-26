@@ -7,8 +7,20 @@
 
   let { data }: { data: PageData } = $props()
 
+  // The newsletter service's text for a send that left recipients waiting (RECIPIENTS_PENDING in its dispatch.ts).
+  const RECIPIENTS_PENDING = 'Not every recipient has been reached yet: send again in 15 minutes'
+
   let scheduledAt = $state('')
-  $effect(() => { scheduledAt = data.newsletter.scheduled_at ?? '' })
+  $effect(() => { scheduledAt = fieldTime(data.newsletter.scheduled_at) })
+
+  // A datetime-local field takes and gives the browser's own clock time, without a zone; the stored time has one.
+  function fieldTime(stored: string | null): string {
+    if (!stored) return ''
+    const at = new Date(stored)
+    const two = (n: number) => String(n).padStart(2, '0')
+    const day = `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}`
+    return `${day}T${two(at.getHours())}:${two(at.getMinutes())}`
+  }
   let error = $state('')
   let success = $state('')
 
@@ -61,7 +73,11 @@
   {/if}
   {#if data.newsletter.error}
     <div class="rounded-md border border-rust bg-rust-soft p-3 mb-4 text-sm text-rust-ink">
-      {$t('content.errorLastAttempt', { error: data.newsletter.error })}
+      {#if data.newsletter.error === RECIPIENTS_PENDING}
+        {$t('news.sendRecipientsPending')}
+      {:else}
+        {$t('content.errorLastAttempt', { error: data.newsletter.error })}
+      {/if}
     </div>
   {/if}
 

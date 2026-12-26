@@ -187,6 +187,21 @@ export async function claimNewsletterForSending(sql: Sql, id: number): Promise<b
 }
 
 /**
+ * Schedule a newsletter, unless it is being sent or was sent. The status check and the write are one
+ * statement, so a send that starts or finishes in between is not overwritten. False when refused.
+ */
+export async function scheduleNewsletter(sql: Sql, id: number, scheduledAt: string): Promise<boolean> {
+  const rows = await sql<{ id: number }[]>`
+    UPDATE newsletters
+    SET status = 'scheduled', scheduled_at = ${scheduledAt}
+    WHERE id = ${id}
+      AND status NOT IN ('sending', 'sent')
+    RETURNING id
+  `
+  return rows.length > 0
+}
+
+/**
  * G-017: reset newsletters that have been in 'sending' status longer than
  * `stuckMinutes` minutes (indicating the sender process crashed mid-send).
  * Sets status to 'failed' and returns the number of rows reset.

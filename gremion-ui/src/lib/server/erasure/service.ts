@@ -88,7 +88,7 @@ const identityErasureHook = createIdentityErasureHook({
 /**
  * True when the TENANT's own database holds data of the id: a membership, a role
  * (history), a caucus seat, a queued remove-op, an earlier erasure report of this
- * tenant, a person in the kernel model, or an invite. Used for a subject the realm
+ * tenant, a person in the kernel model, an invite, or a chat poll that waits to act. Used for a subject the realm
  * no longer holds (subject.ts, case 2).
  */
 export async function tenantHoldsSubjectData(sql: Sql, tenantId: string, subjectId: string): Promise<boolean> {
@@ -105,9 +105,13 @@ export async function tenantHoldsSubjectData(sql: Sql, tenantId: string, subject
       ) AS found`
     if (row!.found) return true
     if ((await kernelPersonOf(tx, tenantId, subjectId)) !== null) return true
-    if (!(await tableExists(tx, 'public', 'member_invite'))) return false
-    const [invite] = await tx<{ found: boolean }[]>`SELECT EXISTS (SELECT 1 FROM member_invite WHERE kc_user_id::text = ${subjectId}) AS found`
-    return invite!.found
+    if (await tableExists(tx, 'public', 'member_invite')) {
+      const [invite] = await tx<{ found: boolean }[]>`SELECT EXISTS (SELECT 1 FROM member_invite WHERE kc_user_id::text = ${subjectId}) AS found`
+      if (invite!.found) return true
+    }
+    if (!(await tableExists(tx, 'public', 'poll_action'))) return false
+    const [waiting] = await tx<{ found: boolean }[]>`SELECT EXISTS (SELECT 1 FROM poll_action WHERE created_by = ${subjectId}) AS found`
+    return waiting!.found
   })) as boolean
 }
 

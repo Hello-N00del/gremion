@@ -217,10 +217,20 @@ describe('ServiceCalendarClient — header forwarding', () => {
 
 describe('ServiceCalendarClient — error mapping', () => {
   it('getEvent returns null when leaf returns 404', async () => {
-    resetStub({ firstStatus: 404, body: { error: 'Not found' } })
+    resetStub({ firstStatus: 404, body: { error: 'not found' } })
     const client = new ServiceCalendarClient()
     const result = await withTenant(() => client.getEvent('missing-id'))
     expect(result).toBeNull()
+  })
+
+  // The routes read the event first: read as missing, a delete would look done although nothing was removed.
+  it('getEvent stays an error for a 404 that does not say the event is missing', async () => {
+    resetStub({ firstStatus: 404, body: { error: 'tenant_not_provisioned' } })
+    const client = new ServiceCalendarClient()
+    await expect(withTenant(() => client.getEvent('ev-1'))).rejects.toMatchObject({
+      status: 404,
+      code: 'tenant_not_provisioned',
+    })
   })
 
   it('throws CalendarServiceError with correct status on POST 500', async () => {
@@ -388,6 +398,19 @@ describe('ServiceCalendarClient — method routing', () => {
     expect((lastRequest!.body as Record<string, unknown>).title).toBe('Updated')
   })
 
+  it('updateEvent returns null when the leaf returns 404', async () => {
+    resetStub({ firstStatus: 404, body: { error: 'not found' } })
+    const client = new ServiceCalendarClient()
+    await expect(withTenant(() => client.updateEvent('ev-gone', { title: 'Neu' }))).resolves.toBeNull()
+  })
+
+  it('updateEvent stays an error for any other status, without a retry', async () => {
+    resetStub({ firstStatus: 500, body: { error: 'internal error' } })
+    const client = new ServiceCalendarClient()
+    await expect(withTenant(() => client.updateEvent('ev-1', { title: 'Neu' }))).rejects.toMatchObject({ status: 500 })
+    expect(stubBehaviour.callCount).toBe(1)
+  })
+
   it('deleteEvent → DELETE /api/v1/events/ev-1', async () => {
     resetStub({ body: { caldavUid: 'uid@stura' } })
     const client = new ServiceCalendarClient()
@@ -395,6 +418,38 @@ describe('ServiceCalendarClient — method routing', () => {
     expect(lastRequest!.method).toBe('DELETE')
     expect(lastRequest!.url).toBe('/api/v1/events/ev-1')
     expect(result).toBe('uid@stura')
+  })
+
+  it('deleteEvent returns null when the leaf returns 404', async () => {
+    resetStub({ firstStatus: 404, body: { error: 'not found' } })
+    const client = new ServiceCalendarClient()
+    await expect(withTenant(() => client.deleteEvent('ev-gone'))).resolves.toBeNull()
+  })
+
+  it('deleteEvent stays an error for any other status, without a retry', async () => {
+    resetStub({ firstStatus: 500, body: { error: 'internal error' } })
+    const client = new ServiceCalendarClient()
+    await expect(withTenant(() => client.deleteEvent('ev-1'))).rejects.toMatchObject({ status: 500 })
+    expect(stubBehaviour.callCount).toBe(1)
+  })
+
+  // The leaf also answers 404 when it has no database for the customer. That says nothing about the event.
+  it('updateEvent stays an error for a 404 that does not say the event is missing', async () => {
+    resetStub({ firstStatus: 404, body: { error: 'tenant_not_provisioned' } })
+    const client = new ServiceCalendarClient()
+    await expect(withTenant(() => client.updateEvent('ev-1', { title: 'Neu' }))).rejects.toMatchObject({
+      status: 404,
+      code: 'tenant_not_provisioned',
+    })
+  })
+
+  it('deleteEvent stays an error for a 404 that does not say the event is missing', async () => {
+    resetStub({ firstStatus: 404, body: { error: 'tenant_not_provisioned' } })
+    const client = new ServiceCalendarClient()
+    await expect(withTenant(() => client.deleteEvent('ev-1'))).rejects.toMatchObject({
+      status: 404,
+      code: 'tenant_not_provisioned',
+    })
   })
 
   it('deleteEventsByExternalId → DELETE /api/v1/events/by-external/helios/ext-123', async () => {

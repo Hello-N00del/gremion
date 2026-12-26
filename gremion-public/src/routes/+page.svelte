@@ -27,8 +27,11 @@
         Öffentliche Selbstverwaltung
       </span>
 
+      <!-- Below 390 px the first word is wider than the screen at the full size. It is set
+           smaller there, and may break in a font that is wider still. -->
       <h1
-        class="mt-4 font-display text-5xl font-medium leading-[1.02] tracking-tight text-ink lg:text-6xl"
+        class="mt-4 font-display text-5xl font-medium leading-[1.02] tracking-tight text-ink
+               max-[390px]:text-4xl max-[390px]:wrap-break-word lg:text-6xl"
       >
         Selbstverwaltung zum <em class="not-italic text-ember">Mitlesen</em>.
       </h1>

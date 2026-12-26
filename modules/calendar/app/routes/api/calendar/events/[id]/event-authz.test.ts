@@ -150,3 +150,34 @@ describe('POST /api/calendar/events — S3#29 committee tagging and publishing',
     expect((await post('kc-admin', [Role.CouncilAdmin], createBody({ isPublic: true }))).status).toBe(201)
   })
 })
+
+describe('DELETE /api/calendar/events/[id], when the event is removed by another call meanwhile', () => {
+  it('answers 404 as it does for a missing event', async () => {
+    // Read with its CalDAV uid, then removed without one coming back: the row was no longer there.
+    backend.getEvent.mockResolvedValue(event({ caldavUid: 'uid@stura' }))
+    backend.deleteEvent.mockResolvedValue(null)
+
+    const res = await del('kc-creator', [Role.Member])
+
+    expect(res.status).toBe(404)
+    expect(await res.json()).toEqual({ success: false, error: 'Not found' })
+  })
+
+  it('answers success when the uid of the removed event comes back', async () => {
+    backend.getEvent.mockResolvedValue(event({ caldavUid: 'uid@stura' }))
+    backend.deleteEvent.mockResolvedValue('uid@stura')
+
+    expect((await del('kc-creator', [Role.Member])).status).toBe(200)
+  })
+})
+
+describe('PATCH /api/calendar/events/[id], when the event is removed by another call meanwhile', () => {
+  it('answers 404 as it does for a missing event', async () => {
+    backend.updateEvent.mockResolvedValue(null)
+
+    const res = await patch('kc-creator', [Role.Member], { title: 'Neu' })
+
+    expect(res.status).toBe(404)
+    expect(await res.json()).toEqual({ success: false, error: 'Not found' })
+  })
+})

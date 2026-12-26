@@ -85,6 +85,10 @@ export const KERNEL_UNEXPORTED_TABLES: readonly { table: string; reason: string 
     table: 'term_reminder_sent',
     reason: 'working records of the reminder mails (account ids, which reminder went out when); the office terms they are about are exported with the roster (kernel/idt.*)',
   },
+  {
+    table: 'poll_action',
+    reason: 'working records of the chat polls whose result does something (the creator\'s account id and the choice made, until the row closes); the poll itself is chat history',
+  },
 ]
 
 /**

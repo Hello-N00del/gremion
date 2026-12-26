@@ -47,6 +47,9 @@
 //   - Already-'sent' rows are NEVER re-sent (claimRecipient → 'already-sent'),
 //     and a non-stale 'claimed' row is skipped ('in-flight'), so concurrent and
 //     fast sequential re-dispatch send EXACTLY ONCE per recipient.
+//   - A pass that skipped an 'in-flight' recipient has not delivered to everyone:
+//     it ends 'failed' with RECIPIENTS_PENDING, never 'sent', so the newsletter
+//     stays sendable.
 
 import { randomUUID } from 'node:crypto'
 import type { Sql, TenantRef } from './tenant-store.js'
@@ -90,6 +93,14 @@ export interface MailTransport {
     html: string
   }): Promise<SentMessage>
 }
+
+// ── outcome ───────────────────────────────────────────────────────────────────
+
+/**
+ * The newsletter's error when a pass had no failure of its own but skipped recipients an earlier
+ * attempt still holds. The newsletter page matches this exact text to say it in the reader's language.
+ */
+export const RECIPIENTS_PENDING = 'Not every recipient has been reached yet: send again in 15 minutes'
 
 // ── dependencies ────────────────────────────────────────────────────────────
 
@@ -571,11 +582,16 @@ export async function dispatch(
     //    recipient's SMTP failure never aborts the loop or re-sends the others.
     let delivered = 0
     let failed = 0
+    let pending = 0
     let lastError: unknown
     let loginRefused = false
     for (const { email } of recipients) {
       const claim = await claimRecipient(sql, newsletterId, email)
-      if (claim !== 'fresh') continue // already-sent or in-flight → skip (the gate)
+      if (claim !== 'fresh') {
+        // The gate: never sent twice. An 'in-flight' recipient is not delivered yet.
+        if (claim === 'in-flight') pending += 1
+        continue
+      }
 
       // addSendToken returns the EFFECTIVE persisted token: on a retry/takeover
       // the original token is kept so the unsubscribe link in the email is live.
@@ -632,6 +648,8 @@ export async function dispatch(
       throw new Error(`${failed} recipient(s) failed to send${mailCauseText(lastError)}`)
     }
 
+    if (pending > 0) throw new Error(RECIPIENTS_PENDING)
+
     // 5a. SUCCESS finish: status 'sent' + send.succeeded outbox in ONE tx.
     await finish(sql, newsletterId, correlationId, {
       ok: true,
@@ -675,6 +693,8 @@ async function finish(
       await updateNewsletter(txSql, newsletterId, {
         status: 'sent',
         sent_at: new Date().toISOString(),
+        // The reason an earlier attempt gave no longer holds.
+        error: null,
       })
       await enqueueOutbox(txSql, 'send.succeeded', outcome.payload, correlationId)
     } else {

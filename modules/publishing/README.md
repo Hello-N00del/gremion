@@ -48,6 +48,12 @@ Leaf (`src/http/routes.ts`), shared-secret guard except `/healthz`: `/api/v1/lis
 `/:id` GET and PATCH, `/:id/recipients` GET and PUT, `/:id/schedule`, `/:id/send`,
 `/:id/audit`), `POST /api/v1/unsubscribe`, `GET /api/v1/stats`, `GET /healthz/tenants`.
 
+A newsletter is `sent` only when every recipient has been delivered. A send that failed for a
+recipient holds that recipient for 15 minutes. A send inside that time reaches the others, ends
+`failed` and can be repeated; after that time it reaches the rest. An address the mail server
+keeps refusing therefore keeps the newsletter `failed`. `/:id/schedule` answers 409 for a
+newsletter that is being sent or was sent.
+
 ## Migrations
 
 One database per tenant (`newsletter_<slug>`, with a control database `newsletter_control`
