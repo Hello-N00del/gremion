@@ -1711,6 +1711,24 @@ structure_judge() {
     else bad "$1: the committees and offices differ (< asked for, > held): $(diff <(printf '%s\n' "$2") <(printf '%s\n' "$3") | grep '^[<>]' | tr '\n' ' ')"; fi
 }
 
+# structure_stop_wrapper <dir> <slug> -- writes <dir>/docker, to stand first on PATH for ONE executor run: it
+# fails the first `tenant-create render-router <slug>` (the call right after the structure step) and hands every
+# other call to the real docker. <dir>/stopped is there once it has failed that call. No code under test changes.
+structure_stop_wrapper() {
+    local real; real="$(type -P docker)" || return 1
+    mkdir -p "$1" && rm -f "$1/stopped" || return 1
+    cat > "$1/docker" <<EOF
+#!/usr/bin/env bash
+if [[ " \$* " == *" tenant-create render-router $2 "* && ! -e $(printf '%q' "$1/stopped") ]]; then
+    : > $(printf '%q' "$1/stopped")
+    echo "customer-provision proof: stopping the creation of $2 here, once" >&2
+    exit 1
+fi
+exec $(printf '%q' "$real") "\$@"
+EOF
+    chmod 755 "$1/docker"
+}
+
 phase_customer_after() {
     need_pooled
     trd440 > "$OUT/ledger/trd440-after.txt"

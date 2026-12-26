@@ -427,3 +427,22 @@ fake_queue='tenant() { cp "$4" "$PROOF_OUT/args.json"; echo 0b7c2e1a-3f4d-4a5b-8
     run_cp 'q() { case "$2" in *idt.seat*) return 1 ;; *) echo row ;; esac; }; structure_held t_abc__kernel >/dev/null && echo read || echo refused'
     [ "$output" = refused ]
 }
+
+@test "the stop wrapper fails the one render-router of its customer, once, and passes every other docker call through" {
+    cp_unit_setup "$SHA_A"
+    printf '#!/usr/bin/env bash\necho "real $*"\nexit 7\n' > "${BATS_TEST_TMPDIR}/bin/docker"
+    # called the way tc calls it: by a child process that finds `docker` on the PATH set for one function call
+    run_cp 'structure_stop_wrapper "$PROOF_OUT/stop" proof-z
+        create() { bash -c "docker $1"; }
+        call() { rc=0; PATH="$PROOF_OUT/stop:$PATH" create "$1" || rc=$?; echo "rc=$rc stopped=$([[ -e "$PROOF_OUT/stop/stopped" ]] && echo yes || echo no)"; }
+        call "compose run --rm tenant-create apply-structure proof-z"
+        call "compose run --rm tenant-create render-router proof-x"
+        call "compose run --rm tenant-create render-router proof-z"
+        call "compose run --rm tenant-create render-router proof-z"'
+    [ "$status" -eq 0 ] || { echo "$output" >&2; return 1; }
+    local out="${output//$'\r'/}"
+    [[ "$out" == *"real compose run --rm tenant-create apply-structure proof-z"$'\n'"rc=7 stopped=no"* ]] || { echo "$out"; return 1; }
+    [[ "$out" == *"real compose run --rm tenant-create render-router proof-x"$'\n'"rc=7 stopped=no"* ]] || { echo "$out"; return 1; }
+    [[ "$out" == *"stopping the creation of proof-z here, once"*"rc=1 stopped=yes"* ]] || { echo "$out"; return 1; }
+    [[ "$out" == *"rc=1 stopped=yes"$'\n'"real compose run --rm tenant-create render-router proof-z"$'\n'"rc=7 stopped=yes" ]] || { echo "$out"; return 1; }
+}
