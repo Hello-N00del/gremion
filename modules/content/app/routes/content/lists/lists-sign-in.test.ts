@@ -25,6 +25,7 @@ afterEach(() => {
 })
 
 const left = () => vi.waitFor(() => expect(assign).toHaveBeenCalledWith('/auth/confirm?returnTo=%2Fhere'))
+const toConfirm = '/auth/confirm?returnTo=%2Fhere'
 
 describe('distribution lists: sign in again', () => {
   it('deleting a list leaves for /auth/confirm', async () => {
@@ -39,5 +40,6 @@ describe('distribution lists: sign in again', () => {
     render(MembersPage, { props: { data: { list: { id: 'l1', name: 'V' }, members: [{ id: 'm1', email: 'a@example.org', name: null }] } } as never })
     await fireEvent.click(screen.getByRole('button', { name: 'Entfernen' }))
     await left()
+    expect(assign).toHaveBeenCalledWith(toConfirm)
   })
 })
