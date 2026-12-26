@@ -47,6 +47,7 @@ import {
   listNewsletters,
   getNewsletter,
   updateNewsletter,
+  scheduleNewsletter,
   setNewsletterRecipients,
   getNewsletterRecipients,
   addUnsubscribeByToken,
@@ -408,7 +409,9 @@ export function buildApiRoutes(storeFn: StoreFn, sendDeps?: SendDeps): Route[] {
         const sql = await storeFn(tenant)
         const existing = await getNewsletter(sql, id)
         if (!existing) return sendError(res, 404, 'not found')
-        await updateNewsletter(sql, id, { status: 'scheduled', scheduled_at: body.scheduled_at })
+        if (!(await scheduleNewsletter(sql, id, body.scheduled_at))) {
+          return sendError(res, 409, 'newsletter already sending or sent')
+        }
         const updated = await getNewsletter(sql, id)
         sendOk(res, updated)
       }),

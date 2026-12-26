@@ -445,6 +445,7 @@ describe('ServiceNewsletterClient — method routing', () => {
     await withTenant(() => client.dispatchNow(3, 'actor-sub', async () => []))
     expect(lastRequest!.method).toBe('POST')
     expect(lastRequest!.url).toBe('/api/v1/newsletters/3/send')
+    expect(lastRequest!.body).toEqual({ actor: 'actor-sub' })
   })
 
   it('consumeUnsubscribeToken → POST /api/v1/unsubscribe', async () => {
@@ -461,7 +462,7 @@ describe('ServiceNewsletterClient — method routing', () => {
     resetStub({ body: { success: true, data: { id: 5, status: 'scheduled' } } })
     const client = new ServiceNewsletterClient()
     await withTenant(() =>
-      client.updateNewsletter(5, { status: 'scheduled', scheduled_at: '2026-07-01 12:00:00' })
+      client.updateNewsletter(5, { status: 'scheduled', scheduled_at: '2026-07-01T12:00:00.000Z' })
     )
     expect(lastRequest!.method).toBe('POST')
     expect(lastRequest!.url).toBe('/api/v1/newsletters/5/schedule')

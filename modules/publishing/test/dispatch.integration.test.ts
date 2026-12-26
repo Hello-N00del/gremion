@@ -22,7 +22,7 @@ import {
   addUnsubscribe,
   getNewsletter,
 } from '../src/store/index.ts'
-import { dispatch, type MailTransport, type SentMessage } from '../src/dispatch.ts'
+import { dispatch, RECIPIENTS_PENDING, type MailTransport, type SentMessage } from '../src/dispatch.ts'
 import { MailUnconfiguredError, type KernelClient, type Recipient } from '../src/kernel-client.ts'
 import { requireEphemeralTestPgUrl, assertSafeTestEnv } from './support/pg-test-guard.ts'
 
@@ -393,6 +393,28 @@ describe('dispatch — per-recipient SMTP failure', () => {
     const rows = await outboxRows()
     expect(rows).toHaveLength(1)
     expect(rows[0]!.event_type).toBe('send.failed')
+  })
+})
+
+describe('dispatch — a pass while an earlier attempt still holds a recipient', () => {
+  it('is not sent, stays sendable, and reaches the held recipient once the claim is stale', async () => {
+    const { nlId } = await makeNewsletterWithList(['ok@example.org', 'bad@example.org'])
+    const transport = makeFakeTransport({ failFor: new Set(['bad@example.org']) })
+    await dispatch(DISPATCH_TENANT, nlId, ACTOR, { sql, kernel: makeFakeKernel(), transport }).catch(() => {})
+
+    const healthy = makeFakeTransport()
+    const again = () => dispatch(DISPATCH_TENANT, nlId, ACTOR, { sql, kernel: makeFakeKernel(), transport: healthy })
+    await expect(again()).rejects.toThrow(RECIPIENTS_PENDING)
+    expect(healthy.sent).toHaveLength(0)
+    expect(await getNewsletter(sql, nlId)).toMatchObject({ status: 'failed', error: RECIPIENTS_PENDING })
+
+    await sql`
+      UPDATE deliveries SET claimed_at = now() - interval '20 minutes'
+      WHERE newsletter_id = ${nlId} AND email = 'bad@example.org'`
+    await again()
+
+    expect(healthy.sent.map((m) => m.to)).toEqual(['bad@example.org'])
+    expect(await getNewsletter(sql, nlId)).toMatchObject({ status: 'sent', error: null })
   })
 })
 
