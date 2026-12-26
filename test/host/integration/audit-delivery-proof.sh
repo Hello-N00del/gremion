@@ -178,8 +178,8 @@ leaf_compose() { # <colour> <compose args...>
     password="$(tr -d '\r\n' 2>/dev/null < "$file")" || password=""
     [[ -n "$password" ]] || die "no module role password in ${file}: run audit-customers first"
     ( unset COMPOSE_PROFILES COMPOSE_FILE COMPOSE_PATH_SEPARATOR COMPOSE_ENV_FILES
-        cd "$ROOT" && export CALENDAR_APP_PASSWORD="$password" STACK="$PSTACK" COMPOSE_PROJECT_NAME="${PSTACK}-app-${c}" \
-        && docker compose --env-file "$(host_path "$env")" --profile calendar --profile content --profile newsletter "$@" ) \
+        cd "$ROOT" && CALENDAR_APP_PASSWORD="$password" STACK="$PSTACK" COMPOSE_PROJECT_NAME="${PSTACK}-app-${c}" \
+            docker compose --env-file "$(host_path "$env")" --profile calendar --profile content --profile newsletter "$@" ) \
         >> "$AUDIT_LEDGER/compose.log" 2>&1  # opened in the caller's directory, a relative PROOF_OUT is its own
 }
 leaves_healthy() { # <colour> <service...>
