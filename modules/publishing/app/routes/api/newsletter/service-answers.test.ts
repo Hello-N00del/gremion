@@ -78,7 +78,7 @@ const CHANGES = [
 ]
 
 describe('a change the service answers too late', () => {
-  it.each(CHANGES)('$change: the answer says that the outcome is not known', async ({ before, asks, run }) => {
+  it.each(CHANGES)('$change: the answer says that the outcome is not known', async ({ change, before, asks, run }) => {
     service = { [NEWSLETTER]: [read(before)], [asks]: ['late'] }
 
     const answer = run()
@@ -95,6 +95,10 @@ describe('a change the service answers too late', () => {
       },
     ])
     expect(writeAuditEntry).not.toHaveBeenCalled()
+    // once in the log, with what was asked for: nothing else records it
+    expect(vi.mocked(console.error).mock.calls).toStrictEqual([
+      ['[newsletter] the service did not answer in time, the outcome is not known', { action: change, id: 5, err: expect.any(Error) }],
+    ])
   })
 
   it('a connection that fails says that the service is not available, as before', async () => {
@@ -103,6 +107,18 @@ describe('a change the service answers too late', () => {
     const res = await CHANGES[0]!.run()
 
     expect([res.status, await res.json()]).toStrictEqual([503, { success: false, error: 'Newsletter backend unavailable' }])
+  })
+})
+
+describe('a change the service accepted, when the newsletter cannot be read again', () => {
+  it.each(CHANGES.slice(1))('$change: it is still a success, and in the audit log', async ({ before, asks, run }) => {
+    service = { [NEWSLETTER]: [read(before), { status: 500 }], [asks]: [{ status: 200 }] }
+
+    const res = await run()
+
+    expect([res.status, await res.json()]).toStrictEqual([200, { success: true, data: null }])
+    expect(writeAuditEntry).toHaveBeenCalledOnce()
+    expect(console.error).toHaveBeenCalledOnce()
   })
 })
 

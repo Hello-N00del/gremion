@@ -105,9 +105,9 @@ export const POST: RequestHandler = async ({ params, locals }) => {
           return json({ success: false, error: 'Not found' }, { status: 404 })
         }
       }
-      console.error('[newsletter:send-now] service dispatch failed', { id, err })
       // Too late is not refused: the leaf may still be sending, so the person looks before trying again.
-      if (err instanceof NewsletterNoAnswerError) return outcomeUnknown()
+      if (err instanceof NewsletterNoAnswerError) return outcomeUnknown('send now', id, err)
+      console.error('[newsletter:send-now] service dispatch failed', { id, err })
       // Any other failure is a genuine error reaching the leaf — surface 503 so
       // the client can retry, rather than an uncaught 500.
       return json({ success: false, error: 'Newsletter backend unavailable' }, { status: 503 })
