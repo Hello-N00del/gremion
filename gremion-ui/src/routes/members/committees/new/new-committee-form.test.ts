@@ -74,3 +74,25 @@ describe('new unit form', () => {
     expect(container.textContent).not.toMatch(/Matrix|Nextcloud/)
   })
 })
+
+describe('new unit form: who may see the committee', () => {
+  const choice = () => screen.getByRole('group', { name: 'Sichtbarkeit' })
+  const radio = (name: string) => within(choice()).getByRole('radio', { name }) as HTMLInputElement
+
+  it('offers the two choices, starting at "Nicht öffentlich", as form fields that work without JavaScript', () => {
+    mount()
+    expect([radio('Nicht öffentlich').checked, radio('Öffentlich').checked]).toEqual([true, false])
+    expect([radio('Nicht öffentlich').name, radio('Nicht öffentlich').value]).toEqual(['visibility', 'committee_only'])
+    expect([radio('Öffentlich').name, radio('Öffentlich').value]).toEqual(['visibility', 'all_members'])
+  })
+
+  it('says under each choice what it means, and that the name of a closed committee stays visible', () => {
+    mount()
+    const text = choice().textContent!.replace(/\s+/g, ' ')
+    expect(text).toContain('Nur Mitglieder des Gremiums und Administratoren sehen Protokolle, Beschlüsse und Mitgliederliste.')
+    expect(text).toContain('Alle Mitglieder sehen das Gremium und seine Mitgliederliste. Name, Beschreibung und veröffentlichte Protokolle stehen im öffentlichen Portal.')
+    expect(text).toContain('Auch bei „Nicht öffentlich“ sehen alle, die angemeldet sind, in der App den Namen, die Beschreibung, die Mitgliederzahl und, falls geführt, den Haushaltsansatz des Gremiums.')
+    const described = (name: string) => document.getElementById(radio(name).getAttribute('aria-describedby')!)?.textContent?.trim()
+    expect(described('Nicht öffentlich')).toBe('Nur Mitglieder des Gremiums und Administratoren sehen Protokolle, Beschlüsse und Mitgliederliste.')
+  })
+})

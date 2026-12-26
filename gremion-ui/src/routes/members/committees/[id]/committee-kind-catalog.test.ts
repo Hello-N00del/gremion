@@ -5,6 +5,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 
 const schema = vi.hoisted(() => ({ loadOrgSchema: vi.fn() }))
 vi.mock('$lib/server/governance/org-schema', () => schema)
+vi.mock('$lib/server/protocols/protocol-db', () => ({ countPublishedProtocols: async () => 0 }))
 vi.mock('$lib/server/governance/org-units-db', () => ({
   listOrgUnitMembers: async () => [],
   isMemberOf: async () => false,

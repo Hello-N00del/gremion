@@ -282,6 +282,8 @@
   let deleteDialogOpen = $state(false)
   // What this unit is called in running text: its own label, else its kind ("Gruppe", "Referat", ...).
   const kindLabel = $derived(unitKindLabel(data.committee, data.kindCatalogLabel))
+  // who may see the committee (governance/visibility.ts): said under its name, and chosen in the edit dialog
+  const open = $derived(data.committee.visibility === 'all_members')
 
   async function removeMember(memberId: string) {
     if (removingId) return
@@ -616,6 +618,10 @@
       {#if data.committee.description}
         <p class="text-sm text-ink-muted mt-1">{data.committee.description}</p>
       {/if}
+      <p class="mt-1 text-sm text-ink-muted" lang={$lang} data-testid="committee-visibility">
+        <span class="font-medium">{open ? $t('members.visibility.public') : $t('members.visibility.closed')}:</span>
+        {open ? $t('members.visibility.public.line') : $t('members.visibility.closed.line')}
+      </p>
     </div>
     {#if canEditUnit || canEditStructure}
       <div class="flex shrink-0 flex-wrap items-center gap-2">
@@ -1001,6 +1007,8 @@
       {kindLabel}
       currentName={data.committee.name}
       currentParentId={data.committee.parent_id}
+      currentVisibility={open ? 'all_members' : 'committee_only'}
+      publishedMinutes={data.publishedMinutes}
       parents={data.moveParents}
       {hasRoom}
       initial={editing.initial}

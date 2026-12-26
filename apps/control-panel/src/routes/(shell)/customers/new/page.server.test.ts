@@ -324,7 +324,7 @@ interface View {
   list: string
   template: string
   taken: string
-  rows: { name: string; kind: string; visibility: string; room: boolean; folder: boolean; elected: string; appointed: string; advisory: boolean; kindLabel: string; childTerm: string; depth: number; parentName: string | null }[]
+  rows: { name: string; kind: string; visibility: string; room: boolean; folder: boolean; elected: string; appointed: string; advisory: boolean; kindLabel: string; childTerm: string; depth: number; parentName: string | null; kinds: { key: string; label: string }[] }[]
 }
 interface Answer {
   disabled: string | null
@@ -538,6 +538,80 @@ describe('Neuer Mandant: the starting points on offer', () => {
     expect(data.starts.map((s) => s.id)).toEqual(['single', 'empty', 'municipal', 'stura', 'university'])
     expect(log).toHaveBeenCalled()
     log.mockRestore()
+  })
+
+  it('the page is told when the earlier requests could not be read, and only then', async () => {
+    const unread = async () => (await (load as unknown as (e: unknown) => Promise<{ priorsUnread: boolean }>)({})).priorsUnread
+    expect(await unread()).toBe(false)
+    priorStructures.mockRejectedValueOnce(Object.assign(new Error('x'), { code: '42501' }))
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    expect(await unread()).toBe(true)
+    log.mockRestore()
+  })
+})
+
+describe('Neuer Mandant: the earlier requests cannot be read while the form is sent', () => {
+  // the university's kinds differ from the default ones: a committee is a "Kommission", a group may stand under a group
+  const ALT = {
+    slug: 'alt',
+    structure: {
+      start: 'university',
+      units: [
+        { name: 'Senat', kind: 'council', parent: null },
+        { name: 'Lehre', kind: 'committee', parent: 0 },
+        { name: 'Kreis', kind: 'group', parent: 0 },
+        { name: 'Runde', kind: 'group', parent: 2 },
+      ],
+      offices: [],
+    },
+  }
+  const UNREAD = 'Die früheren Anfragen können gerade nicht gelesen werden'
+
+  /** The rows of "Wie bei Mandant alt" as they were taken while the read worked, then posted while it fails. */
+  async function postedUnread(over: Record<string, string | string[] | undefined>) {
+    priorStructures.mockResolvedValueOnce([ALT])
+    const taken = await take({ start: 'like:alt' })
+    expect(taken.structure.rows).toHaveLength(4)
+    priorStructures.mockRejectedValueOnce(Object.assign(new Error('x'), { code: '57014' }))
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const r = await post({ ...WITH, ...fieldsOf(taken.structure), u1_elected: 'Sprecheramt', u1_visibility: 'all_members', ...over })
+    log.mockRestore()
+    return { taken: taken.structure, r, answer: answerOf(r) }
+  }
+
+  it.each([
+    ['"Liste übernehmen"', 'take'],
+    ['"Mandant anlegen"', 'create'],
+  ])('%s says so and keeps the choice, the list and the rows', async (_button, intent) => {
+    const { taken, answer } = await postedUnread({ intent })
+    expect(submitCreate).not.toHaveBeenCalled()
+    expect(answer.issues.map((i) => i.field)).toEqual(['structure-start'])
+    expect(answer.issues[0]!.text).toContain(UNREAD)
+    expect(answer.issues[0]!.text).toContain('Panel-Log')
+    expect(answer.issues[0]!.text).not.toContain('gibt es nicht')
+    expect(answer.structure.start).toBe('like:alt')
+    expect(answer.structure.list.replace(/\r\n/g, '\n')).toBe(taken.list.replace(/\r\n/g, '\n'))
+    expect(answer.structure.taken).toBe(taken.taken)
+    expect(answer.structure.rows[1]).toMatchObject({ name: 'Lehre', elected: 'Sprecheramt', visibility: 'all_members' })
+    // the types keep their names, and none is called wrong: they were drawn with the same kinds before
+    expect(answer.structure.rows.map((r) => r.kinds)).toEqual(taken.rows.map((r) => r.kinds))
+  })
+
+  it('"Mandant anlegen" names the read as the reason, not a fault of the structure', async () => {
+    const { r, answer } = await postedUnread({ intent: 'create' })
+    expect(failed(r).status).toBe(400)
+    expect(answer.errors.structure).toContain('nicht gelesen')
+    expect(answer.errors.structure).not.toContain('nicht in Ordnung')
+  })
+
+  it('a choice that needs no earlier request is created as ever: one body, byte for byte', async () => {
+    await post({ ...GOOD, start: 'single' })
+    priorStructures.mockRejectedValueOnce(Object.assign(new Error('x'), { code: '57014' }))
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    await post({ ...GOOD, start: 'single' })
+    log.mockRestore()
+    expect(submitCreate).toHaveBeenCalledTimes(2)
+    expect(JSON.stringify(submitCreate.mock.calls[1]![1])).toBe(JSON.stringify(submitCreate.mock.calls[0]![1]))
   })
 })
 

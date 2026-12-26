@@ -61,6 +61,7 @@ vi.mock('$lib/server/governance/governance-db', () => ({
   getActiveAssignment: vi.fn(async (roleId: string) => h.assignments[roleId] ?? null),
 }))
 vi.mock('$lib/server/governance/provisioning/ledger', () => ({ getResources: vi.fn(async () => [...h.resources]) }))
+vi.mock('$lib/server/protocols/protocol-db', () => ({ countPublishedProtocols: vi.fn(async () => 0) }))
 vi.mock('$lib/server/governance/org-schema', () => ({
   loadOrgSchema: async () => {
     if (h.catalogue === 'broken') throw new TypeError('a value the log must not carry')

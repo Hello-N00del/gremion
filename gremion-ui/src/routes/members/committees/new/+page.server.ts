@@ -8,7 +8,7 @@ import { listOrgUnits, getOrgUnit } from '$lib/server/governance/org-units-db'
 import { createCommittee, deleteCommittee } from '$lib/server/roster/unit-writer'
 import { rosterWriteFailure } from '$lib/server/roster/write-fence'
 import { rosterFailureText } from '$lib/server/governance/roster-failure-text'
-import { recordAudit, rosterSource } from '$lib/server/governance/committee-route'
+import { recordAudit, recordNewAudit, rosterSource } from '$lib/server/governance/committee-route'
 import { provisionOrgUnit, deprovisionOrgUnit, wantedSubsystems } from '$lib/server/governance/provisioning/orchestrator'
 import { enqueueModulesForCurrentTenant } from '$lib/server/module-gate'
 import { enqueueResources } from '$lib/server/governance/provisioning/ledger'
@@ -52,6 +52,8 @@ export const actions: Actions = {
     const parentIdRaw = (data.get('parentId') as string | null)?.trim() || null
     const wantsMatrixRoom = data.get('wantsMatrixRoom') === 'on'
     const wantsNextcloudFolder = data.get('wantsNextcloudFolder') === 'on'
+    // closed unless the form says 'all_members': a request that names nothing, or something else, opens nothing
+    const visibility = data.get('visibility') === 'all_members' ? 'all_members' : 'committee_only'
     // the id an earlier answer `outcomeUnknown` named (the page sends it back to complete that committee, kernel mode); anything but a uuid is no id
     const committeeIdRaw = (data.get('committeeId') as string | null)?.trim() || null
     const committeeId = committeeIdRaw !== null && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(committeeIdRaw) ? committeeIdRaw : null
@@ -90,7 +92,7 @@ export const actions: Actions = {
         {
           ...(committeeId ? { id: committeeId } : {}),
           name, description, parentId, kind, kindLabel,
-          visibility: 'all_members', wantsMatrixRoom, wantsNextcloudFolder
+          visibility, wantsMatrixRoom, wantsNextcloudFolder
         },
         { inAnchorTx: (tx, u) => enqueueResources(tx, u.id, wantedSubsystems(u, modules)), completes: committeeId !== null },
       )
@@ -121,6 +123,8 @@ export const actions: Actions = {
       }
       return fail(502, { error: m['api.provisioningFailed']({ what: kcErr ?? 'Keycloak' }) })
     }
+    // who may read the committee is a decision of its own, recorded as when it is changed later (api/governance/committees/[id])
+    await recordNewAudit({ userId: user.id, field: 'org_unit.visibility', oldValue: null, newValue: `${unit.id}:${unit.visibility}:ok` })
     throw redirect(303, `/members/committees/${unit.id}`)
   }
 }

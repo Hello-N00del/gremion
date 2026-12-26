@@ -2,6 +2,7 @@
 // reconcile): TRD-092 -- the vendor-access record is written by
 // oac.record_access in the SAME statement as the request, like submitCreate and
 // retryRequest. A request whose record cannot be written is refused.
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { createdWithStructure, priorStructures, queueRequest } from './customer-request'
 import { retryRequest } from './retry'
@@ -90,11 +91,61 @@ describe('the committees of creation requests, as the panel reads them', () => {
     expect(f.calls[0]!.text).toContain("WHERE kind = 'create' AND args -> 'structure' IS NOT NULL ORDER BY customer_slug, created_at DESC")
   })
 
-  it('createdWithStructure: a create that carried one and may have run', async () => {
-    const f = reading([{ one: 1 }])
-    expect(await createdWithStructure(f.sql, 'alt')).toBe(true)
-    expect(f.calls[0]!.text).toContain("WHERE customer_slug = ? AND kind = 'create' AND args -> 'structure' IS NOT NULL AND state NOT IN ('refused', 'expired')")
+  it('createdWithStructure: reads every create request of the customer that carried committees', async () => {
+    const f = reading([])
+    expect(await createdWithStructure(f.sql, 'alt')).toBe(false)
+    expect(f.calls[0]!.text).toContain("WHERE customer_slug = ? AND kind = 'create' AND args -> 'structure' IS NOT NULL")
     expect(f.calls[0]!.values).toEqual(['alt'])
-    expect(await createdWithStructure(reading([]).sql, 'alt')).toBe(false)
+  })
+})
+
+describe('createdWithStructure: whether a create request may have written its committees', () => {
+  const row = (state: string, outcome: string | null, attempt = 0) => ({ state, attempt, outcome })
+  const failedIn = (step: string, attempt = 0) => row('failed', `create alt: failed in ${step} (exit 1); a new request resumes from the ledger`, attempt)
+  const asked = (...rows: unknown[]) => createdWithStructure((() => Promise.resolve(rows)) as never, 'alt')
+
+  type Case = [what: string, request: ReturnType<typeof row>]
+
+  it.each<Case>([
+    ['one that was never claimed', row('expired', 'expired: not claimed within 30 minutes of its submission')],
+    ['one refused before anything ran', row('refused', 'refused: the operator no longer holds the operator role')],
+    ['one that could not be verified', row('failed', 'verify: request-verify could not decide (exit 1); nothing ran')],
+    ...['create', 'phase-a', 'mail', 'record-step', 'phase-b', 'kernel-migrate', 'catalogue-sync', 'roster'].map((step): Case => [`one that failed in ${step}`, failedIn(step)]),
+  ])('no: %s', async (_what, r) => {
+    expect(await asked(r)).toBe(false)
+  })
+
+  it.each<Case>([
+    ['one that succeeded', row('succeeded', 'create alt: succeeded (last step activate)')],
+    ['one that is waiting', row('queued', null)],
+    ['one that is running', row('running', null)],
+    ['one the executor gave up', row('dead', 'dead: the lease expired on attempt 3 (last claimed by host-a)', 3)],
+    ...['structure', 'router', 'activate', 'trd-440', 'a-new-step'].map((step): Case => [`one that failed in ${step}`, failedIn(step)]),
+    // the step file can be behind where the handler was stopped from outside
+    ['one that was aborted, whatever step it names', row('failed', 'create alt: aborted in phase-a: lease fence: no successful renewal for 480 s')],
+    // an earlier attempt of the same request may have got further than the last one says
+    ['a second attempt that failed early', failedIn('phase-a', 1)],
+    ['a second attempt that was refused', row('refused', 'refused: the operator no longer holds the operator role', 1)],
+    ['a second attempt that could not be verified', row('failed', 'verify: request-verify could not decide (exit 1); nothing ran', 1)],
+    ['one with no outcome to read', row('failed', null)],
+    ['one whose outcome was withheld', row('failed', '(line withheld)')],
+    ['a state this panel does not know', row('paused', null)],
+  ])('yes: %s', async (_what, r) => {
+    expect(await asked(r)).toBe(true)
+  })
+
+  it('one request that may have written them is enough, among others that did not', async () => {
+    expect(await asked(failedIn('create'), failedIn('structure'), row('expired', null))).toBe(true)
+    expect(await asked(failedIn('create'), failedIn('phase-a'), row('expired', null))).toBe(false)
+  })
+
+  // what "failed in <step>" proves rests on this order: the committees are written after every step called safe above
+  it('the host writes the committees after the steps that leave no doubt, and before the router', () => {
+    const sh = readFileSync(new URL('../../../../../infra/host/lib/customer-ops.sh', import.meta.url), 'utf8').replace(/\r\n/g, '\n')
+    const body = /^customer_create\(\) \{$([\s\S]*?)^\}$/m.exec(sh)![1]!
+    const at = ['tc phase-a ', 'mail_step "', 'tc phase-b ', 'creation_roster "', 'creation_structure "', 'write_router "', 'tc activate '].map((call) => body.indexOf(call))
+    expect(at).not.toContain(-1)
+    expect(at).toEqual([...at].sort((a, b) => a - b))
+    expect(sh.match(/creation_structure "/g)).toHaveLength(1)
   })
 })
