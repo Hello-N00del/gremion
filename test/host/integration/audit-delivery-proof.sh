@@ -12,7 +12,9 @@
 # names, settings and helpers from that script (POOLED_STACK, POOLED_ENV_DIR,
 # PROOF_OUT), and makes its own two customers, proof-x and proof-y. Scratch
 # stacks only: it stops services, pauses a database server and writes rows into
-# outbox tables.
+# outbox tables. Every phase asks scratch_stack first and ends without an answer
+# from it. audit-customers writes the stack's name into the ledger, and a ledger
+# serves that stack only.
 #
 # The changes are made by calling a service from inside an app container, with
 # the service's own secret and an invented person as subject. Every entry is
@@ -308,15 +310,27 @@ snapshot_containers() { # the state containers and the app and service container
 }
 
 # ── phases ──────────────────────────────────────────────────────────────────
+# Scratch pooled stacks only, and a ledger belongs to the stack it was made for. The first thing a phase does.
+require_scratch_stack() {
+    local of=""
+    [[ -n "$(scratch_stack)" ]] \
+        || die "this proof runs on scratch pooled stacks only (a tNNN-<sha8> name and no PROOF_GREMION_ROOT): POOLED_STACK=${PSTACK}"
+    [[ ! -s "$AUDIT_LEDGER/stack" ]] || of="$(tr -d '\r\n' < "$AUDIT_LEDGER/stack")"
+    [[ -z "$of" || "$of" == "$PSTACK" ]] \
+        || die "the ledger ${AUDIT_LEDGER} was made for the stack ${of}; this proof runs on scratch pooled stacks only, each with its own ledger: POOLED_STACK=${PSTACK}"
+}
+
 phase_begin() {
+    require_scratch_stack
     need_pooled no-operator
-    [[ -s "$AUDIT_LEDGER/customer-x" && -s "$AUDIT_LEDGER/customer-y" && -s "$AUDIT_LEDGER/marker" ]] \
+    [[ -s "$AUDIT_LEDGER/customer-x" && -s "$AUDIT_LEDGER/customer-y" && -s "$AUDIT_LEDGER/marker" && -s "$AUDIT_LEDGER/stack" ]] \
         || die "no customers in ${AUDIT_LEDGER}: run audit-customers first"
     : > "$EXPECTED"
     touch "$KNOWN"
 }
 
 phase_audit_customers() {
+    require_scratch_stack
     need_pooled
     mkdir -p "$AUDIT_LEDGER"
     seed_gate_fixtures calendar
@@ -339,6 +353,7 @@ phase_audit_customers() {
     printf 'proofmark-%s\n' "$(gen)" > "$AUDIT_LEDGER/marker"
     { cat "$AUDIT_LEDGER/marker"; printf 'changedFields\neventDbId\n'; } > "$VALUES"
     : > "$KNOWN"
+    printf '%s\n' "$PSTACK" > "$AUDIT_LEDGER/stack"
 }
 
 phase_audit_up() {

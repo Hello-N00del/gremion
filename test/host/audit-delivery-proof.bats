@@ -345,3 +345,64 @@ judge() { sourced 'judge_entries "'"$T"'/expected" "'"$T"'/actual" "${KNOWN_FILE
     [ "$status" -eq 0 ] || { printf '%s\n' "$output" | tail -30; return 1; }
     [[ "$output" =~ pass\ ([0-9]+) ]] && [ "${BASH_REMATCH[1]}" -ge 3 ]
 }
+
+# ── which stack the proof may touch ─────────────────────────────────────────
+
+# a docker stand-in that logs every call, the env dir of a pooled stack and a complete ledger made for <stack>
+ready_for() { # <stack of the ledger>
+    local ledger="$PROOF_OUT/ledger/audit"
+    mkdir -p "$T/bin" "$T/env" "$ledger"
+    printf '#!/usr/bin/env bash\necho "$*" >> "%s"\n' "$T/docker.log" > "$T/bin/docker"
+    chmod +x "$T/bin/docker"
+    echo "GREMION_ROOT=$T/root" > "$T/env/state.env"
+    echo 00000000-0000-4000-8000-00000000000a > "$ledger/customer-x"
+    echo 00000000-0000-4000-8000-00000000000b > "$ledger/customer-y"
+    echo proofmark-1 > "$ledger/marker"
+    echo "$1" > "$ledger/stack"
+}
+
+on_stack() { # <POOLED_STACK> <command...> -- with an operator, and with no waiting times
+    PATH="$T/bin:$PATH" POOLED_STACK="$1" POOLED_ENV_DIR="$T/env" PROOF_OPERATOR_ID=00000000-0000-4000-8000-000000000001 \
+        PROOF_SETTLE=0 PROOF_FREEZE=0 "${@:2}"
+}
+
+# every phase on <POOLED_STACK>: status 2, the given text, and the stand-in never called
+every_phase_refuses() { # <POOLED_STACK> <pattern of the output>
+    local ph phases
+    phases="$(bash -c '. "$1"; printf "%s\n" "${AUDIT_PHASES[@]}"' _ "$PROOF")"
+    [ -n "$phases" ]
+    for ph in $phases; do
+        on_stack "$1" run bash "$PROOF" "$ph"
+        [[ "$status" -eq 2 && "$output" == $2 ]] || { echo "$ph: status $status: $output"; return 1; }
+        [ ! -e "$T/docker.log" ] || { echo "$ph called the engine: $(head -n 3 "$T/docker.log")"; return 1; }
+    done
+}
+
+@test "a stack that is no scratch stack: every phase ends before the engine is called" {
+    ready_for example-stack
+    every_phase_refuses example-stack '*scratch pooled stacks only*POOLED_STACK=example-stack*'
+    # a scratch name with a host's root given is no scratch stack either
+    ready_for t040-aaaaaaaa
+    PROOF_GREMION_ROOT="$T/root" every_phase_refuses t040-aaaaaaaa '*scratch pooled stacks only*POOLED_STACK=t040-aaaaaaaa*'
+}
+
+@test "a ledger of another scratch stack: every phase ends before the engine is called" {
+    ready_for t040-aaaaaaaa
+    every_phase_refuses t040-bbbbbbbb '*made for the stack t040-aaaaaaaa*scratch pooled stacks only*POOLED_STACK=t040-bbbbbbbb*'
+    [ "$(cat "$PROOF_OUT/ledger/audit/stack")" = t040-aaaaaaaa ]
+}
+
+@test "audit-customers writes the stack into the ledger, a phase on that stack begins, and none without it" {
+    local stubs='need_pooled() { :; }; seed_gate_fixtures() { :; }; panel_create() { echo rid; }; executor_once() { echo succeeded; }
+        customer_id() { if [[ "$1" == "$X" ]]; then echo 00000000-0000-4000-8000-00000000000a; else echo 00000000-0000-4000-8000-00000000000b; fi; }
+        dbs_module() { printf "t_%s__calendar\n" 0000000000004000800000000000000a 0000000000004000800000000000000b; }'
+    POOLED_STACK=t040-aaaaaaaa sourced "$stubs"'; phase_audit_customers; phase_begin; echo "begun RED=$RED"'
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"begun RED=0" ]] || { echo "$output"; return 1; }
+    [ "$(cat "$PROOF_OUT/ledger/audit/stack")" = t040-aaaaaaaa ]
+    # a ledger that names no stack is not one a phase works from
+    rm "$PROOF_OUT/ledger/audit/stack"
+    POOLED_STACK=t040-aaaaaaaa sourced "$stubs"'; phase_begin; echo begun'
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"run audit-customers first"* ]]
+}
