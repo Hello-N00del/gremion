@@ -17,6 +17,7 @@ import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
 const PROXY_SECRET = 'proxy-trust-secret-32-bytes-padxx'
 const NL_SECRET = 'newsletter-secret-32-bytes-of-padxx'
 const CONTENT_SECRET = 'content-secret-32-bytes-of-padxxxx'
+const CAL_SECRET = 'calendar-secret-32-bytes-of-padxxx'
 
 vi.mock('$env/dynamic/private', () => ({
   env: {
@@ -138,18 +139,25 @@ function newLeaf(tenant: Ctx, secret = NL_SECRET): Record<string, string> {
   }
 }
 
-const saved = { nl: process.env.INTERNAL_NEWSLETTER_SECRET, ct: process.env.INTERNAL_CONTENT_SECRET }
+const saved = {
+  nl: process.env.INTERNAL_NEWSLETTER_SECRET,
+  ct: process.env.INTERNAL_CONTENT_SECRET,
+  cal: process.env.INTERNAL_CALENDAR_SECRET,
+}
 beforeEach(() => {
   resolveTenantByHost.mockClear()
   resolveTenantById.mockClear()
   process.env.INTERNAL_NEWSLETTER_SECRET = NL_SECRET
   process.env.INTERNAL_CONTENT_SECRET = CONTENT_SECRET
+  process.env.INTERNAL_CALENDAR_SECRET = CAL_SECRET
 })
 afterEach(() => {
   if (saved.nl === undefined) delete process.env.INTERNAL_NEWSLETTER_SECRET
   else process.env.INTERNAL_NEWSLETTER_SECRET = saved.nl
   if (saved.ct === undefined) delete process.env.INTERNAL_CONTENT_SECRET
   else process.env.INTERNAL_CONTENT_SECRET = saved.ct
+  if (saved.cal === undefined) delete process.env.INTERNAL_CALENDAR_SECRET
+  else process.env.INTERNAL_CALENDAR_SECRET = saved.cal
 })
 
 describe('a leaf callback needs no host', () => {
@@ -207,6 +215,24 @@ describe('a leaf callback needs no host', () => {
     expect(got.status).toBe(403)
     expect(got.inner).toBe(false)
     expect(resolveTenantById).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['/api/internal/leaf-audit/calendar', CAL_SECRET, [NL_SECRET, CONTENT_SECRET]],
+    ['/api/internal/leaf-audit/content', CONTENT_SECRET, [CAL_SECRET, NL_SECRET]],
+    ['/api/internal/leaf-audit/newsletter', NL_SECRET, [CAL_SECRET, CONTENT_SECRET]],
+  ])('%s selects the tenant from the id alone, on its own secret and on no other', async (path, own, foreign) => {
+    for (const secret of foreign) {
+      const got = await receive(path, newLeaf(MUSTERSTADT, secret))
+      expect(got.status).toBe(403)
+      expect(got.inner).toBe(false)
+    }
+    expect(resolveTenantById).not.toHaveBeenCalled()
+    const got = await receive(path, newLeaf(MUSTERSTADT, own))
+    expect(got.status).toBe(200)
+    expect(got.inner).toBe(true)
+    expect(got.tenant?.id).toBe(MUSTERSTADT.id)
+    expect(resolveTenantByHost).not.toHaveBeenCalled()
   })
 
   it('two tenants’ callbacks never cross — the id is doing the work', async () => {

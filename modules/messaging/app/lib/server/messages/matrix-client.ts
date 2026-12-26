@@ -720,6 +720,17 @@ class MatrixClient {
     return this.getPollEndIds(this.adminToken, roomId, eventId)
   }
 
+  // For the job that carries out a poll with an action (poll-actions/worker.ts), which has no person's token: the
+  // poll with its votes, and the message about it, as the admin bot. The job first checks that the room is still
+  // the committee's. Not part of the backend port.
+  async getPollAsAdmin(roomId: string, eventId: string): Promise<PollData | null> {
+    return this.getPoll(this.adminToken, roomId, eventId)
+  }
+
+  async sendMessageAsAdmin(roomId: string, content: Record<string, unknown>, txnId: string): Promise<string> {
+    return this.sendMessage(this.adminToken, roomId, content, txnId)
+  }
+
   private async redact(token: string, roomId: string, eventId: string, reason?: string): Promise<void> {
     const txnId = crypto.randomUUID()
     await this.cs(

@@ -278,7 +278,8 @@
     new Date(ms).toLocaleString(currentIntlTag(), { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
 
   // A poll with an end date is asked for again when the time the server named has passed. The clock of the
-  // browser only measures that span; it never says whether the poll is over.
+  // browser only measures that span; it never says whether the poll is over. A request that fails then is
+  // made once more, because nothing else would ask.
   $effect(() => {
     const left = result?.endsIn
     if (left === undefined) return
@@ -287,7 +288,7 @@
     const step = () => {
       const rest = due - Date.now()
       if (rest > 0) wait = setTimeout(step, Math.min(rest, END_STEP_MS))
-      else void load()
+      else void load().then((shown) => { if (!shown && failed) loadLater() })
     }
     step()
     return () => clearTimeout(wait)

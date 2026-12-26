@@ -4,7 +4,11 @@
 
 import postgres from 'postgres';
 import { env } from '$env/dynamic/private';
-import type { PublicProtocol, PublicCommittee } from '@gremion/db/public-types';
+import type {
+  PublicProtocol,
+  PublicProtocolSummary,
+  PublicCommittee,
+} from '@gremion/db/public-types';
 import { isUuid } from '$lib/validate';
 import { PortalAbsentError, isMissingDatabase, isMissingRelation } from './portal-absent';
 
@@ -60,11 +64,14 @@ async function read<T>(run: () => Promise<T>): Promise<T> {
 // Protocols
 // ---------------------------------------------------------------------------
 
-/** Returns published protocols, optionally filtered by committee UUID, newest first. */
+/**
+ * Returns published protocols, optionally filtered by committee UUID, newest first.
+ * For lists: no text of the minutes and no file path, only the link to the PDF.
+ */
 export async function getPublishedProtocols(
   committeeId?: string,
   limit = 50
-): Promise<PublicProtocol[]> {
+): Promise<PublicProtocolSummary[]> {
   const sql = getPublicDb();
 
   // #262 D5: defence-in-depth — a non-UUID committeeId degrades to "no filter"
@@ -72,14 +79,12 @@ export async function getPublishedProtocols(
   // already validate, but this keeps the cast safe for any future caller.
   const filterId = isUuid(committeeId) ? committeeId : null;
 
-  const rows = await read(() => sql<PublicProtocol[]>`
+  const rows = await read(() => sql<PublicProtocolSummary[]>`
     SELECT
       p.id,
       p.committee_id,
       p.meeting_date,
       p.title,
-      p.body_html,
-      p.pdf_nextcloud_path,
       p.created_at,
       c.name AS committee_name,
       CASE WHEN p.pdf_nextcloud_path IS NOT NULL

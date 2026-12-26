@@ -10,7 +10,10 @@ import {
   registerDataProvider,
   registerSetupHealthProbe,
   registerErasureHook,
+  registerServerInitHook,
 } from '$lib/server/modules/runtime-registry'
+import { forEachActiveTenant } from '$lib/server/tenant/worker-fleet'
+import { runPollActions } from './poll-actions/worker'
 import { registerKarenzParticipant } from '$lib/server/module-karenz/participants'
 import { registerNoRetention } from '$lib/server/module-karenz/retained/extractors'
 import { serviceEnv } from '$lib/server/env/service-env'
@@ -140,6 +143,15 @@ registerDataProvider('messages:unread-rooms', async (accessToken) => {
 registerSetupHealthProbe({
   service: 'synapse',
   validate: () => getSynapseAdmin().validateCredentials(),
+})
+
+// Polls with an action (poll-actions/worker.ts): every minute, for every active customer, the first run a
+// minute after boot. For a customer without a due row a run is one query.
+const POLL_ACTION_INTERVAL_MS = 60_000
+registerServerInitHook(() => {
+  const tick = () => forEachActiveTenant('poll-actions', () => runPollActions())
+  // .unref() so the timer never pins the process on shutdown.
+  setInterval(tick, POLL_ACTION_INTERVAL_MS).unref()
 })
 
 // TRD-196: the messaging module's data-subject erasure step (the Matrix account,
