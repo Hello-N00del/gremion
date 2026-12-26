@@ -171,8 +171,21 @@ describe('the resolution list on an upright A4 sheet', () => {
     challenges: [],
     challengesUnavailable: false,
     beschluesseUnavailable: false,
+    found: 120,
+    available: 120,
+    page: 2,
+    pages: 3,
+    filters: { q: '', committee: '', result: '', year: '' },
+    committees: [{ id: 'c1', name: 'Vorstand' }],
+    years: ['2026'],
+    hasUntallied: false,
+    hasMemberRole: true,
     beschluesse: [1, 2].map((i) => ({
       id: `r${i}`,
+      nr: `B-2026-00${i}`,
+      outcome: i === 1 ? 'passed' : 'rejected',
+      result: 'passed',
+      protocolId: 'p1',
       globalNr: `B-2026-00${i}`,
       sequenceNr: i,
       text: RESOLUTION,
@@ -192,7 +205,7 @@ describe('the resolution list on an upright A4 sheet', () => {
     await vpage.viewport(A4_PORTRAIT, HEIGHT)
     render(Resolutions, { props: { data: data as never } })
     await media('print')
-    const texts = $$('.td-primary')
+    const texts = $$('.res-text')
     expect(texts.length).toBe(2)
     for (const el of texts) {
       expect.soft(el.textContent).toBe(RESOLUTION)
@@ -203,6 +216,10 @@ describe('the resolution list on an upright A4 sheet', () => {
     expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(A4_PORTRAIT)
     expect(rendered().filter((el) => el.getBoundingClientRect().right > A4_PORTRAIT + 0.5).map(name)).toEqual([])
     expect($$('button').filter(shown).map(name)).toEqual([])
+    // Neither the search nor the links to other pages belong on paper.
+    expect($$('form.filters, .pager').filter(shown).map(name)).toEqual([])
+    // The result is printed in words: paper has one ink only.
+    expect($$('tbody .marks').map((el) => el.textContent?.trim())).toEqual(['✓ Angenommen', '✗ Abgelehnt'])
     // The open objection keeps its words; the pill's colour alone said nothing on paper.
     expect($$('.pill-warn').filter(shown).map((el) => el.textContent?.trim())).toEqual(['Einspruch offen'])
   })
