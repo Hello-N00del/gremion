@@ -1,0 +1,92 @@
+name: Proof of the overlap test
+
+# TEMPORARY, never merged: it lives on proof/overlap only. Runs one integration test file
+# against a throwaway PostgreSQL, several times, then with each half of the start step
+# taken out: without the check for a running row the test must fail.
+on:
+  push:
+    branches: ['proof/overlap']
+permissions:
+  contents: read
+concurrency:
+  group: proof-overlap
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+jobs:
+  overlap:
+    name: Proof (overlap)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115  # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with:
+          node-version: 26
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - name: Throwaway database
+        run: |
+          P=$(openssl rand -hex 24); echo "::add-mask::$P"
+          export POSTGRES_PASSWORD=$P PGPASSWORD=$P
+          docker run -d --name overlap-db -e POSTGRES_USER=gremion_test -e POSTGRES_PASSWORD -e POSTGRES_DB=gremion -p 127.0.0.1:55432:5432 postgres:18-alpine >/dev/null
+          sql() { docker exec -i -e PGPASSWORD overlap-db psql -h 127.0.0.1 -v ON_ERROR_STOP=1 -U gremion_test -d "$1" -tA; }
+          n=0
+          for i in $(seq 120); do
+            if echo 'SELECT 1' | sql postgres >/dev/null 2>&1; then n=$((n+1)); else n=0; fi
+            [ "$n" -ge 2 ] && break
+            sleep 0.5
+          done
+          [ "$n" -ge 2 ]
+          echo 'CREATE DATABASE control' | sql postgres
+          echo 'CREATE ROLE gremion_public_reader LOGIN' | sql gremion
+          {
+            echo "DATABASE_URL=postgres://gremion_test:$P@127.0.0.1:55432/gremion"
+            echo "CONTROL_DATABASE_URL=postgres://gremion_test:$P@127.0.0.1:55432/control"
+            echo "GREMION_PRODUCTION_STACK=none"
+            echo "TENANT_DATA_ROOT=$PWD/gremion-ui/tests/integration/fixtures/tenant-data"
+            echo "GREMION_DISABLE_SEEDS=true"
+            echo "KEYCLOAK_ADMIN_CLIENT_SECRET=test-kc-admin-secret"
+            echo "AUTH_KEYCLOAK_SECRET=test-ui-client-secret"
+          } >> "$GITHUB_ENV"
+      - name: Fixture tenant
+        working-directory: gremion-ui
+        run: |
+          node scripts/interim-module-overlay.mjs >/dev/null
+          pnpm run migrate:test-fixture
+      - name: The whole file, then the overlap case fifteen times
+        working-directory: gremion-ui
+        run: |
+          F=src/lib/server/roster/cutover.integration.test.ts
+          pnpm exec vitest run --config vitest.integration.config.ts "$F"
+          for i in $(seq 15); do
+            if pnpm exec vitest run --config vitest.integration.config.ts "$F" -t 'of several runs asked for' >/tmp/o 2>&1; then echo "PROOF overlap $i green"
+            else tail -40 /tmp/o; echo "PROOF overlap $i RED"; exit 1; fi
+          done
+      - name: Without the check for a running row the case must fail
+        working-directory: gremion-ui
+        run: |
+          F=src/lib/server/roster/cutover.integration.test.ts; S=src/lib/server/roster/cutover.ts
+          cp "$S" /tmp/S
+          sed -i 's/await assertNoCutoverRunning(t)/void 0/' "$S"
+          if cmp -s "$S" /tmp/S; then echo "nothing was taken out"; exit 1; fi
+          if pnpm exec vitest run --config vitest.integration.config.ts "$F" -t 'of several runs asked for' >/tmp/o 2>&1; then echo "PROOF nocheck GREEN (wrong)"; exit 1; fi
+          grep AssertionError /tmp/o | head -2
+          echo "PROOF nocheck red as expected"
+          cp /tmp/S "$S"
+      - name: Without the exclusive lock (reported only, it depends on the moment)
+        working-directory: gremion-ui
+        run: |
+          F=src/lib/server/roster/cutover.integration.test.ts; S=src/lib/server/roster/cutover-lock.ts; r=0
+          cp "$S" /tmp/S
+          sed -i 's/await tx`SELECT pg_advisory_xact_lock(hashtextextended(${ROSTER_LOCK_NAME}, 0))`/void 0/' "$S"
+          if cmp -s "$S" /tmp/S; then echo "nothing was taken out"; exit 1; fi
+          for i in $(seq 8); do
+            pnpm exec vitest run --config vitest.integration.config.ts "$F" -t 'of several runs asked for' >/tmp/o 2>&1 || r=$((r+1))
+          done
+          echo "PROOF nolock red in $r of 8"
