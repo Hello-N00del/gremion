@@ -19,6 +19,7 @@
 //   - No { data: T } envelope — leaf returns bare JSON.
 
 import { getTenant } from '$lib/server/tenant/context'
+import { actorHeaders } from '$lib/rights/request-store'
 import { noopTracer, type TracerPort } from '@gremion/ports/tracer'
 import {
   ChannelNotPublishableError,
@@ -152,6 +153,8 @@ export class ServiceContentClient implements ContentBackendPort {
       'x-internal-auth': secret,
       'x-tenant-id': tenant.id,
       'x-tenant-slug': tenant.slug,
+      // Whom the call is made for, so the service can record who changed something.
+      ...actorHeaders(),
     }
     // Tenancy D1 HARDENING-3: no `x-tenant-host`. The kernel used to tell each
     // leaf the tenant's registered hostname here so the leaf's OWN callbacks

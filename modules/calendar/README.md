@@ -4,8 +4,8 @@
 
 Events and event types with recurrence, per-committee calendar settings, a public flag for
 portal display, and automations that create events (holiday sync, Helios ballots, protocol
-minutes). Events are pushed to CalDAV, and change events are relayed over NATS through a
-transactional outbox. Status: **supported** ([docs/modules.md](../../docs/modules.md)).
+minutes). Events are pushed to CalDAV, and change events are delivered to the app's
+audit log over HTTP from a transactional outbox. Status: **supported** ([docs/modules.md](../../docs/modules.md)).
 
 | | |
 |---|---|
@@ -20,7 +20,7 @@ transactional outbox. Status: **supported** ([docs/modules.md](../../docs/module
 | Path | Contents |
 |---|---|
 | `app/` | The in-process half, overlaid onto `gremion-ui/src/`: pages, API routes, calendar components, CalDAV client and sync, notification scheduler, audit consumer, backend port, manifest, seeder. |
-| `src/` | The leaf service: `http/`, `store/`, `tenant-store.ts`, `caldav/`, `outbox.ts` and the NATS relay, `scheduler.ts`. |
+| `src/` | The leaf service: `http/`, `store/`, `tenant-store.ts`, `caldav/`, `outbox.ts` and the audit relay (`relay.ts`), `scheduler.ts`. |
 | `migrations/` | Leaf schema and the generated `manifest.json`. |
 | `scripts/` | `build-migration-manifest.mjs` (runs as `prebuild`), `backfill.ts`, a one-shot copy of calendar rows from a kernel tenant database into the tenant's lifecycle database (verify-only mode available), and `move-to-lifecycle-db.mjs`, the operator script that moves an earlier `calendar_<slug>` database into the lifecycle database. |
 | `test/` | Leaf unit and integration tests. |
@@ -126,8 +126,8 @@ profile `rp-cal-module-data` (`module.json`).
 | `INTERNAL_CALENDAR_SECRET` | both | Shared secret in `x-internal-auth`. |
 | `CALENDAR_PG_URL` | leaf | PostgreSQL server of the module as its admin, for the catalogue database `calendar_control` only; required, no default. |
 | `GREMION_CALENDAR_PG_URL` | leaf | PostgreSQL server of the module as the module's app role `m_calendar_app`; the database name is replaced per tenant (`t_<hex32>__calendar`). Required, no default. |
-| `NATS_URL` | both | Enables the outbox relay; unset leaves the relay off with one boot log line. |
-| `KERNEL_BASE_URL` | leaf | Kernel base URL; read, but no kernel callback is made today. |
+| `NATS_URL` | kernel app | Starts the app's audit consumer on the bus. The leaf does not read it. |
+| `KERNEL_BASE_URL` | leaf | Kernel base URL the audit relay posts the outbox rows to; unset, the rows wait in the outbox. |
 | `NEXTCLOUD_URL`, `NEXTCLOUD_ADMIN_USER`, `NEXTCLOUD_ADMIN_PASSWORD` | both | CalDAV push target and credentials. |
 | `CALDAV_SHARED_CALENDAR`, `CALDAV_SHARED_USER`, `CALDAV_TENANT_CALENDARS`, `CALDAV_CALENDAR_TEMPLATE` | both | Which CalDAV calendar receives which events. |
 | `CALENDAR_SCHEDULER_ENABLED`, `SCHEDULER_ENABLED` | leaf | Switch the 30-second CalDAV drain. A non-empty `CALENDAR_SCHEDULER_ENABLED` wins over the shared `SCHEDULER_ENABLED`; only the exact string `false` disables; default on. |
@@ -140,7 +140,6 @@ The module's PostgreSQL server is `calendar-postgres` under the compose profile 
 ## External services
 
 - Nextcloud, for CalDAV.
-- NATS, for the outbox relay (optional at boot).
 - The module's PostgreSQL server.
 
 ## Enabling and disabling

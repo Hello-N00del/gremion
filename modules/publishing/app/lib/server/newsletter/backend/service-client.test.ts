@@ -19,12 +19,13 @@
 // RED: written BEFORE service-client.ts exists → import fails → all FAIL.
 // GREEN: service-client.ts implemented → all PASS.
 
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, beforeEach, onTestFinished, vi } from 'vitest'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import type { Server } from 'node:http'
 import { runWithTenant, type TenantContext } from '$lib/server/tenant/context'
 import { ServiceNewsletterClient, NotSupportedViaServiceError, NewsletterServiceError } from './service-client'
 import type { NewsletterBackendPort } from './port'
+import { runWithRequestStore } from '$lib/rights/request-store'
 
 // ── Fake tenant context ──────────────────────────────────────────────────────
 const FAKE_TENANT: TenantContext = {
@@ -518,5 +519,33 @@ describe('ServiceNewsletterClient — method routing', () => {
     const count = await withTenant(() => client.countSubscribers())
     expect(count).toBe(42)
     expect(lastRequest!.url).toBe('/api/v1/stats')
+  })
+})
+
+// Audit: whom the call is made for travels with it, so the service can record who changed something.
+describe('ServiceNewsletterClient — the subject to record', () => {
+  const ANNA = '11111111-2222-4333-8444-555555555555'
+  const BEN = '99999999-8888-4777-8666-555555555555'
+
+  it('sends the signed-in subject, each request its own, and none where nobody is known', async () => {
+    const sent = new Map<string, string | undefined>()
+    const fetchImpl = (async (url: string, init?: RequestInit) => {
+      // Held back, so that the two requests are under way at the same time.
+      await new Promise((resolve) => setTimeout(resolve, 5))
+      sent.set(url.split('/').at(-1)!, new Headers(init?.headers).get('x-actor-sub') ?? undefined)
+      return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } })
+    }) as unknown as typeof fetch
+    vi.stubGlobal('fetch', fetchImpl)
+    onTestFinished(() => void vi.unstubAllGlobals())
+    const client = new ServiceNewsletterClient()
+    const remove = (id: number) => runWithTenant(FAKE_TENANT, () => client.deleteMailingList(id))
+
+    await Promise.all([
+      runWithRequestStore({ user: { id: ANNA } }, () => remove(1)),
+      runWithRequestStore({ user: { id: BEN } }, () => remove(2)),
+    ])
+    await remove(3)
+
+    expect(Object.fromEntries(sent)).toEqual({ '1': ANNA, '2': BEN, '3': undefined })
   })
 })

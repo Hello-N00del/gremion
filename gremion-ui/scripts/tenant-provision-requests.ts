@@ -170,7 +170,7 @@ async function requestVerify(ctx: RequestVerbContext): Promise<void> {
     if (verdict.verdict === 'refused') return refuse(verdict.reason)
     // customer-ops.sh tc says so; a program loaded before it did would create the customer without the structure
     if ('structure' in verdict.args && ctx.optEnv('GREMION_HOST_APPLIES_STRUCTURE') !== '1')
-      return refuse('structure refused: the program on the host cannot apply one yet; restart gremion-executor there, then send the request again')
+      return refuse('structure refused: the program on the host cannot apply one yet; update the installed copy of gremion-executor there and restart it, then send the request again')
     const notLoaded = await loadedCheck(verdict.args)
     if (notLoaded) return refuse(notLoaded)
     // 2. the evidence

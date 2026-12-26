@@ -12,6 +12,7 @@ import { DISABLE_LOCKED, moduleActionsOffered, type ModuleKind } from '$lib/modu
 import { describeRequest } from '$lib/request-state'
 import { evidenceFromRequest } from '$lib/server/auth'
 import { loadConfig } from '$lib/server/config'
+import { createdWithStructure } from '$lib/server/customer-request'
 import { customerRequests, customerStatus, platformDb, userManagement as userManagementOf } from '$lib/server/customers'
 import { secondaryHostModulesFor } from '$lib/server/host-class'
 import { submitLifecycle } from '$lib/server/lifecycle'
@@ -21,7 +22,7 @@ import { SubmitRefused } from '$lib/server/requests'
 import { retryRequest } from '$lib/server/retry'
 import { isKnownVertical, VERTICALS } from '$lib/server/verticals'
 import type { Actions, PageServerLoad } from './$types'
-import { servicesWired, WIRING_ORDER_WARNING } from './wiring'
+import { servicesWired, STRUCTURE_WIRING_WARNING, WIRING_ORDER_WARNING } from './wiring'
 
 const SLUG = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/
 
@@ -30,6 +31,19 @@ function logRead(what: string, err: unknown): void {
   const e = err as { code?: string; message?: string }
   console.error(`[control-panel] ${what} read failed: ${e?.code ?? 'no-sqlstate'}: ${e?.message ?? String(err)}`)
 }
+
+/** Whether the customer was created with committees of its own; null: that cannot be read (logged). */
+async function ownStructure(p: NonNullable<ReturnType<typeof platformDb>>, slug: string): Promise<boolean | null> {
+  try {
+    return await createdWithStructure(p, slug)
+  } catch (err) {
+    logRead(`creation request ${slug}`, err)
+    return null
+  }
+}
+
+const SEED_OWN = 'Dieser Mandant wurde mit eigenen Gremien angelegt: eine Vertikale wird nicht eingespielt, sie würde ihre Beispielgremien dazuschreiben. Es wurde nichts angestoßen.'
+const SEED_UNKNOWN = 'Ob der Mandant mit eigenen Gremien angelegt wurde, ist nicht lesbar (Plattform-Datenbank; Details im Panel-Log). Es wurde nichts angestoßen.'
 
 export const load: PageServerLoad = async ({ params }) => {
   if (!SLUG.test(params.slug) || params.slug.length > 30) error(404, 'no such customer')
@@ -69,7 +83,9 @@ export const load: PageServerLoad = async ({ params }) => {
   // instead of looking as if no validate ever ran.
   // `wiringWarning`: the order create, wire, seed is named when the customer's services are not wired yet (null: wired, or
   // the registry cannot tell); the seed is still offered.
-  let memberSection: { canAct: boolean; unreadable: boolean; noPlatformDb: boolean; verticals: typeof VERTICALS; validated: ValidatedList | null; importEvents: EventLine[]; wiringWarning: string | null } | null = null
+  // `structured`: created with committees of its own, which the vertical seed would add its examples to (null: unknown);
+  // the seed is offered only where it is false.
+  let memberSection: { canAct: boolean; unreadable: boolean; noPlatformDb: boolean; structured: boolean | null; verticals: typeof VERTICALS; validated: ValidatedList | null; importEvents: EventLine[]; wiringWarning: string | null } | null = null
   if (status) {
     let st: ImportState | null = null
     let unreadable = false
@@ -81,14 +97,16 @@ export const load: PageServerLoad = async ({ params }) => {
         unreadable = true
       }
     }
+    const structured = p ? await ownStructure(p, params.slug) : null
     memberSection = {
       canAct: p !== null && !unreadable && moduleActionsOffered(status.status, newestLite),
       unreadable,
       noPlatformDb: p === null,
+      structured,
       verticals: VERTICALS,
       validated: st?.validated ?? null,
       importEvents: st?.events ?? [],
-      wiringWarning: (await servicesWired(r.config, params.slug)) === false ? WIRING_ORDER_WARNING : null,
+      wiringWarning: (await servicesWired(r.config, params.slug)) === false ? (structured === true ? STRUCTURE_WIRING_WARNING : WIRING_ORDER_WARNING) : null,
     }
   }
   // the dry run's report: the events of the newest reconcile request once it has ended
@@ -257,6 +275,9 @@ async function queueMember(c: MemberContext, kind: MemberKind, args: Record<stri
 const seedVertical = async (e: MemberEvent) => {
   const c = await memberContext(e)
   if (c.failed) return c.failed
+  // the page does not offer the seed to such a customer; a post made anyway is refused here
+  const structured = await ownStructure(c.p, c.slug)
+  if (structured !== false) return fail(structured ? 409 : 503, { memberError: structured ? SEED_OWN : SEED_UNKNOWN })
   const f = await memberForm(e.request)
   if (f.failed) return f.failed
   const vertical = field(f.form, 'vertical')
