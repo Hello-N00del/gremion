@@ -162,6 +162,24 @@ describe('describeRequest: the module and reconcile kinds (TRD-044)', () => {
   })
 })
 
+describe('describeRequest: the structure of a creation request', () => {
+  it('the step the host announces for it has a German label, running and failed', () => {
+    const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../../../../infra/host/lib/customer-ops.sh'), 'utf8')
+    expect(src).toContain('executor_step structure;')
+    expect(EXECUTOR_STEP_LABEL.structure).toBeTruthy()
+    expect(describeRequest({ ...base, state: 'running', evidenceVerifiedAt: 'x', lastStep: 'structure' }).text).toContain(EXECUTOR_STEP_LABEL.structure!)
+    const failed = describeRequest({ ...base, state: 'failed', outcome: 'create proof-z: failed in structure (exit 1); a new request resumes from the ledger' })
+    expect(failed).toMatchObject({ code: 'step_failed:structure', retryable: true })
+    expect(failed.text).toContain(EXECUTOR_STEP_LABEL.structure!)
+  })
+  it('a structure that was kept is an open point, and the sentence promises no command for it', () => {
+    const open = 'the units and offices of this request were not written: the top unit already has another name, from an earlier request. Set up the structure in the app.'
+    const d = describeRequest({ ...base, state: 'succeeded', outcome: `create proof-z: succeeded, open: ${open}` })
+    expect(d).toMatchObject({ code: 'open_point', detail: open })
+    expect(d.text).toBe('Die Anfrage wurde ausgeführt, ein Punkt ist noch offen. Die technische Begründung nennt ihn und, wo es einen gibt, den Befehl dazu.')
+  })
+})
+
 describe('the vertical and member kinds (seed_vertical, import_members)', () => {
   it.each(['seed_vertical', 'import_members', 'validate', 'dump', 'apply', 'rerun', 'discard', 'import-apply'])('executor step %s has a German label', (s) => {
     expect(EXECUTOR_STEP_LABEL[s]).toBeTruthy()
