@@ -17,6 +17,7 @@ import {
   isInternalBearerRequest,
   readInternalPushSecret,
 } from './internal-fetch'
+import { runWithRequestStore } from '$lib/rights/request-store'
 
 describe('constantTimeEqual', () => {
   it('returns true for equal strings', () => {
@@ -123,6 +124,40 @@ describe('internalFetch', () => {
     } finally {
       vi.unstubAllEnvs()
     }
+  })
+})
+
+describe('internalFetch: the subject of the caller', () => {
+  const originalFetch = globalThis.fetch
+  const ANNA = '11111111-2222-4333-8444-555555555555'
+  const BEN = '99999999-8888-4777-8666-555555555555'
+  let sent: Record<string, string>[] = []
+
+  beforeEach(() => {
+    sent = []
+    globalThis.fetch = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      sent.push(init?.headers as Record<string, string>)
+      return new Response('ok', { status: 200 })
+    }) as typeof fetch
+  })
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch
+  })
+
+  const publish = (headers?: Record<string, string>) =>
+    internalFetch('/api/news/1', { method: 'PATCH', body: '{}', headers })
+
+  it('sends the signed-in subject as x-actor-sub', async () => {
+    await runWithRequestStore({ user: { id: ANNA } }, () => publish())
+    expect(sent[0]?.['x-actor-sub']).toBe(ANNA)
+  })
+
+  it('drops a value the caller supplied, whatever its spelling', async () => {
+    await runWithRequestStore({ user: { id: ANNA } }, () => publish({ 'X-Actor-Sub': BEN }))
+    await publish({ 'x-actor-sub': BEN })
+    expect(Object.entries(sent[0]!).filter(([name]) => name.toLowerCase() === 'x-actor-sub')).toEqual([['x-actor-sub', ANNA]])
+    expect(Object.keys(sent[1]!).map((name) => name.toLowerCase())).not.toContain('x-actor-sub')
   })
 })
 
