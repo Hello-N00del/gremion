@@ -598,12 +598,14 @@ executor() { # gremion-executor against the laid-out root, as tenant() runs the 
         GREMION_SCRATCH_FIXTURES="$(scratch_stack)" GREMION_PRODUCTION_STACK=none \
         bash "$ROOT/infra/host/bin/gremion-executor" "$@"
 }
-# panel_create <slug> <enable,csv|-> [dpia.json] -- queue a `create` request in the panel's
+# panel_create <slug> <enable,csv|-> [dpia.json] [structure.json] -- queue a `create` request in the panel's
 # args shape (request-verify's wire format: brand {product, orgShort}, enable [],
 # dpia {module: {requires_dpia, reason_codes, document_ref}}); prints the request id,
 # also kept in ledger/request-<slug>.id. The args file is 0600 and removed after.
+# With structure.json the request carries it as `structure`, and `bodyName` is its top unit, as the
+# panel sends them; without it neither field is there.
 panel_create() {
-    local slug="$1" enable="$2" dpia_file="${3:-}" cfg="$ROOT/test/host/fixtures/pooled-stack/tenant-t040-b.json" args dpia='{}' en='[]' id
+    local slug="$1" enable="$2" dpia_file="${3:-}" tree="${4:-/dev/null}" cfg="$ROOT/test/host/fixtures/pooled-stack/tenant-t040-b.json" args dpia='{}' en='[]' id
     [[ -f "$cfg" ]] || die "the customer config fixture ${cfg} is absent"
     if [[ "$enable" != "-" ]]; then en="$(jq -cn --arg e "$enable" '$e | split(",")')"; fi
     # dpia.json is the library format (requiresDpia yes|no, reasonCodes, documentRef); the request carries the wire format
@@ -612,9 +614,10 @@ panel_create() {
     fi
     args="$(mktemp)"; chmod 600 "$args"
     jq -n --arg slug "$slug" --arg host "$(host_of "$slug")" --arg it "$(admin_addr "$slug" it)" --arg council "$(admin_addr "$slug" rat)" \
-        --slurpfile cfg "$cfg" --argjson enable "$en" --argjson dpia "$dpia" \
+        --slurpfile cfg "$cfg" --argjson enable "$en" --argjson dpia "$dpia" --slurpfile tree "$tree" \
         '{slug: $slug, host: $host, itAdmin: $it, councilAdmin: $council,
-          brand: {product: $cfg[0].brand.product, orgShort: $cfg[0].brand.org_short}, enable: $enable, dpia: $dpia}' > "$args"
+          brand: {product: $cfg[0].brand.product, orgShort: $cfg[0].brand.org_short}, enable: $enable, dpia: $dpia}
+          + (if $tree[0] then {bodyName: $tree[0].units[0].name, structure: $tree[0]} else {} end)' > "$args"
     id="$(tenant request create --args-file "$args" --operator "$PROOF_OPERATOR_ID" --reason "customer-provision-proof: create ${slug} through the queue" | tail -n1)" \
         || { rm -f "$args"; return 1; }
     rm -f "$args"
@@ -637,10 +640,10 @@ executor_once() {
 # `scratch-fixture:` isolation rows -- ONLY a tNNN-<sha8> pooled stack, never a
 # host (PROOF_GREMION_ROOT) or any other name. Empty otherwise.
 scratch_stack() { if [[ -z "${PROOF_GREMION_ROOT:-}" && "$PSTACK" =~ ^t[0-9]{3}[a-z]?-[0-9a-f]{8}$ ]]; then printf '%s' "$PSTACK"; fi; }
-# seed_gate_fixtures <modules,csv> -- the rows the REAL level-1 gate needs for a
+# seed_gate_fixtures <modules,csv> [decisions file] -- the rows the REAL level-1 gate needs for a
 # create with modules (TASK-044 section 9): a passing cross-customer isolation
 # row per module on this release tip (scratch-fixture.sql) and the operator's
-# DPIA decisions (dpia.json, carried by `create --dpia-json`). Scratch only.
+# DPIA decisions (default ledger/dpia.json, carried by `create --dpia-json`). Scratch only.
 seed_gate_fixtures() {
     [[ -n "$(scratch_stack)" ]] || die "gate fixtures are seeded only on a scratch pooled stack (POOLED_STACK=${PSTACK})"
     local tip m dpia='{}'
@@ -655,7 +658,7 @@ seed_gate_fixtures() {
     for m in ${1//,/ }; do
         dpia="$(jq -c --arg m "$m" '. + {($m): {requiresDpia: "no", reasonCodes: ["scratch_proof"], documentRef: "scratch-fixture: TOM annex (customer-provision-proof)"}}' <<< "$dpia")"
     done
-    printf '%s\n' "$dpia" > "$OUT/ledger/dpia.json"
+    printf '%s\n' "$dpia" > "${2:-$OUT/ledger/dpia.json}"
 }
 accounts() { # the rendered NATS accounts file(s)
     docker run --rm --name "${STACK}-accounts" -v "${PSTACK}_nats_accounts:/a:ro" --entrypoint sh "$PG_IMAGE" -c 'cat /a/*' | tr -d '\r'

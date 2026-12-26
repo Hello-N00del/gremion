@@ -330,3 +330,46 @@ EOF
 @test "the shim's phase A line names the governance step (the fixture mirrors the nine kinds)" {
     grep -qF 'ran [realm_created, database_created, governance_database_created]' "$REPO_ROOT/test/host/fixtures/executor/docker-shim"
 }
+
+# ── a customer created WITH committees: the tree, its request, the judge ──────
+TREE_FILE=test/host/fixtures/customer-provision/structure-tree.json
+
+@test "the proof's tree is one the product accepts, and a second top unit is refused by position" {
+    command -v node >/dev/null || skip "node not on PATH"
+    run node --input-type=module -e '
+        import { readFileSync } from "node:fs"
+        import { pathToFileURL } from "node:url"
+        const [rules, tree] = process.argv.slice(1)
+        const { checkStructure, DEFAULT_STRUCTURE_KINDS } = await import(pathToFileURL(rules).href)
+        const t = JSON.parse(readFileSync(tree, "utf8"))
+        const check = (v) => checkStructure(v, { kinds: DEFAULT_STRUCTURE_KINDS, messaging: true, files: true })
+        const good = check(t)
+        const depth = (i) => (t.units[i].parent === null ? 1 : 1 + depth(t.units[i].parent))
+        console.log(JSON.stringify({
+            ok: good.ok, units: t.units.length, levels: Math.max(...t.units.map((_, i) => depth(i))),
+            membersOnly: t.units.filter((u) => u.visibility === "committee_only").length,
+            roomAndFolder: t.units.filter((u) => u.room && u.folder).length,
+            advisoryLabelled: t.units.filter((u) => u.authority === "advisory" && u.kindLabel).length,
+            offices: t.offices.map((o) => o.by).sort(),
+            broken: check({ ...t, units: t.units.map((u, i) => (i === t.units.length - 1 ? { ...u, parent: null } : u)) }),
+        }))
+    ' "$REPO_ROOT/packages/provisioning/src/structure-rules.ts" "$REPO_ROOT/$TREE_FILE"
+    [ "$status" -eq 0 ] || { echo "$output" >&2; return 1; }
+    [ "$output" = '{"ok":true,"units":9,"levels":3,"membersOnly":1,"roomAndFolder":1,"advisoryLabelled":1,"offices":["appointment","appointment","election","election"],"broken":{"ok":false,"problems":[{"code":"parent","unit":8}]}}' ] \
+        || { echo "$output" >&2; return 1; }
+}
+
+# panel_create against a fake `tenant` that keeps the args file it was handed
+fake_queue='tenant() { cp "$4" "$PROOF_OUT/args.json"; echo 0b7c2e1a-3f4d-4a5b-8c6d-7e8f9a0b1c2d; }'
+
+@test "a customer without a tree is queued with the same fields as before; with one, bodyName is its top unit" {
+    cp_unit_setup "$SHA_A"
+    export PROOF_OPERATOR_ID="$OP_ID"
+    run_cp "$fake_queue"'; panel_create proof-x - >/dev/null; jq -c "keys" "$PROOF_OUT/args.json"'
+    [ "$status" -eq 0 ] || { echo "$output" >&2; return 1; }
+    [ "${output//$'\r'/}" = '["brand","councilAdmin","dpia","enable","host","itAdmin","slug"]' ]
+    run_cp "$fake_queue"'; panel_create proof-z messaging,files "" "$ROOT/test/host/fixtures/customer-provision/structure-tree.json" >/dev/null
+        jq -c "[keys, .enable, .bodyName, (.structure.units | length), (.structure.offices | length), .structure.start]" "$PROOF_OUT/args.json"'
+    [ "$status" -eq 0 ] || { echo "$output" >&2; return 1; }
+    [ "${output//$'\r'/}" = '[["bodyName","brand","councilAdmin","dpia","enable","host","itAdmin","slug","structure"],["messaging","files"],"Studierendenrat",9,4,"stura"]' ]
+}
