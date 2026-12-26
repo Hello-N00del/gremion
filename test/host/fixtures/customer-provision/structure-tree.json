@@ -1,20 +1,94 @@
 {
-  "start": "stura",
+  "start": null,
   "units": [
-    { "name": "Studierendenrat", "kind": "council", "parent": null, "childTerm": "Referate" },
-    { "name": "Vorstand", "kind": "committee", "parent": 0 },
-    { "name": "Referat Finanzen", "kind": "committee", "parent": 0, "room": true, "folder": true },
-    { "name": "Referat Kultur", "kind": "committee", "parent": 0, "childTerm": "Arbeitsgruppen" },
-    { "name": "Wahlausschuss", "kind": "committee", "parent": 0, "visibility": "committee_only" },
-    { "name": "Beirat Lehre", "kind": "committee", "parent": 0, "kindLabel": "Beirat", "authority": "advisory" },
-    { "name": "AG Haushalt", "kind": "committee", "parent": 2 },
-    { "name": "AG Festival", "kind": "committee", "parent": 3 },
-    { "name": "AG Klausurtagung", "kind": "committee", "parent": 1 }
+    {
+      "name": "Studierendenrat",
+      "kind": "council",
+      "parent": null,
+      "childTerm": "Referate, Fachgruppen & Projekte",
+      "room": true,
+      "folder": true
+    },
+    {
+      "name": "Vorstand",
+      "kind": "committee",
+      "parent": 0,
+      "visibility": "committee_only",
+      "room": true,
+      "folder": true
+    },
+    {
+      "name": "Referat Finanzen",
+      "kind": "committee",
+      "parent": 0,
+      "visibility": "committee_only",
+      "room": true,
+      "folder": true
+    },
+    {
+      "name": "Referat Kultur",
+      "kind": "committee",
+      "parent": 0,
+      "visibility": "committee_only",
+      "room": true,
+      "folder": true
+    },
+    {
+      "name": "Referat Zusammenarbeit mit dem zweiten Standort",
+      "kind": "committee",
+      "parent": 0,
+      "visibility": "committee_only",
+      "room": true,
+      "folder": true
+    },
+    {
+      "name": "Referat Medien",
+      "kind": "committee",
+      "parent": 0,
+      "visibility": "committee_only",
+      "room": true,
+      "folder": true
+    },
+    {
+      "name": "Arbeitsgruppe Rundbrief",
+      "kind": "group",
+      "parent": 5,
+      "visibility": "committee_only",
+      "room": true,
+      "folder": true
+    },
+    {
+      "name": "Referat Hochschulpolitik",
+      "kind": "committee",
+      "parent": 0,
+      "visibility": "committee_only",
+      "room": true,
+      "folder": true
+    },
+    {
+      "name": "Referat Projekte und Sport",
+      "kind": "committee",
+      "parent": 0,
+      "visibility": "committee_only",
+      "room": true,
+      "folder": true
+    },
+    {
+      "name": "Referat Räume",
+      "kind": "committee",
+      "parent": 0,
+      "visibility": "committee_only",
+      "room": true,
+      "folder": true
+    },
+    {
+      "name": "Referat Feste",
+      "kind": "committee",
+      "parent": 0,
+      "visibility": "committee_only",
+      "room": true,
+      "folder": true
+    }
   ],
-  "offices": [
-    { "unit": 1, "title": "Vorsitz", "by": "election" },
-    { "unit": 1, "title": "Stellvertretung", "by": "election" },
-    { "unit": 2, "title": "Referatsleitung", "by": "appointment" },
-    { "unit": 4, "title": "Wahlleitung", "by": "appointment" }
-  ]
+  "offices": []
 }
