@@ -36,7 +36,11 @@ const { load } = await import('./+page.server')
 // signed-in viewer may see; the visibility rule itself is pinned in
 // beschluesse-visibility.test.ts with the real role helper.
 const BESCHLUESSE = [
-  { id: 'b1', text: 'Beschluss A', committeeId: 'u-open', visibility: 'all_members', openChallengeCount: 1 },
+  {
+    id: 'b1', text: 'Beschluss A', committeeId: 'u-open', committeeName: 'Open', visibility: 'all_members', openChallengeCount: 1,
+    globalNr: 'B-2026-001', sequenceNr: 1, result: 'passed', requiredMajority: 'simple', adoptionMode: 'tally',
+    votesYes: 5, votesNo: 1, votesAbstain: 0, meetingDate: '2026-02-01', protocolId: 'p1', protocolTitle: 'Sitzung',
+  },
 ]
 const CHALLENGES = [
   { challengeId: 'c1', resolutionId: 'b1', raisedBy: 'member-7', grounds: 'Verstoß gegen §7' },
@@ -44,6 +48,7 @@ const CHALLENGES = [
 
 function evt(roles: string[] | null) {
   return {
+    url: new URL('http://localhost/beschluesse'),
     locals: {
       auth: async () => (roles === null ? null : { user: { id: 'u1', roles } }),
     },
@@ -89,7 +94,7 @@ describe('#438 Beschlussbuch privacy gate', () => {
 
   it('the register itself is still returned to a non-admin', async () => {
     const data = await run(['member'])
-    expect(data.beschluesse).toEqual(BESCHLUESSE)
+    expect(data.beschluesse).toEqual([{ ...BESCHLUESSE[0], nr: 'B-2026-001', outcome: 'passed' }])
   })
 
   it('#439: a failing challenge query degrades to empty for an admin, and is logged', async () => {

@@ -1,7 +1,7 @@
 import { describe, test, expect } from 'vitest'
 import { render } from '@testing-library/svelte'
 import Sidebar from './Sidebar.svelte'
-import type { NavItem } from './nav-schema'
+import { navSchema, type NavItem } from './nav-schema'
 import { resolveActiveHref, navHrefs } from './nav-active'
 
 
@@ -14,7 +14,8 @@ const nav: NavItem[] = [
     { kind: 'item', href: '/messages/manage', label: 'Nachrichten verwalten', icon: 'sliders' },
   ] },
   { kind: 'section', label: 'Gremien', children: [
-    { kind: 'item', href: '/protokolle', label: 'Protokolle & Beschlüsse', icon: 'file' },
+    { kind: 'item', href: '/protokolle', label: 'Protokolle', icon: 'file' },
+    { kind: 'item', href: '/beschluesse', label: 'Beschlüsse', icon: 'check' },
   ] },
 ]
 const hrefs = navHrefs(nav)
@@ -44,19 +45,12 @@ describe('resolveActiveHref: longest match', () => {
   })
 })
 
-describe('resolveActiveHref: aliases only when nothing matches', () => {
-  const aliases = { '/protokolle': ['/beschluesse'], '/messages': ['/messages/manage'] }
-
-  test('the merged Beschlüsse route marks the Protokolle entry', () => {
-    expect(resolveActiveHref(hrefs, '/beschluesse/12', aliases)).toBe('/protokolle')
-  })
-
-  test('a real match wins over an alias', () => {
-    expect(resolveActiveHref(hrefs, '/messages/manage', aliases)).toBe('/messages/manage')
-  })
-
-  test('an alias to an href that is not in the nav is ignored', () => {
-    expect(resolveActiveHref(['/'], '/beschluesse', aliases)).toBeNull()
+describe('resolveActiveHref: the rail of the app', () => {
+  test.each([
+    ['/protokolle', '/protokolle'],
+    ['/beschluesse', '/beschluesse'],
+  ])('%s marks its own entry', (path, want) => {
+    expect(resolveActiveHref(navHrefs(navSchema), path)).toBe(want)
   })
 })
 
