@@ -126,6 +126,22 @@
 #                    after deploy): the customer created at the 084-a base sha
 #                    without kind 9 (A6), and the RED run of this phase against a
 #                    stack built at that base (TDD 9).
+#   The five customer-structure phases create a customer WITH committees: the create request carries
+#   `structure` (fixtures/customer-provision/structure-tree.json). Run them in this order, after
+#   customer-create-check (it counts the databases proof-x alone gained); scratch stacks only.
+#   customer-structure-refuse  a tree with a second top unit (slug proof-t): refused by position, no name
+#                    quoted, and nothing exists
+#   customer-structure-stop    proof-z is requested with the tree (start stura, modules messaging and files)
+#                    and the creation is stopped once right after the structure step: a `docker` wrapper
+#                    on PATH for that one executor run fails render-router. The tree is there, the
+#                    customer is not live
+#   customer-structure-repeat  the same request again: it completes with the outcome of a plain success, and
+#                    the structure step creates nothing
+#   customer-structure-check   proof-z is live on the new user management and holds the tree of the request,
+#                    committee by committee and office by office, none twice; proof-x and proof-y, created
+#                    without a tree, hold their first body alone
+#   customer-structure-rerun   the same request on the live customer: nothing changes, and the outcome says
+#                    that it has been live
 #   customer-after   TRD-440: the container set and the services unchanged
 #
 # ADMINS REHEARSAL (scratch, plain `docker run` only; no pooled stack): the
@@ -492,6 +508,9 @@ phase_panel_down() {
 X=proof-x                # the customer under proof
 Y=proof-y                 # the second customer (unaffected by X's suspend)
 XT="${X//-/_}"
+Z=proof-z                 # created WITH the committees of TREE (customer-structure-*)
+T=proof-t                 # asks for a broken tree: nothing of it may ever exist
+TREE="$ROOT/test/host/fixtures/customer-provision/structure-tree.json"
 # perm_hint <path> -- the run-as-root hint, only when a permission problem is
 # plausibly the cause (Linux, not root, path exists but is not readable/writable).
 perm_hint() {
@@ -598,12 +617,14 @@ executor() { # gremion-executor against the laid-out root, as tenant() runs the 
         GREMION_SCRATCH_FIXTURES="$(scratch_stack)" GREMION_PRODUCTION_STACK=none \
         bash "$ROOT/infra/host/bin/gremion-executor" "$@"
 }
-# panel_create <slug> <enable,csv|-> [dpia.json] -- queue a `create` request in the panel's
+# panel_create <slug> <enable,csv|-> [dpia.json] [structure.json] -- queue a `create` request in the panel's
 # args shape (request-verify's wire format: brand {product, orgShort}, enable [],
 # dpia {module: {requires_dpia, reason_codes, document_ref}}); prints the request id,
 # also kept in ledger/request-<slug>.id. The args file is 0600 and removed after.
+# With structure.json the request carries it as `structure`, and `bodyName` is its top unit, as the
+# panel sends them; without it neither field is there.
 panel_create() {
-    local slug="$1" enable="$2" dpia_file="${3:-}" cfg="$ROOT/test/host/fixtures/pooled-stack/tenant-t040-b.json" args dpia='{}' en='[]' id
+    local slug="$1" enable="$2" dpia_file="${3:-}" tree="${4:-/dev/null}" cfg="$ROOT/test/host/fixtures/pooled-stack/tenant-t040-b.json" args dpia='{}' en='[]' id
     [[ -f "$cfg" ]] || die "the customer config fixture ${cfg} is absent"
     if [[ "$enable" != "-" ]]; then en="$(jq -cn --arg e "$enable" '$e | split(",")')"; fi
     # dpia.json is the library format (requiresDpia yes|no, reasonCodes, documentRef); the request carries the wire format
@@ -612,9 +633,10 @@ panel_create() {
     fi
     args="$(mktemp)"; chmod 600 "$args"
     jq -n --arg slug "$slug" --arg host "$(host_of "$slug")" --arg it "$(admin_addr "$slug" it)" --arg council "$(admin_addr "$slug" rat)" \
-        --slurpfile cfg "$cfg" --argjson enable "$en" --argjson dpia "$dpia" \
+        --slurpfile cfg "$cfg" --argjson enable "$en" --argjson dpia "$dpia" --slurpfile tree "$tree" \
         '{slug: $slug, host: $host, itAdmin: $it, councilAdmin: $council,
-          brand: {product: $cfg[0].brand.product, orgShort: $cfg[0].brand.org_short}, enable: $enable, dpia: $dpia}' > "$args"
+          brand: {product: $cfg[0].brand.product, orgShort: $cfg[0].brand.org_short}, enable: $enable, dpia: $dpia}
+          + (if $tree[0] then {bodyName: $tree[0].units[0].name, structure: $tree[0]} else {} end)' > "$args"
     id="$(tenant request create --args-file "$args" --operator "$PROOF_OPERATOR_ID" --reason "customer-provision-proof: create ${slug} through the queue" | tail -n1)" \
         || { rm -f "$args"; return 1; }
     rm -f "$args"
@@ -637,10 +659,10 @@ executor_once() {
 # `scratch-fixture:` isolation rows -- ONLY a tNNN-<sha8> pooled stack, never a
 # host (PROOF_GREMION_ROOT) or any other name. Empty otherwise.
 scratch_stack() { if [[ -z "${PROOF_GREMION_ROOT:-}" && "$PSTACK" =~ ^t[0-9]{3}[a-z]?-[0-9a-f]{8}$ ]]; then printf '%s' "$PSTACK"; fi; }
-# seed_gate_fixtures <modules,csv> -- the rows the REAL level-1 gate needs for a
+# seed_gate_fixtures <modules,csv> [decisions file] -- the rows the REAL level-1 gate needs for a
 # create with modules (TASK-044 section 9): a passing cross-customer isolation
 # row per module on this release tip (scratch-fixture.sql) and the operator's
-# DPIA decisions (dpia.json, carried by `create --dpia-json`). Scratch only.
+# DPIA decisions (default ledger/dpia.json, carried by `create --dpia-json`). Scratch only.
 seed_gate_fixtures() {
     [[ -n "$(scratch_stack)" ]] || die "gate fixtures are seeded only on a scratch pooled stack (POOLED_STACK=${PSTACK})"
     local tip m dpia='{}'
@@ -655,7 +677,7 @@ seed_gate_fixtures() {
     for m in ${1//,/ }; do
         dpia="$(jq -c --arg m "$m" '. + {($m): {requiresDpia: "no", reasonCodes: ["scratch_proof"], documentRef: "scratch-fixture: TOM annex (customer-provision-proof)"}}' <<< "$dpia")"
     done
-    printf '%s\n' "$dpia" > "$OUT/ledger/dpia.json"
+    printf '%s\n' "$dpia" > "${2:-$OUT/ledger/dpia.json}"
 }
 accounts() { # the rendered NATS accounts file(s)
     docker run --rm --name "${STACK}-accounts" -v "${PSTACK}_nats_accounts:/a:ro" --entrypoint sh "$PG_IMAGE" -c 'cat /a/*' | tr -d '\r'
@@ -1672,6 +1694,202 @@ phase_customer_governance_db() {
     info "customer-governance-db: A6's second half (a customer created at the 084-a base without kind 9 gets its database from one new request) needs a stack built at the base sha, and the RED run of this phase against it is TDD 9: both are owed after deploy"
 }
 
+# ── a customer created WITH committees (a request that carries `structure`) ───
+
+# The lines structure_wanted and structure_held print, one fact each, fields joined by `|`:
+#   unit|name|parent|kind|visibility|authority|label|label below|room|folder   the app's row of a committee
+#   kernel|name|parent|kind                                                  its unit on the new user management
+#   resource|name|matrix or nextcloud                                        a queued room or folder
+#   office|committee|title|election or appointment
+# Sorted, never made unique: a committee or an office that is there twice is two lines.
+
+# structure_wanted <structure.json> -- what a customer created from it must hold
+structure_wanted() {
+    jq -r '.units as $u | def parent($i): if $i == null then "-" else $u[$i].name end;
+        ($u[] | ["unit", .name, parent(.parent), .kind, .visibility // "all_members", .authority // "deciding", .kindLabel // "-", .childTerm // "-",
+                 (if .room then "t" else "f" end), (if .folder then "t" else "f" end)]),
+        ($u[] | ["kernel", .name, parent(.parent), .kind]),
+        ($u[] | select(.room) | ["resource", .name, "matrix"]),
+        ($u[] | select(.folder) | ["resource", .name, "nextcloud"]),
+        (.offices[] | ["office", $u[.unit].name, .title, .by])
+        | join("|")' "$1" | tr -d '\r' | LC_ALL=C sort
+}
+# structure_held <kernel database> -- the same lines, read from the customer's database; fails on a failed read
+structure_held() {
+    {
+        q "$1" "SELECT concat_ws('|', 'unit', u.name, coalesce(p.name, '-'), u.kind, u.visibility, u.authority, coalesce(u.kind_label, '-'), coalesce(u.child_term, '-'), u.wants_matrix_room, u.wants_nextcloud_folder) FROM org_units u LEFT JOIN org_units p ON p.id = u.parent_id" \
+        && q "$1" "SELECT concat_ws('|', 'kernel', u.name, coalesce(p.name, '-'), u.kind_key) FROM idt.org_unit u LEFT JOIN idt.org_unit p ON p.org_unit_id = u.parent_org_unit_id WHERE u.state = 'active' AND u.app_unit_id IS NOT NULL" \
+        && q "$1" "SELECT concat_ws('|', 'resource', u.name, r.subsystem) FROM provisioning_resources r JOIN org_units u ON u.id = r.org_unit_id WHERE r.subsystem IN ('matrix', 'nextcloud')" \
+        && q "$1" "SELECT concat_ws('|', 'office', u.name, s.title, CASE s.fill_mode WHEN 'direct_election' THEN 'election' ELSE s.fill_mode END) FROM idt.seat s JOIN idt.org_unit u ON u.org_unit_id = s.org_unit_id WHERE s.seat_kind = 'office' AND s.state = 'active' AND u.app_unit_id IS NOT NULL"
+    } | sed '/^$/d' | LC_ALL=C sort
+}
+# structure_judge <label> <wanted lines> <held lines> -- green only when they are the same lines, each as often
+structure_judge() {
+    if [[ -n "$2" && "$2" == "$3" ]]; then
+        ok "$1: the committees and offices are exactly the ones asked for ($(grep -c '^unit|' <<< "$2") committees, $(grep -c '^office|' <<< "$2") offices)"
+    else bad "$1: the committees and offices differ (< asked for, > held): $(diff <(printf '%s\n' "$2") <(printf '%s\n' "$3") | grep '^[<>]' | tr '\n' ' ')"; fi
+}
+
+# structure_stop_wrapper <dir> <slug> -- writes <dir>/docker, to stand first on PATH for ONE executor run: it
+# fails the first `tenant-create render-router <slug>` (the call right after the structure step) and hands every
+# other call to the real docker. <dir>/stopped is there once it has failed that call. No code under test changes.
+structure_stop_wrapper() {
+    local real; real="$(type -P docker)" || return 1
+    mkdir -p "$1" && rm -f "$1/stopped" || return 1
+    cat > "$1/docker" <<EOF
+#!/usr/bin/env bash
+if [[ " \$* " == *" tenant-create render-router $2 "* && ! -e $(printf '%q' "$1/stopped") ]]; then
+    : > $(printf '%q' "$1/stopped")
+    echo "customer-provision proof: stopping the creation of $2 here, once" >&2
+    exit 1
+fi
+exec $(printf '%q' "$real") "\$@"
+EOF
+    chmod 755 "$1/docker"
+}
+
+customer_status() { q control "SELECT status FROM tenant WHERE slug = '$1'"; }
+structure_gates() { seed_gate_fixtures messaging,files "$OUT/ledger/dpia-structure.json"; }
+structure_queue() { # -> the request id: proof-z with the whole tree; every call queues the same request
+    panel_create "$Z" messaging,files "$OUT/ledger/dpia-structure.json" "$TREE"
+}
+structure_answer() { # <request id> -- the one line apply-structure answered in that request
+    q gremion_platform "SELECT message FROM plt.provisioning_request_event WHERE request_id = '$1' AND step = 'structure' AND message LIKE '{\"status\":%' ORDER BY at DESC, event_id DESC LIMIT 1"
+}
+structure_footprint() { # what a creation makes first: control rows, ledger rows, kernel databases, realms
+    local c l d r
+    c="$(q control "SELECT string_agg(slug || ':' || status, ',' ORDER BY slug) FROM tenant")" \
+        && l="$(q gremion_platform "SELECT count(*) FROM plt.provisioning_step")" \
+        && d="$(dbs_kernel | tr '\n' ' ')" \
+        && r="$(skc get realms --fields realm | jq -r '[.[].realm] | sort | join(",")' | tr -d '\r')" \
+        && [[ -n "$r" ]] || return 1
+    printf '%s|%s|%s|%s\n' "$c" "$l" "$d" "$r"
+}
+structure_state() { # <customer id> -- what a resend must leave alone, ids and row versions included
+    local db="t_${1//-/}__kernel"
+    q "$db" "SELECT concat_ws('|', 'unit', id, parent_id, name, kind, visibility, authority, kind_label, child_term, wants_matrix_room, wants_nextcloud_folder) FROM org_units ORDER BY id" \
+        && q "$db" "SELECT concat_ws('|', 'kernel', org_unit_id, parent_org_unit_id, name, kind_key, state, row_version) FROM idt.org_unit ORDER BY org_unit_id" \
+        && q "$db" "SELECT concat_ws('|', 'seat', seat_id, org_unit_id, title, fill_mode, state, row_version) FROM idt.seat ORDER BY seat_id" \
+        && q "$db" "SELECT concat_ws('|', 'kind', key, label, child_term) FROM org_unit_kind ORDER BY key" \
+        && q "$db" "SELECT concat_ws('|', 'resource', id, org_unit_id, subsystem) FROM provisioning_resources ORDER BY id" \
+        && q gremion_platform "SELECT 'ledger|' || count(*) FROM plt.provisioning_step WHERE customer_id = '$1'" \
+        && roster_state "$1"
+}
+
+phase_customer_structure_refuse() {
+    need_pooled
+    structure_gates
+    local broken="$OUT/ledger/structure-broken.json" last before after rid st oc name named=""
+    # a second top unit: the last unit of the tree loses its parent
+    jq '.units[-1].parent = null' "$TREE" > "$broken"
+    last="$(jq '.units | length - 1' "$TREE" | tr -d '\r')"
+    before="$(structure_footprint)" || { bad "customer-structure-refuse: what exists could not be read"; return; }
+    rid="$(panel_create "$T" messaging,files "$OUT/ledger/dpia-structure.json" "$broken")" || { bad "customer-structure-refuse: could not queue the request"; return; }
+    st="$(executor_once "$rid" "$OUT/ledger/structure-refuse.log")" || true
+    oc="$(request_outcome "$rid")" || oc=""
+    if [[ "$st" == refused && "$oc" == *"structure refused"*"unit ${last} parent"* ]]; then ok "customer-structure-refuse: a second top unit is refused by position (${oc})"
+    else bad "customer-structure-refuse: state ${st:-unknown}, outcome ${oc:-unreadable}; want refused, unit ${last} parent"; fi
+    while IFS= read -r name; do
+        [[ -z "$name" || "$oc" != *"$name"* ]] || named="$name"
+    done < <(jq -r '.units[].name, .offices[].title' "$TREE" | tr -d '\r')
+    if [[ -n "$oc" && -z "$named" ]]; then ok "customer-structure-refuse: the refusal names no committee and no office"
+    else bad "customer-structure-refuse: the refusal quotes '${named}' or is unreadable"; fi
+    after="$(structure_footprint)" || after=unreadable
+    if [[ "$before" == "$after" ]]; then ok "customer-structure-refuse: nothing exists for ${T}: control rows, ledger, kernel databases and realms unchanged"
+    else bad "customer-structure-refuse: a refused request left something: ${before} -> ${after}"; fi
+}
+
+phase_customer_structure_stop() {
+    need_pooled
+    structure_gates
+    local rid st oc answer units id held dir="$OUT/stop"
+    rid="$(structure_queue)" || { bad "customer-structure-stop: could not queue the create request for ${Z}"; return; }
+    printf '%s\n' "$rid" > "$OUT/ledger/request-${Z}-stopped.id"
+    structure_stop_wrapper "$dir" "$Z" || { bad "customer-structure-stop: no docker to stand in front of"; return; }
+    st="$(PATH="$dir:$PATH" executor_once "$rid" "$OUT/ledger/structure-stop.log")" || true
+    oc="$(request_outcome "$rid")" || oc=""
+    if [[ -e "$dir/stopped" && "$st" == failed && "$oc" == *"failed in router"* ]]; then ok "customer-structure-stop: the creation of ${Z} was stopped once, right after the structure step (${oc})"
+    else
+        tail -n 25 "$OUT/ledger/structure-stop.log" >&2 || true
+        bad "customer-structure-stop: ${Z} was not stopped after the structure step (state ${st:-unknown}, outcome ${oc:-unreadable}, stop reached: $([[ -e "$dir/stopped" ]] && echo yes || echo no))"
+    fi
+    if [[ "$(customer_status "$Z")" == provisioning && ! -e "$(croot)/etc/edge/tenant-${Z}.yml" ]]; then ok "customer-structure-stop: ${Z} is not live: status provisioning, no router file"
+    else bad "customer-structure-stop: ${Z} has status $(customer_status "$Z") or already has a router file"; fi
+    units="$(jq '.units | length' "$TREE" | tr -d '\r')"
+    answer="$(structure_answer "$rid")" || answer=""
+    if jq -e --argjson n "$units" '.status == "applied" and .units.created == $n - 1' >/dev/null 2>&1 <<< "${answer:-{\}}"; then ok "customer-structure-stop: the structure step had written the tree ($(jq -c '[.units, .seats]' <<< "$answer"))"
+    else bad "customer-structure-stop: the structure step answered ${answer:-nothing}, want applied with $(( units - 1 )) committees created"; fi
+    id="$(customer_id "$Z")"
+    held="$(structure_held "t_${id//-/}__kernel")" || held=""
+    structure_judge "customer-structure-stop: ${Z}, not live yet" "$(structure_wanted "$TREE")" "$held"
+}
+
+phase_customer_structure_repeat() {
+    need_pooled
+    structure_gates
+    local first rid st oc answer same plain
+    first="$(cat "$OUT/ledger/request-${Z}-stopped.id" 2>/dev/null)" || { bad "customer-structure-repeat: no stopped request (run customer-structure-stop first)"; return; }
+    rid="$(structure_queue)" || { bad "customer-structure-repeat: could not queue the request again"; return; }
+    st="$(executor_once "$rid" "$OUT/ledger/structure-repeat.log")" || true
+    oc="$(request_outcome "$rid")" || oc=""
+    same="$(q gremion_platform "SELECT count(*) || '/' || count(DISTINCT args) FROM plt.provisioning_request WHERE request_id IN ('${first}', '${rid}')")" || same=""
+    if [[ "$same" == 2/1 ]]; then ok "customer-structure-repeat: the request is the stopped one, argument for argument"
+    else bad "customer-structure-repeat: the two requests differ (requests/distinct arguments ${same:-unreadable})"; fi
+    plain="^create ${Z}: succeeded \\(last step [a-z0-9_-]+\\)\$"
+    if [[ "$st" == succeeded && "$oc" =~ $plain ]]; then ok "customer-structure-repeat: it completes, with the outcome of a plain success (${oc})"
+    else
+        tail -n 25 "$OUT/ledger/structure-repeat.log" >&2 || true
+        bad "customer-structure-repeat: state ${st:-unknown}, outcome ${oc:-unreadable}, want a plain success"
+    fi
+    answer="$(structure_answer "$rid")" || answer=""
+    if jq -e '.status == "applied" and .units.created == 0 and .seats.created == 0' >/dev/null 2>&1 <<< "${answer:-{\}}"; then ok "customer-structure-repeat: the structure step found the tree and created nothing ($(jq -c '[.units, .seats]' <<< "$answer"))"
+    else bad "customer-structure-repeat: the structure step answered ${answer:-nothing}, want applied with nothing created"; fi
+}
+
+phase_customer_structure_check() {
+    need_pooled
+    local id slug held got n
+    id="$(customer_id "$Z")"
+    [[ -n "$id" ]] || { bad "customer-structure-check: no control row for ${Z}"; return; }
+    if [[ "$(customer_status "$Z")" == active ]]; then ok "customer-structure-check: ${Z} is live"; else bad "customer-structure-check: ${Z} is $(customer_status "$Z"), want active"; fi
+    check_new_user_management "$Z"
+    held="$(structure_held "t_${id//-/}__kernel")" || held=""
+    structure_judge "customer-structure-check: ${Z}" "$(structure_wanted "$TREE")" "$held"
+    if edge_served_wait "$(host_of "$Z")"; then ok "customer-structure-check: $(host_of "$Z") is served through the edge (${EDGE_SHAPE})"
+    else bad "customer-structure-check: $(host_of "$Z") is not served (${EDGE_SHAPE})"; fi
+    # the customers whose requests carried no tree are as they were before there was one
+    for slug in "$X" "$Y"; do
+        id="$(customer_id "$slug")"
+        got="$(q "t_${id//-/}__kernel" "SELECT count(*) || '/' || (SELECT count(*) FROM idt.seat WHERE seat_kind = 'office') FROM org_units")" || got=unreadable
+        if [[ "$got" == 1/0 ]]; then ok "customer-structure-check: ${slug}, created without a tree, holds its first body alone and no office"
+        else bad "customer-structure-check: ${slug}, created without a tree, holds ${got} committees/offices, want 1/0"; fi
+    done
+    n="$(q gremion_platform "SELECT count(*) FROM plt.provisioning_request_event e JOIN plt.provisioning_request r USING (request_id) WHERE r.customer_slug IN ('${X}', '${Y}') AND e.step = 'structure'")" || n=unreadable
+    if [[ "$n" == 0 ]]; then ok "customer-structure-check: no request of ${X} or ${Y} ran a structure step"
+    else bad "customer-structure-check: a request of ${X} or ${Y} ran a structure step (${n} event(s))"; fi
+}
+
+phase_customer_structure_rerun() {
+    need_pooled
+    structure_gates
+    local id before after rid st oc answer
+    id="$(customer_id "$Z")"
+    [[ -n "$id" && "$(customer_status "$Z")" == active ]] || { bad "customer-structure-rerun: ${Z} is not live, so a resend would prove nothing"; return; }
+    before="$(structure_state "$id")" && [[ "$before" == *"unit|"* ]] || { bad "customer-structure-rerun: what ${Z} holds could not be read"; return; }
+    rid="$(structure_queue)" || { bad "customer-structure-rerun: could not queue the request again"; return; }
+    st="$(executor_once "$rid" "$OUT/ledger/structure-rerun.log")" || true
+    if [[ "$st" != succeeded ]]; then tail -n 25 "$OUT/ledger/structure-rerun.log" >&2 || true; bad "customer-structure-rerun: the resent request is ${st:-unknown}"; return; fi
+    after="$(structure_state "$id")" || after=unreadable
+    if [[ "$before" == "$after" ]]; then ok "customer-structure-rerun: nothing changed: committees, offices, kinds, queued rooms and folders, ledger and roster"
+    else bad "customer-structure-rerun: the live customer changed: $(diff <(printf '%s\n' "$before") <(printf '%s\n' "$after") | grep '^[<>]' | tr '\n' ' ')"; fi
+    oc="$(request_outcome "$rid")" || oc=""
+    if [[ "$oc" == *"note: "*"has been live"* && "$oc" != *"open:"* ]]; then ok "customer-structure-rerun: the outcome says this customer has been live"
+    else bad "customer-structure-rerun: outcome ${oc:-unreadable}"; fi
+    answer="$(structure_answer "$rid")" || answer=""
+    if [[ "$(jq -r '.status // empty' 2>/dev/null <<< "$answer")" == skipped ]]; then ok "customer-structure-rerun: the structure step wrote nothing (skipped)"
+    else bad "customer-structure-rerun: the structure step answered ${answer:-nothing}"; fi
+}
+
 phase_customer_after() {
     need_pooled
     trd440 > "$OUT/ledger/trd440-after.txt"
@@ -1701,6 +1919,11 @@ run_phase() {
         customer-reconcile) phase_customer_reconcile ;;
         customer-admins) phase_customer_admins ;;
         customer-governance-db) phase_customer_governance_db ;;
+        customer-structure-refuse) phase_customer_structure_refuse ;;
+        customer-structure-stop) phase_customer_structure_stop ;;
+        customer-structure-repeat) phase_customer_structure_repeat ;;
+        customer-structure-check) phase_customer_structure_check ;;
+        customer-structure-rerun) phase_customer_structure_rerun ;;
         customer-after) phase_customer_after ;;
         rehearsal-up) phase_rehearsal_up ;;
         rehearsal-run) phase_rehearsal_run ;;
