@@ -11,6 +11,7 @@ import { getMessagesBackend, type MatrixClientPort } from '$lib/server/messages/
 import { getRoomArchiveMarker } from '$lib/server/messages/admin/room-admin'
 import { deleteAsModerator, isMessageType, isRefused } from '$lib/server/messages/admin/message-moderation'
 import { removeFiles } from '$lib/server/messages/files/remove-files'
+import { removeAction } from '$lib/server/messages/poll-actions/state'
 import { POLL_START } from '$lib/server/messages/polls/poll-events'
 import { removePollEnds } from '$lib/server/messages/polls/remove-poll-ends'
 
@@ -104,6 +105,7 @@ export const DELETE: RequestHandler = async (event) => {
             () => mc.getPollEndIds(accessToken, roomId, eventId),
             (end) => mc.redactEvent(accessToken, roomId, end),
           )
+          await removeAction(roomId, eventId)
         }
         return json({ success: true, data: null })
       }
@@ -120,6 +122,8 @@ export const DELETE: RequestHandler = async (event) => {
   try {
     const outcome = await deleteAsModerator({ roomId, eventId, seen, reason, userId: user.id })
     if (outcome === 'not_found') return refuse(404, 'not_found')
+    // A poll with an action loses its waiting row. Also where the event was not seen: it may be one.
+    if (!seen || seen.type === POLL_START) await removeAction(roomId, eventId)
     // The message is gone; only its audit entry is owed.
     if (outcome === 'audit_owed') return refuse(500, 'deleted_audit_owed')
     return json({ success: true, data: null })

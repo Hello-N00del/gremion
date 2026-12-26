@@ -40,6 +40,7 @@ Kernel app (`app/routes/`):
 | `/api/messages/rooms/[roomId]/messages` | GET, POST |
 | `/api/messages/rooms/[roomId]/messages/[eventId]` | DELETE |
 | `/api/messages/rooms/[roomId]/polls` | POST |
+| `/api/messages/rooms/[roomId]/polls/targets` | GET |
 | `/api/messages/rooms/[roomId]/polls/[eventId]` | GET |
 | `/api/messages/rooms/[roomId]/polls/[eventId]/vote` | PUT |
 | `/api/messages/rooms/[roomId]/polls/[eventId]/end` | POST |
@@ -111,6 +112,52 @@ A chat poll is an opinion poll, not a resolution
   sync names the polls that got a vote or an end, and the page asks for their results again.
 - **Unread.** With the chat server setting `msc3381_polls_enabled` a new poll counts as unread.
   Votes and ended polls do not.
+
+### A date poll that enters its result
+
+The dialog asks what should happen with the result: nothing, which is the plain poll, or entering a
+date into the calendar.
+
+- **In the dialog.** The second choice is inactive with its reason where it is not possible. It takes a
+  title, 2 to 20 days with a start time, one length and a place, in the person's own time zone, and needs
+  an end at least two minutes before the first date. Several answers and visible names are on in advance.
+  Before sending it says for which committee the date will be entered, that everybody who is signed in
+  sees the title, place and time, guests too, and that nobody confirms it again. The send id is kept
+  after `action_failed`, and a changed poll or one after `poll_deleted` gets a new one.
+- **Asking first.** `GET polls/targets` answers `{ meeting: { possible, reason?, committee? } }`, where
+  `committee` is the name of the committee the date would be entered for. The reason is
+  `forbidden` (a guest), `no_committee` (no committee holds the room), `not_member` or `module_off`
+  (the calendar is off). Outside the room it answers 403, and 503 `unavailable` where it cannot be found
+  out.
+- **Creating.** `POST polls` takes `action` in place of `answers`:
+  `{ kind: 'meeting', title, place?, minutes, starts }`, with a title of up to 200 characters, a place
+  of up to 200, a length of 1 to 1440 minutes and 2 to 20 start times with an offset or `Z`. No meeting
+  ends after 31.12.9999. The server writes the answers from the start times as German time, the earliest
+  first. `endsAt` is required (400 `invalid_end` without it) and lies at least two minutes
+  before the first start, else 400 `end_too_close`. The reasons above refuse it too, and nothing is sent.
+- **The row.** The poll is sent first, then its row in `poll_action` and an audit entry are written
+  together. Where that fails and the poll has no row, the answer is 503 `action_failed`, and the poll is
+  taken back with the creator's token. Where the row is there all the same, from an earlier try of the
+  same send or from a write whose answer was lost, the answer is success. Where the poll cannot be taken
+  back, or its row cannot be looked for, the answer is 503 `action_failed` and the poll stays: without
+  its row as an ordinary one. A repeat of the same send then writes the row or answers success. With a
+  send id the poll is read back before its row is written. Where that read fails the answer is 503
+  `chat_unavailable` and nothing is written or taken back: after a first try the poll then stands as an
+  ordinary one, and a repeat writes its row.
+- **After the end** a job of the web app looks once a minute. With at least two voters it enters the
+  date that has the most votes, of tied dates the earlier one, and says in the room what happened. Where
+  the message cannot be sent it is tried again every five minutes: for 24 hours from the first attempt,
+  and at least an hour from when the outcome was kept.
+- **On the card.** The answers about such a poll (result, vote, end) carry
+  `action: { kind, title }` while it waits, then `{ kind, outcome, answerId?, day? }`. The outcome
+  `not_entered` says no more than that nothing was entered. The card says above the vote buttons what will
+  happen, what happened or why nothing was entered, and names no person. Once a winning answer is kept the
+  event may stand in the calendar, as after a create whose answer was lost: for a calendar that is switched
+  off or a room that has left the committee the card then asks to look and does not say that nothing was
+  entered. Where the viewer's clock differs from the German one, the card says that the dates are in
+  German time. An entered date links to its day
+  in the calendar where the person's navigation has the calendar. After the end the card asks again each
+  minute, at most ten times, while the entry is still to come.
 
 ## Files
 
@@ -190,9 +237,18 @@ Limits:
   messages (or polls) in one room within those 65 minutes, or whenever the earlier events cannot be read.
 - Two sends of one key that run at the same time become one only under one chat token. Under two tokens,
   as with two app processes or a token that was renewed in between, both can be posted.
-- A deleted first message or poll is not recognised: the repeat can be posted again.
-- A poll whose end date has passed by the time it is sent again is answered `invalid_end`, also when the
-  first send made it.
+- A deleted first message or poll is not recognised: the repeat can be posted again. A poll with an
+  action is read back before its row is written: where the chat server answers the repeat with the
+  deleted poll, the answer is 409 `poll_deleted`, nothing is written and a new poll needs a new send id.
+- For a poll with an action the key also covers the title and the place, which are not in the event, so
+  another one is a new poll. A repeat writes no second row. Of two tries of one key that run at the same
+  time, one that cannot write its row and looks for it before the other has written it still takes the
+  poll back. The other one can then answer success, a row is left for a poll that was taken back, and the
+  job closes it without a word.
+- A repeat is checked like a first try. It can therefore be refused although the first send made the
+  poll: with `invalid_end` when the end date has passed; and for a poll with an action with `forbidden`
+  (outside the room, or a guest), `no_committee`, `not_member`, `module_off` or 503 `unavailable`. The
+  poll and its row stay as they are.
 - A repeat of a text or a poll, and every message of files, costs a read of the room before it: up to ten
   pages of 100 events.
 - An app of an earlier release ignores the send id of a text or a poll, and a messages service of an earlier

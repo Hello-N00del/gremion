@@ -25,8 +25,9 @@ const TIME = new Intl.DateTimeFormat('de-DE', { timeZone: ZONE, hour: '2-digit',
 
 export const eventDescription = (): string => m['messaging.pollAction.eventDescription']({}, GERMAN)
 
-/** The date of one answer as German council time, with the end of the meeting. */
-function when(plan: MeetingPlan, answerId: string): string {
+/** The date of one answer as German council time, with the end of the meeting. It is also the text of that
+ *  answer in the poll. */
+export function when(plan: MeetingPlan, answerId: string): string {
   const from = Date.parse(plan.starts[answerId]!)
   const to = from + plan.minutes * 60_000
   const day = DAY.format(from)
