@@ -266,6 +266,30 @@ describe('reconcileRemovalsTick: removals that had given up', () => {
   })
 })
 
+// a file server that hangs answers each list only when the time limit of the request is up
+describe('reconcileRemovalsTick: a folder that cannot be listed', () => {
+  it('lists no further folder in that tick, goes on with the sign-in groups, and starts the next tick after that unit', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    state.unitIds = ['z1', 'z2', 'z3']
+    let hangs = true
+    let lists = 0
+    const f = fakes(['gone'])
+    const nextcloud = { listMembers: async () => { lists++; if (hangs) throw new Error('timed out'); return [] } }
+    const deps = { adapters: { ...(f.adapters as object), nextcloud } as never, kc: f.kc }
+
+    const first = await reconcileRemovalsTick(deps)
+    expect(lists).toBe(1)
+    expect(first.map((r) => [r.unitId, r.removed, r.failed])).toEqual([['z1', ['gone'], 1], ['z2', ['gone'], 0], ['z3', ['gone'], 0]])
+
+    // the units whose folder was not looked at come first now
+    hangs = false
+    const second = await reconcileRemovalsTick(deps)
+    expect(second.map((r) => r.unitId)).toEqual(['z2', 'z3', 'z1'])
+    expect(lists).toBe(4)
+    error.mockRestore()
+  })
+})
+
 // a membership can end while the person is in the unit's folder and not in its sign-in group (one of the two adds failed)
 describe('reconcileRemovals: the folder is looked at too', () => {
   /** the pass with a sign-in group and a folder that list these people */

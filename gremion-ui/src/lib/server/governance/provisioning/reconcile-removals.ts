@@ -10,7 +10,8 @@
 // THE FOLDER IS LOOKED AT TOO. The unit's folder has a group of its own, filled by adds of its own: a person can be in it
 // without being in the sign-in group (one of the two adds failed). So the pass also lists the folder's group, under the same
 // conditions as below, and writes the removal rows for whom it finds there alone; nothing is called for them here. A folder
-// whose group another unit's row holds too is not listed.
+// whose group another unit's row holds too is not listed. A file server that hangs answers each list only when the request's
+// time limit is up, so after one list that cannot be read a tick reads no other (reconcileRemovalsTick).
 //
 // CHAT ROOM AND FOLDER FOLLOW. The unit's chat room and folder are not reached through the group, so for each person it takes
 // out the pass writes their removal to the outbox (member-remove-guard.ts, drained by the worker). The rows are written
@@ -95,6 +96,8 @@ export interface ReconcileRemovalsDeps {
   readFacts?: (unitId: string) => Promise<RosterFacts>
   /** removals per unit and pass; default RECONCILE_MAX_REMOVALS */
   limit?: number
+  /** one object for the passes of a tick: the first unit whose folder cannot be listed is set here, and then no folder is listed */
+  folderLists?: { failedFor?: string }
 }
 
 /** An error as a short log message: the message only, at most 200 characters, and none of the given subject ids (a failed call may quote the person it was for). */
@@ -248,10 +251,13 @@ export async function reconcileRemovals(unitId: string, deps: ReconcileRemovalsD
     // a folder that cannot be listed takes nobody out of it and does not hold up the sign-in group
     let folderMembers: readonly string[] = []
     let folderError: unknown
-    try {
-      folderMembers = await inFolder(unitId, folder, adapters)
-    } catch (err) {
-      folderError = err
+    if (deps.folderLists?.failedFor === undefined) {
+      try {
+        folderMembers = await inFolder(unitId, folder, adapters)
+      } catch (err) {
+        folderError = err
+        if (deps.folderLists) deps.folderLists.failedFor = unitId
+      }
     }
     let facts: RosterFacts
     try {
@@ -420,14 +426,18 @@ export async function reconcileRemovalsTick(deps: ReconcileTickDeps = {}): Promi
   for (let i = 0; i < n; i++) picked.push(ids[(start + i) % ids.length]!)
   cursors.set(tenantId, picked[picked.length - 1]!)
   const reports: ReconcileRemovalsReport[] = []
+  const folderLists: NonNullable<ReconcileRemovalsDeps['folderLists']> = {}
   for (const unitId of picked) {
     try {
-      const report = await reconcileRemovals(unitId, deps)
+      const report = await reconcileRemovals(unitId, { ...deps, folderLists })
       logReport(report)
       reports.push(report)
     } catch (err) {
       console.error(`[provisioning-reconcile] ${unitId} failed:`, reasonOf(err))
     }
   }
+  // the next tick starts after the unit whose list failed: the units whose folder was not looked at come first, and one
+  // folder that can never be listed does not keep the same others from being looked at round after round
+  if (folderLists.failedFor !== undefined) cursors.set(tenantId, folderLists.failedFor)
   return reports
 }
