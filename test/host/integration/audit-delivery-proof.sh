@@ -47,6 +47,9 @@
 # One entry per row is judged after a further PROOF_SETTLE (65) seconds, two of
 # the relay's rounds, so that the other colour's service has tried too. Zero
 # checks run is a FAILURE.
+#
+# Docker shows the control panel as unhealthy on this stack: customer-init does not
+# make its two sign-in secrets (etc/secrets/control-panel), and no phase here uses it.
 # ============================================================
 # shellcheck source=customer-provision-proof.sh
 . "$(dirname "${BASH_SOURCE[0]}")/customer-provision-proof.sh"
