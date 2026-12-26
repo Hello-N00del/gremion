@@ -2566,6 +2566,7 @@
   "messages.roomArchived": "Room archived",
   "messages.roomRestored": "Room restored",
   "news.scheduled": "Newsletter scheduled.",
+  "news.sendRecipientsPending": "Not everyone has received the newsletter yet, send it again in 15 minutes.",
   "members.typeElection": "Election",
   "files.saveFailedRetry": "Saving failed — please try again.",
   "votes.optionRepeatedOne": "The option {names} appears more than once in the list. Each option may only appear once.",

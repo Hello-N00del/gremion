@@ -18,6 +18,7 @@ vi.mock('$lib/server/audit-db', () => ({ writeAuditEntry: mockWriteAudit }))
 
 import { POST } from './+server'
 import { Role } from '$lib/auth'
+import { NewsletterServiceError } from '$lib/server/newsletter/backend/service-client'
 
 const backend = {
   getNewsletter: vi.fn(),
@@ -69,6 +70,19 @@ describe('newsletter schedule route', () => {
     const res = await call([Role.ITAdmin], future(60))
     expect(res.status).toBe(409)
     expect(backend.updateNewsletter).not.toHaveBeenCalled()
+  })
+
+  it('the service refuses a newsletter sent since it was read: 409 with its status now, nothing audited', async () => {
+    backend.getNewsletter.mockResolvedValueOnce({ id: 7, status: 'draft' }).mockResolvedValue({ id: 7, status: 'sent' })
+    backend.updateNewsletter.mockRejectedValue(new NewsletterServiceError(409, 'newsletter already sending or sent'))
+
+    const res = await call([Role.ITAdmin], future(60))
+
+    expect({ status: res.status, body: await res.json() }).toEqual({
+      status: 409,
+      body: { success: false, error: "Cannot schedule newsletter with status 'sent'" },
+    })
+    expect(mockWriteAudit).not.toHaveBeenCalled()
   })
 
   it('writes an audit_log entry on schedule', async () => {
