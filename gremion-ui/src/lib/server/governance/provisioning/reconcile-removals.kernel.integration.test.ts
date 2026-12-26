@@ -476,7 +476,13 @@ describe('reconcileRemovals: the folder is looked at too', () => {
     expect(f.removed).toEqual([])
     await drainDueMemberOps(nc.adapters)
     expect(nc.calls).toEqual([`7:ou-k-unit ${w.gone.subject}`])
-    expect(await auditRows(w.u.anchor.id)).toHaveLength(1)
+    expect((await auditRows(w.u.anchor.id)).map((r) => r.new_value)).toEqual([`${w.u.anchor.id}:${w.gone.subject}:queued`])
+
+    // the folder still lists the person, as after an add by hand: left there, and said in one line
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    expect((await reconcileRemovals(w.u.anchor.id, { adapters: nc.adapters, kc: f.kc as never })).queued).toEqual([])
+    expect(warn.mock.calls.filter((c) => String(c[0]).includes(w.u.anchor.id))).toHaveLength(1)
+    warn.mockRestore()
   })
 
   it('the tick visits a unit that has a folder and no sign-in group', async () => {
