@@ -12,6 +12,13 @@ export const WIRING_ORDER_WARNING =
   'Die Dienste dieses Mandanten sind noch nicht verbunden. Die Reihenfolge ist: Mandant anlegen, Dienste verbinden (auf dem Host „gremion-services wire“ für diesen Mandanten), dann die Vertikale einspielen. Wird sie vorher eingespielt, scheitern die Chat-Räume aller Einheiten, bis „wire“ sie nachholt; „wire“ lässt sich danach jederzeit wiederholen.'
 
 /**
+ * The same state for a customer created with committees of its own: its rooms and folders were asked for by the
+ * creation, so the warning names the step that makes them, and no vertical.
+ */
+export const STRUCTURE_WIRING_WARNING =
+  'Die Dienste dieses Mandanten sind noch nicht verbunden. Die Chat-Räume und Dateiordner seiner Gremien entstehen erst, wenn auf dem Host „gremion-services wire“ für diesen Mandanten gelaufen ist; was vorher fehlgeschlagen ist, holt der Befehl nach. Er lässt sich jederzeit wiederholen.'
+
+/**
  * true: the wire has run for the customer; false: it has not; null: the panel cannot tell (no registry row, or the
  * registry is not readable: logged), and then nothing is claimed.
  *

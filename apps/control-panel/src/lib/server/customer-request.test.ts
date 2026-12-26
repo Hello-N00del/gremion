@@ -3,7 +3,7 @@
 // oac.record_access in the SAME statement as the request, like submitCreate and
 // retryRequest. A request whose record cannot be written is refused.
 import { describe, expect, it } from 'vitest'
-import { queueRequest } from './customer-request'
+import { createdWithStructure, priorStructures, queueRequest } from './customer-request'
 import { retryRequest } from './retry'
 import { SubmitRefused, type Evidence } from './requests'
 
@@ -68,5 +68,33 @@ describe('retryRequest re-queues a failed disable_module (the resumable disable,
     expect(submit.text).toContain('oac.record_access(')
     expect(submit.values).toContain('disable_module')
     expect((submit.values.find((v) => (v as { json?: unknown })?.json) as { json: unknown }).json).toEqual({ slug: 'alpha-rat', module: 'votes' })
+  })
+})
+
+describe('the committees of creation requests, as the panel reads them', () => {
+  /** Answers every statement with `rows` and records it. */
+  function reading(rows: unknown[]) {
+    const calls: { text: string; values: unknown[] }[] = []
+    const sql = (strings: TemplateStringsArray, ...values: unknown[]) => {
+      calls.push({ text: strings.join('?').replace(/\s+/g, ' '), values })
+      return Promise.resolve(rows)
+    }
+    return { sql: sql as never, calls }
+  }
+
+  it('priorStructures: the newest tree of each customer, of create requests only', async () => {
+    const rows = [{ slug: 'alt', structure: { start: null, units: [], offices: [] } }]
+    const f = reading(rows)
+    expect(await priorStructures(f.sql)).toEqual(rows)
+    expect(f.calls[0]!.text).toContain("SELECT DISTINCT ON (customer_slug) customer_slug AS slug, args -> 'structure' AS structure")
+    expect(f.calls[0]!.text).toContain("WHERE kind = 'create' AND args -> 'structure' IS NOT NULL ORDER BY customer_slug, created_at DESC")
+  })
+
+  it('createdWithStructure: a create that carried one and may have run', async () => {
+    const f = reading([{ one: 1 }])
+    expect(await createdWithStructure(f.sql, 'alt')).toBe(true)
+    expect(f.calls[0]!.text).toContain("WHERE customer_slug = ? AND kind = 'create' AND args -> 'structure' IS NOT NULL AND state NOT IN ('refused', 'expired')")
+    expect(f.calls[0]!.values).toEqual(['alt'])
+    expect(await createdWithStructure(reading([]).sql, 'alt')).toBe(false)
   })
 })

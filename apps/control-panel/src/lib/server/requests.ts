@@ -29,6 +29,8 @@ export interface NewCustomerInput {
   enable: string[]
   /** Per enabled module: the operator's DPIA decision (TASK-044 D2); null: no explicit yes/no was given. */
   dpia: Record<string, { requiresDpia: boolean | null; documentRef: string }>
+  /** The committees and offices the customer begins with (structure-form.ts); absent: one body and nothing else. */
+  structure?: Record<string, unknown>
 }
 
 /** The operator's sign-in, as the executor re-verifies it (request-verify, D4). */
@@ -208,7 +210,23 @@ export function createArgs(input: NewCustomerInput): Record<string, unknown> {
     dpia,
   }
   if (input.bodyName !== '') args.bodyName = input.bodyName
+  if (input.structure) args.structure = input.structure
   return args
+}
+
+/** The most bytes the args of a create may hold (platform migration 0010). */
+export const MAX_ARGS_BYTES = 16384
+
+/** The length in bytes of a value as PostgreSQL prints a jsonb, which is what the database measures. */
+export function jsonbTextBytes(value: unknown): number {
+  if (value === null || typeof value !== 'object') return Buffer.byteLength(JSON.stringify(value) ?? 'null', 'utf8')
+  // ": " after a key and ", " between entries
+  const parts = Array.isArray(value)
+    ? value.map((v) => jsonbTextBytes(v))
+    : Object.entries(value)
+        .filter(([, v]) => v !== undefined)
+        .map(([k, v]) => jsonbTextBytes(k) + 2 + jsonbTextBytes(v))
+  return 2 + parts.reduce((sum, n) => sum + n, 0) + 2 * Math.max(parts.length - 1, 0)
 }
 
 /** A request the database refused, in the operator's words (SQLSTATE of submit_provisioning_request). */
