@@ -241,6 +241,20 @@ judge() { sourced 'judge_entries "'"$T"'/expected" "'"$T"'/actual" "${KNOWN_FILE
     [[ "$output" == *"a container restarted"*"RED=1" ]] || { echo "$output"; return 1; }
 }
 
+@test "backlog: the clock runs from the start of the services, and the start-up time stands beside it" {
+    # stand-ins: each service takes 20 s to become healthy (bash lets SECONDS be set), and then no row waits
+    local stubs='mkdir -p "$AUDIT_LEDGER"; EXPECTED="'"$T"'/e"; started="'"$T"'/started"
+        phase_begin() { : > "$EXPECTED"; }; calendar_stop() { :; }; judge_reads() { :; }; settle_and_judge() { :; }
+        calendar_start() { SECONDS=$(( SECONDS + 20 )); : > "$started"; }
+        waiting() { if [[ -e "$started" ]]; then echo 0; else echo 2; fi; }
+        outbox_q() { printf "%s\n" "row-1|event-1" "row-2|event-2"; }
+        app_read() { REQ_STATUS=404 REQ_MS=5; }'
+    PROOF_BACKLOG=2 sourced "$stubs"'; phase_audit_backlog'
+    [ "$status" -eq 0 ]
+    [[ "$output" =~ delivered\ 4[0-9]\ s\ after\ the\ first\ service\ was\ started ]] || { echo "$output"; return 1; }
+    [[ "$output" =~ both\ healthy\ after\ 4[0-9]\ s ]] || { echo "$output"; return 1; }
+}
+
 @test "the services start with the module role's password from the scratch root, handed over by environment only" {
     mkdir -p "$T/bin" "$T/root/etc/secrets/tenant-create" "$T/env"
     printf '#!/usr/bin/env bash\necho "argv: $*" >> "%s"\necho "env: ${CALENDAR_APP_PASSWORD:-none}" >> "%s"\n' \
