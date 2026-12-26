@@ -6,6 +6,8 @@ import type { MajorityRule } from './compute-result'
 export const PREVIEW_REQUIRED_CODE = 'preview_required'
 /** A publish whose preview no longer matches the content. */
 export const PREVIEW_OUTDATED_CODE = 'preview_outdated'
+/** The draft document cannot be published as it is. */
+export const DOCUMENT_REFUSED_CODE = 'document_refused'
 
 /**
  * What became of a publish from the preview: published and the page is loading again, the preview no
@@ -25,6 +27,21 @@ export interface PreviewedResolution {
   readonly votes_abstain: number | null
 }
 
+/**
+ * What the copy of the document that is published does not hold, or holds as ordinary text:
+ * comments, tracked deletions, struck and hidden passages, indexes and cross references that could
+ * hold a copy of left-out words, and tracked insertions, which now belong to the text.
+ */
+export interface LeftOut {
+  readonly comments: number
+  readonly deletions: number
+  readonly insertions: number
+  readonly struck: number
+  readonly hidden: number
+  readonly indexes: number
+  readonly references: number
+}
+
 export interface PublicPreview {
   /** Sent back with the publish, which is refused when the content no longer has this hash. */
   readonly hash: string
@@ -38,5 +55,7 @@ export interface PublicPreview {
   readonly html: string
   /** false: there is no document, so publishing stores no PDF. */
   readonly hasPdf: boolean
+  /** What of the document is not published; absent for in-app text. */
+  readonly leftOut?: LeftOut
   readonly resolutions: readonly PreviewedResolution[]
 }

@@ -1,0 +1,121 @@
+# TEMPORARY, never merged: what the copy of a document holds after the pinned converter. It lives on the branch
+# proof/document-clean only. It builds docker/collabora, starts it as the compose service does, and runs
+# gremion-ui/tests/proof/document-clean.proof.ts against it, once as it is and once per rule of the cleaner
+# switched off. The documents are invented.
+name: Proof of the document copy
+
+on:
+  push:
+    branches: ['proof/document-clean']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: proof-document-clean-${{ github.ref }}
+  cancel-in-progress: true
+
+# `shell: bash` is `bash -eo pipefail`; the implicit shell has no pipefail.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  copy:
+    name: "Proof: what the copy of a document holds"
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      # The number of cases the spec must collect.
+      PROOF_CASES: "23"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115  # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with:
+          node-version: 26
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Install dependencies
+        timeout-minutes: 5
+        run: pnpm install --frozen-lockfile
+
+      - name: Overlay the modules onto the app
+        working-directory: gremion-ui
+        run: node scripts/interim-module-overlay.mjs
+
+      - name: Every switch finds its place
+        working-directory: gremion-ui
+        run: node tests/proof/document-clean-rules.mjs --check
+
+      - name: Install the PDF tools
+        timeout-minutes: 5
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y poppler-utils
+
+      - name: "Collabora: build the pinned image"
+        timeout-minutes: 8
+        run: docker build -t proof-collabora docker/collabora
+
+      # The environment of the `collabora` service in docker-compose.yml, without a customer host.
+      - name: "Collabora: start"
+        timeout-minutes: 5
+        run: |
+          docker run -d --name proof-collabora -p 127.0.0.1:9980:9980 \
+            -e aliasgroup1=http://nextcloud:80 \
+            -e server_name= \
+            -e DONT_GEN_SSL_CERT=YES \
+            -e "dictionaries=de_DE en_GB en_US" \
+            -e "extra_params=--o:ssl.enable=false --o:ssl.termination=true --o:net.service_root=/office --o:logging.disable_server_audit=true --o:fetch_update_check=0 --o:allow_update_popup=false --o:zotero.enable=false" \
+            proof-collabora
+          timeout 180 bash -c 'until docker exec proof-collabora /usr/bin/coolwsd --probe --use-env-vars; do sleep 3; done'
+
+      - name: Run the proof
+        timeout-minutes: 12
+        working-directory: gremion-ui
+        env:
+          COLLABORA_URL: http://127.0.0.1:9980/office
+        run: |
+          export PROOF_OUT="$RUNNER_TEMP/document-clean"
+          pnpm exec vitest run --config vitest.proof-document-clean.config.ts \
+            --reporter=default --reporter=json --outputFile="$RUNNER_TEMP/proof.json"
+
+      - name: Every case was collected, ran and passed
+        if: ${{ !cancelled() }}
+        run: node gremion-ui/tests/proof/document-clean-count.mjs "$RUNNER_TEMP/proof.json" "$PROOF_CASES"
+
+      - name: The findings in the job summary
+        if: ${{ !cancelled() }}
+        run: cat "$RUNNER_TEMP/document-clean/table.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Each rule switched off turns its cases red
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        working-directory: gremion-ui
+        env:
+          COLLABORA_URL: http://127.0.0.1:9980/office
+        run: node tests/proof/document-clean-rules.mjs "$RUNNER_TEMP/document-clean-rules"
+
+      - name: Upload the findings and what the converter made
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: document-clean
+          path: |
+            ${{ runner.temp }}/document-clean/*.md
+            ${{ runner.temp }}/document-clean/*.json
+            ${{ runner.temp }}/document-clean/*.html
+            ${{ runner.temp }}/document-clean-rules/**/findings.json
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: The log of the converter
+        if: ${{ failure() || cancelled() }}
+        timeout-minutes: 2
+        run: docker logs --tail 200 proof-collabora
