@@ -40,9 +40,9 @@
 #                   all delivered; how long it took from the start, how long the
 #                   start-up was and how long a read of the app took once both
 #                   services were healthy are printed
-#   audit-logs      a row the app refuses is named in both logs, is tried again,
-#                   and writes no entry; no title, subject or payload key stands
-#                   in the log of a service or of the app
+#   audit-logs      a row the app refuses is named in both logs, is marked failed
+#                   and stays in the outbox, and writes no entry; no title, subject
+#                   or payload key stands in the log of a service or of the app
 #
 # One entry per row is judged after a further PROOF_SETTLE (65) seconds, two of
 # the relay's rounds, so that the other colour's service has tried too. Zero

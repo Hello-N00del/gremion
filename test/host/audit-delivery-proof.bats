@@ -193,6 +193,14 @@ judge() { sourced 'judge_entries "'"$T"'/expected" "'"$T"'/actual" "${KNOWN_FILE
     while IFS= read -r ph; do grep -qE "^#   ${ph} " "$PROOF" || { echo "not in the header: $ph"; return 1; }; done <<< "$listed"
 }
 
+@test "the header says of a refused row what audit-logs checks, in the same words" {
+    local header
+    header="$(sed -n '/^#   audit-logs /,/^#$/p' "$PROOF" | sed 's/^# *//' | tr '\n' ' ')"
+    [[ "$header" == *"is marked failed and stays in the outbox"* ]] || { echo "$header"; return 1; }
+    [[ "$header" != *"tried again"* ]] || { echo "$header"; return 1; }
+    grep -qF 'ok "the refused row is marked failed and stays in the outbox"' "$PROOF"
+}
+
 @test "an unknown phase ends the run, and no verdict is printed" {
     run bash "$PROOF" audit-nothing
     [ "$status" -eq 2 ]
