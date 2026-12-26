@@ -29,18 +29,20 @@
 #                   none in the other customer
 #   audit-freeze    the server of the app's databases paused: changes are made
 #                   meanwhile, a calendar read answers quickly; after the thaw
-#                   one entry each, and no container of the state or app projects restarted
+#                   one entry each, and no container of the state or app projects restarted,
+#                   looked at after the thaw and again once the entries are judged
 #   audit-old-row   a waiting row without a person and without committees, put
 #                   into the outbox by hand: written as <service>-service under
 #                   the whole customer (calendar; content and newsletter too)
 #   audit-colours   each colour's calendar service delivers on its own, and with
 #                   both running every change still has one entry
 #   audit-backlog   PROOF_BACKLOG (300) rows waiting when the services start:
-#                   all delivered; how long it took and how long a read of the
-#                   app took meanwhile are printed
-#   audit-logs      a row the app refuses is named in both logs, is tried again,
-#                   and writes no entry; no title, subject or payload key stands
-#                   in the log of a service or of the app
+#                   all delivered; how long it took from the start, how long the
+#                   start-up was and how long a read of the app took once both
+#                   services were healthy are printed
+#   audit-logs      a row the app refuses is named in both logs, is marked failed
+#                   and stays in the outbox, and writes no entry; no title, subject
+#                   or payload key stands in the log of a service or of the app
 #
 # One entry per row is judged after a further PROOF_SETTLE (65) seconds, two of
 # the relay's rounds, so that the other colour's service has tried too. Zero
@@ -408,6 +410,10 @@ phase_audit_freeze() {
     done
     await_entries 120
     settle_and_judge
+    # the waiting rows go out after the thaw: a restart that this sets off shows only now
+    snapshot_containers > "$AUDIT_LEDGER/containers-settled"
+    info "the containers again, after the entries were judged:"
+    judge_unchanged "$AUDIT_LEDGER/containers-before" "$AUDIT_LEDGER/containers-settled" || true
 }
 
 phase_audit_old_row() {
@@ -457,7 +463,7 @@ phase_audit_colours() {
 
 phase_audit_backlog() {
     phase_begin
-    local n="${PROOF_BACKLOG:-300}" max="${PROOF_DRAIN_LIMIT:-600}" person committee row object t0 left
+    local n="${PROOF_BACKLOG:-300}" max="${PROOF_DRAIN_LIMIT:-600}" person committee row object t0 up left
     local reads="$AUDIT_LEDGER/reads-backlog" idle="$AUDIT_LEDGER/reads-idle"
     [[ "$n" =~ ^[1-9][0-9]{0,3}$ ]] || die "PROOF_BACKLOG '${n}' is not a number of rows"
     calendar_stop blue
@@ -474,16 +480,18 @@ phase_audit_backlog() {
     for _ in 1 2 3 4 5; do app_read blue x; printf '%s %s\n' "$REQ_STATUS" "$REQ_MS" >> "$idle"; done
     info "reads of the app before the start:"
     judge_reads "$idle" 404 "${PROOF_APP_READ_MS:-3000}" || true
+    # from the start: the first service delivers while the second one is still coming up
+    t0=$SECONDS
     calendar_start blue
     calendar_start green
-    t0=$SECONDS
+    up=$(( SECONDS - t0 ))
     while :; do
         app_read blue x; printf '%s %s\n' "$REQ_STATUS" "$REQ_MS" >> "$reads"
         left="$(waiting calendar x)"
         (( left > 0 && SECONDS - t0 < max )) || break
         sleep 5
     done
-    if (( left == 0 )); then ok "the backlog of ${n} rows is delivered $(( SECONDS - t0 )) s after both services were healthy"
+    if (( left == 0 )); then ok "the backlog of ${n} rows is delivered $(( SECONDS - t0 )) s after the first service was started (both healthy after ${up} s)"
     else bad "${left} of ${n} rows still wait after ${max} s"; fi
     info "reads of the app while the backlog was delivered:"
     judge_reads "$reads" 404 "${PROOF_APP_READ_MS:-3000}" || true
