@@ -9,15 +9,27 @@
 // implementation (the product repo's gremion-ui governance/visibility.ts,
 // F1-FIX-04-S).
 //
-// Operator decision D-3 (R29-I16, binding): "NOTHING UNTIL PUBLISHED".
-//   - CouncilAdmin (and ITAdmin, via the role hierarchy) sees everything.
-//   - A member of the unit (org_unit_members) sees everything of that unit,
-//     whatever their realm role.
-//   - A Member sees all_members units in full.
-//   - Anyone else signed in (a Guest) sees only PUBLISHED protocols of
-//     all_members units -- the "published public items". Nothing of a
-//     committee_only unit, no drafts, no rosters.
+// The rule for MINUTES. Operator decision 2026-12-26, in these words: "drafts should
+// always be considered internal as they might change to address things that can not
+// move into public minutes". The rule applies it to everything that is not published,
+// SUBMITTED minutes included: they wait for approval and can still be withdrawn and
+// changed. Minutes that are not published are read only by:
+//   - CouncilAdmin (and ITAdmin, via the role hierarchy);
+//   - a person on the unit's roster (org_unit_members), whatever their realm role.
+// That holds in every unit, an all_members one too. Anyone else is answered "not
+// found", as for a committee_only unit, and learns no title, date or count.
+// Published minutes are read by whoever sees the unit, and those of an all_members
+// unit by everybody who is signed in.
+//
+// The rule for the UNIT itself (its page, roster, history, folder, search hit):
+//   - CouncilAdmin and ITAdmin see every unit; a person on the roster sees theirs;
+//   - a Member sees all_members units;
+//   - anyone else signed in (a Guest) sees only the published minutes and
+//     resolutions of all_members units. Nothing of a committee_only unit, no rosters.
 //   - No session sees nothing.
+//
+// Until 2026-12-26 the rule for minutes was D-3 (R29-I16) alone: a Member saw
+// all_members units in full, their drafts and submitted minutes included.
 //
 // Unit LISTING (names in the org tree and the committee list) is deliberately
 // not decided here: whether D-3 covers the org chart is an open operator
@@ -46,8 +58,8 @@ export function seesAllGovernance(viewer: Viewer | null | undefined): boolean {
   return !!viewer && hasRole([...viewer.roles], Role.CouncilAdmin)
 }
 
-/** May the viewer see the unit itself: its non-published content and its
- *  roster (members, role holders, history)? */
+/** May the viewer see the unit itself: its page and its roster (members, role
+ *  holders, history)? Its unpublished minutes are decided by canSeeProtocol. */
 export function canSeeOrgUnit(
   viewer: Viewer | null | undefined,
   unit: UnitVisibilityInfo,
@@ -60,8 +72,9 @@ export function canSeeOrgUnit(
 }
 
 /** May the viewer see one protocol (or anything derived from it) of this unit
- *  in this status? Adds the Guest rule on top of canSeeOrgUnit: a published
- *  protocol of an all_members unit is public to every signed-in user. */
+ *  in this status? Not published: the roster and the governance administrators
+ *  only. Published: whoever sees the unit, and everybody signed in for an
+ *  all_members unit. */
 export function canSeeProtocol(
   viewer: Viewer | null | undefined,
   unit: UnitVisibilityInfo,
@@ -69,8 +82,9 @@ export function canSeeProtocol(
   isUnitMember: boolean,
 ): boolean {
   if (!viewer) return false
-  if (canSeeOrgUnit(viewer, unit, isUnitMember)) return true
-  return unit.visibility === 'all_members' && status === 'published'
+  // Anything but 'published' is internal, whatever the unit's visibility.
+  if (status !== 'published') return seesAllGovernance(viewer) || isUnitMember
+  return canSeeOrgUnit(viewer, unit, isUnitMember) || unit.visibility === 'all_members'
 }
 
 /** True when unit membership could change the answer for this viewer and row,

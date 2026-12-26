@@ -3,8 +3,8 @@
 // Each kind is offered to a person exactly as the page it links to would show it to them, so the palette
 // is never a way around a page's own checks:
 //   minutes   the Member page /members/committees/<unit>/protokolle/<id>, through the ONE visibility rule
-//             (governance/visibility.ts): a Member sees the all_members units' minutes and their own units'
-//             minutes, an admin all of them. The rule runs BEFORE the cap.
+//             (governance/visibility.ts): a Member sees the all_members units' published minutes and all minutes
+//             of their own units, an admin all of them. The rule runs BEFORE the cap.
 //   units     the Member page /members/committees/<unit>, which answers 404 for a committee_only unit to
 //             anybody who is not in it (canSeeOrgUnit).
 //   people    the Member directory /members, through searchMembers (the directory's own rule; no e-mail

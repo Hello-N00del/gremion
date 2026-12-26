@@ -484,6 +484,10 @@
     {/if}
   </div>
 
+  {#if data.protocol.status !== 'published'}
+    <p class="text-sm text-ink-muted" data-testid="unpublished-readers">{$t('minutes.unpublishedReaders')}</p>
+  {/if}
+
   {#if offersDates}
     <!-- keyed: client navigation between two records keeps this page component -->
     {#key data.protocol.id}
