@@ -460,6 +460,11 @@ every_phase_refuses() { # <POOLED_STACK> <pattern of the output>
     POOLED_STACK=t040-aaaaaaaa sourced "$stubs"'; phase_begin; echo begun'
     [ "$status" -eq 2 ]
     [[ "$output" == *"run audit-customers first"* ]]
+    # nor is one whose stack file holds a line break alone
+    printf '\n' > "$PROOF_OUT/ledger/audit/stack"
+    POOLED_STACK=t040-aaaaaaaa sourced "$stubs"'; phase_begin; echo begun'
+    [ "$status" -eq 2 ] || { echo "status $status: $output"; return 1; }
+    [[ "$output" == *"run audit-customers first"* ]]
 }
 
 # ── stops and starts of a service ───────────────────────────────────────────

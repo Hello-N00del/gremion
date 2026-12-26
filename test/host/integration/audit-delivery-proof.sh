@@ -343,7 +343,8 @@ require_scratch_stack() {
 phase_begin() {
     require_scratch_stack
     need_pooled no-operator
-    [[ -s "$AUDIT_LEDGER/customer-x" && -s "$AUDIT_LEDGER/customer-y" && -s "$AUDIT_LEDGER/marker" && -s "$AUDIT_LEDGER/stack" ]] \
+    [[ -s "$AUDIT_LEDGER/customer-x" && -s "$AUDIT_LEDGER/customer-y" && -s "$AUDIT_LEDGER/marker" \
+        && "$(tr -d '\r\n' 2>/dev/null < "$AUDIT_LEDGER/stack")" == "$PSTACK" ]] \
         || die "no customers in ${AUDIT_LEDGER}: run audit-customers first"
     : > "$EXPECTED"
     touch "$KNOWN"
