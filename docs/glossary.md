@@ -313,6 +313,12 @@ attendance (`present`, `absent`, `excused`) and action items. Tables `protocols`
 `protocol_attendance` and `protocol_action_items`:
 [`0007_protocols.sql`](../gremion-ui/migrations/0007_protocols.sql).
 
+Who reads it in the web app: minutes that are not published (`draft`, `submitted`) are internal.
+Only the persons on the unit's roster and the council and IT administrators read them, in a unit
+open to all members too. Published minutes of an `all_members` unit are read by everybody signed
+in; those of a `committee_only` unit by its roster and those administrators. The rule is
+[`visibility.ts`](../gremion-ui/src/lib/server/governance/visibility.ts).
+
 ### Resolution
 
 A decision (German *Beschluss*) recorded in a protocol: its text, vote counts, the rule that

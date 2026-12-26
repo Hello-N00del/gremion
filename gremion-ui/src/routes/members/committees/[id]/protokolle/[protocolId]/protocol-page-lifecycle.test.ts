@@ -223,3 +223,22 @@ describe('protocol page: a locked record', () => {
     expect(screen.getByText('Noch kein Inhalt.')).toBeTruthy()
   })
 })
+
+describe('protocol page: who reads minutes that are not published', () => {
+  const line = () => screen.queryByTestId('unpublished-readers')
+
+  it('says it on a draft and on submitted minutes', () => {
+    for (const status of ['draft', 'submitted'] as const) {
+      render(Page, { props: { data: data(status) as never } })
+      expect(line()?.textContent?.trim()).toBe(
+        'Noch nicht veröffentlicht: Dieses Protokoll sehen nur die Mitglieder des Gremiums und die Administration.',
+      )
+      cleanup()
+    }
+  })
+
+  it('says nothing of the kind on published minutes', () => {
+    render(Page, { props: { data: data('published') as never } })
+    expect(line()).toBeNull()
+  })
+})
