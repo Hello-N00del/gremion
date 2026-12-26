@@ -784,14 +784,17 @@ Whether a duplicate dispatch is prevented, leaf by leaf, read from the code:
 
 - **Newsletter (publishing leaf): prevented.** `claimNewsletterForSending` is one atomic update that
   only succeeds when the status is neither `sending` nor `sent` (`modules/publishing/src/store/newsletters.ts`,
-  lines 178 to 187), and each recipient is claimed once through `claimRecipient`
+  lines 178 to 187). The schedulers claim with `claimDueNewsletter`, which also asks that the newsletter is
+  still scheduled and due (same file, lines 194 to 203). Each recipient is claimed once through `claimRecipient`
   (`modules/publishing/src/store/deliveries.ts`, line 52): a recipient already `sent` is never sent
   again, a live claim is skipped, and the pass that skipped one ends the newsletter `failed`, not
   `sent`, so it can be sent again. A crash between send and record leaves a claim that is taken over
   after 15 minutes, so the guarantee is at most once per live claim, at least once after a crash
-  (`modules/publishing/src/dispatch.ts`, lines 32 to 52). The pass that loses the newsletter claim
-  returns at once, with no status written and no event queued (`modules/publishing/src/dispatch.ts`,
-  line 559).
+  (`modules/publishing/src/dispatch.ts`, lines 47 to 67). A pass that ends after the newsletter was
+  finished as `sent` writes nothing, unless it failed and someone on its list has not received the
+  newsletter: then it writes `failed` and queues `send.failed` (same file, lines 33 to 45). The pass that
+  loses the newsletter claim returns at once, with no status written and no event queued
+  (`modules/publishing/src/dispatch.ts`, lines 621 to 628).
 - **Content (scheduled publication): prevented per recipient, not per post.** The scheduler does not use
   the whole-post claim (`claimPostForPublish`, `modules/content/src/store/posts.ts`, lines 199 to 208:
   that belongs to the publish request of the API). It lists the due channels with a plain select

@@ -142,11 +142,6 @@
     },
     {
       "kind": "exports",
-      "file": "gremion-ui/src/lib/components/layout/nav-active.ts",
-      "name": "NAV_ALIASES"
-    },
-    {
-      "kind": "exports",
       "file": "gremion-ui/src/lib/components/layout/nav-constants.ts",
       "name": "NAV_DRAWER_MAX_WIDTH"
     },

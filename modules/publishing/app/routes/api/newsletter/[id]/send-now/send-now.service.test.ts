@@ -72,6 +72,8 @@ function callPost(id: string, user = ADMIN_USER): Promise<Response> {
 interface LeafRoute {
   status: number
   body: unknown
+  /** Runs when the route is asked, to change what another route answers afterwards. */
+  asked?: () => void
 }
 
 let server: Server
@@ -107,7 +109,8 @@ beforeAll(async () => {
       const method = req.method ?? 'GET'
       const url = req.url ?? '/'
       requests.push({ method, url, body })
-      const route = matchRoute(method, url) ?? { status: 404, body: { success: false, error: 'no stub route' } }
+      const route: LeafRoute = matchRoute(method, url) ?? { status: 404, body: { success: false, error: 'no stub route' } }
+      route.asked?.()
       res.writeHead(route.status, { 'content-type': 'application/json' })
       res.end(JSON.stringify(route.body))
     })
@@ -188,11 +191,26 @@ describe('POST /api/newsletter/[id]/send-now — NEWSLETTER_BACKEND=service (F-C
     expect(body).toEqual({
       success: false,
       error: `Cannot send newsletter with status 'draft'`,
+      newsletter_status: 'draft',
     })
 
     // No audit on a rejected (409) send — matches the sqlite lost-claim path.
     expect(requests.some((r) => r.url === '/api/v1/newsletters/5/audit')).toBe(false)
     expect(writeAuditEntryMock).not.toHaveBeenCalled()
+  })
+
+  it('a 409 names the status the newsletter has now, not the one read before the send', async () => {
+    const data = { ...NL, status: 'draft' }
+    setRoute('GET', '/api/v1/newsletters/5', 200, { success: true, data })
+    routes.set('POST /api/v1/newsletters/5/send', {
+      status: 409,
+      body: { success: false, error: 'newsletter was changed, or is already sending or sent' },
+      asked: () => (data.status = 'sent'),
+    })
+
+    const res = await callPost('5')
+
+    expect(await res.json()).toMatchObject({ newsletter_status: 'sent' })
   })
 
   it('newsletter missing: getNewsletter → 404 → route returns 404 (before any send)', async () => {

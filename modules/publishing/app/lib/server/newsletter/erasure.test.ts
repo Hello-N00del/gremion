@@ -77,6 +77,19 @@ describe('publishingErasureHook', () => {
     expect(JSON.stringify(res)).not.toContain('anna.muster')
   })
 
+  it('names a removal only for what the newsletter service removes: the send tokens', async () => {
+    const { hook } = setup({ 1: [member(10, 1, 'anna.muster@example.org')] })
+    const res = await hook.erase({ tenantId: 't', subjectId: 'kc-1', db: null })
+    const residuals = res.status === 'erased' ? (res.residuals ?? []) : []
+    const reasons = Object.fromEntries(residuals.map((r) => [r.table, r.reason]))
+
+    expect(reasons['send_tokens']).toContain('removed 90 days after the newsletter was sent')
+    for (const table of ['unsubscribes', 'deliveries', 'newsletter_audit', 'newsletters']) {
+      expect(reasons[table]).toContain('nothing removes these rows yet')
+    }
+    expect(JSON.stringify(residuals)).not.toContain('retention sweep')
+  })
+
   it('Keycloak account gone: skipped with a precise reason, the newsletter service is not called', async () => {
     const { hook, backend } = setup({ 1: [member(10, 1, 'a@b.c')] }, null)
     const res = await hook.erase({ tenantId: 't', subjectId: 'kc-1', db: null })

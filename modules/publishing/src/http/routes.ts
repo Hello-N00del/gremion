@@ -15,14 +15,10 @@
 // requires the internal secret on it before calling tenantHealthHandler.
 //
 // ── Send 202 / 409 design ──────────────────────────────────────────────────────
-// The brief requires: send → 202, second send while claimed → 409.
-// dispatch() already does an atomic claimNewsletterForSending() internally.
-// We must NOT pre-claim (that would cause dispatch's own claim to no-op).
-// Instead we CHECK current status (no mutation) to produce an early 409 for
-// newsletters already in 'sending'|'sent', then fire dispatch() async.
-// dispatch() then does the real atomic claim. Race window (after check, before
-// dispatch's claim) is intentional and extremely narrow; the atomic claim inside
-// dispatch() is the authoritative gate.
+// Send → 202, a send that cannot have the newsletter → 409. The claim is made BEFORE
+// the answer (claimDispatch), so that a take-back or a move that comes afterwards is
+// refused; one that came in between the read and the claim wins, and the send gets
+// the 409. Only the sending itself runs on after the 202.
 
 import type http from 'node:http'
 import { z } from 'zod'
@@ -46,14 +42,16 @@ import {
   createNewsletter,
   listNewsletters,
   getNewsletter,
+  getSendState,
   updateNewsletter,
   scheduleNewsletter,
+  unscheduleNewsletter,
   setNewsletterRecipients,
   getNewsletterRecipients,
   addUnsubscribeByToken,
   recordNewsletterAudit,
 } from '../store/index.js'
-import { dispatch, type DispatchDeps } from '../dispatch.js'
+import { claimDispatch, type DispatchDeps } from '../dispatch.js'
 
 // ── types ─────────────────────────────────────────────────────────────────────
 
@@ -83,6 +81,8 @@ export interface SendDeps {
    * UUID (no HTTP context).
    */
   dispatchDeps: (tenant: TenantRef, sql: Sql, correlationId: string) => DispatchDeps
+  /** How long the kernel may take to answer the link base on Send now. */
+  linkBaseDeadlineMs?: number
 }
 
 // ── JSON helpers ──────────────────────────────────────────────────────────────
@@ -179,6 +179,9 @@ const AuditSchema = z.object({
   actor_sub: z.string().min(1),
   action: z.string().min(1),
 })
+
+/** The kernel's time to answer the link base on Send now. The app waits 5 s for the whole request. */
+export const SEND_LINK_BASE_DEADLINE_MS = 3_000
 
 // ── route builder ─────────────────────────────────────────────────────────────
 
@@ -417,14 +420,29 @@ export function buildApiRoutes(storeFn: StoreFn, sendDeps?: SendDeps): Route[] {
       }),
     },
 
+    // ── DELETE /api/v1/newsletters/:id/schedule ─────────────────────────────
+    // Take a scheduled newsletter back to a draft. 409 once it is not scheduled.
+    {
+      method: 'DELETE',
+      path: '/api/v1/newsletters/:id/schedule',
+      handler: wrap(async ({ res, params, tenant }) => {
+        const id = Number(params['id'])
+        if (!Number.isInteger(id) || id <= 0) return sendError(res, 400, 'invalid newsletter id')
+        const sql = await storeFn(tenant)
+        const existing = await getNewsletter(sql, id)
+        if (!existing) return sendError(res, 404, 'not found')
+        if (!(await unscheduleNewsletter(sql, id))) {
+          return sendError(res, 409, 'newsletter is not scheduled')
+        }
+        const updated = await getNewsletter(sql, id)
+        sendOk(res, updated)
+      }),
+    },
+
     // ── POST /api/v1/newsletters/:id/send ────────────────────────────────────
-    // Returns 202 immediately; fires dispatch async.
-    // 409 if status is already 'sending' or 'sent'.
-    //
-    // Design: we check status optimistically (no mutation) to produce a 409 for
-    // newsletters already claimed. Then we return 202 and fire dispatch() async —
-    // dispatch() does the real atomic claim. The race window is extremely narrow
-    // and acceptable (the atomic claim in dispatch is the authoritative gate).
+    // Returns 202 once the newsletter is claimed; the sending runs on. 409 if it is already
+    // 'sending' or 'sent', or was changed since this request read it. 503 if sending cannot
+    // be started (no link base): nothing is claimed then and the newsletter stays as it was.
     {
       method: 'POST',
       path: '/api/v1/newsletters/:id/send',
@@ -433,11 +451,10 @@ export function buildApiRoutes(storeFn: StoreFn, sendDeps?: SendDeps): Route[] {
         if (!Number.isInteger(id) || id <= 0) return sendError(res, 400, 'invalid newsletter id')
         const body = SendSchema.parse(await readBody(req))
         const sql = await storeFn(tenant)
-        const existing = await getNewsletter(sql, id)
-        if (!existing) return sendError(res, 404, 'not found')
+        const seen = await getSendState(sql, id)
+        if (!seen) return sendError(res, 404, 'not found')
 
-        // Optimistic 409: if already sending or sent, reject immediately.
-        if (existing.status === 'sending' || existing.status === 'sent') {
+        if (seen.status === 'sending' || seen.status === 'sent') {
           return sendError(res, 409, 'newsletter already sending or sent')
         }
 
@@ -448,23 +465,38 @@ export function buildApiRoutes(storeFn: StoreFn, sendDeps?: SendDeps): Route[] {
         const correlationId = readOrMintCorrelationId(
           Array.isArray(rawCorrId) ? rawCorrId[0] : rawCorrId,
         )
+        const accepted = { success: true, data: { newsletterId: id, status: 'sending' } }
 
-        // 202 immediately — dispatch fires async.
-        sendJson(res, 202, { success: true, data: { newsletterId: id, status: 'sending' } })
-
-        if (sendDeps) {
-          const deps = sendDeps.dispatchDeps(tenant, sql, correlationId)
-          void dispatch(tenant, id, body.actor, deps).catch((err) => {
-            console.error(
-              `[newsletter:send] async dispatch failed for newsletter #${id}:`,
-              err instanceof Error ? err.message : String(err),
-            )
-          })
-        } else {
+        if (!sendDeps) {
           console.warn(
             `[newsletter:send] no sendDeps injected — newsletter #${id} not dispatched`,
           )
+          return sendJson(res, 202, accepted)
         }
+
+        let send: (() => Promise<void>) | null
+        try {
+          send = await claimDispatch(tenant, id, body.actor, {
+            ...sendDeps.dispatchDeps(tenant, sql, correlationId),
+            ifStill: seen,
+            linkBaseDeadlineMs: sendDeps.linkBaseDeadlineMs ?? SEND_LINK_BASE_DEADLINE_MS,
+          })
+        } catch (err) {
+          console.error(
+            `[newsletter:send] newsletter #${id} not started:`,
+            err instanceof Error ? err.message : String(err),
+          )
+          return sendError(res, 503, 'sending could not be started')
+        }
+        if (!send) return sendError(res, 409, 'newsletter was changed, or is already sending or sent')
+
+        sendJson(res, 202, accepted)
+        void send().catch((err) => {
+          console.error(
+            `[newsletter:send] async dispatch failed for newsletter #${id}:`,
+            err instanceof Error ? err.message : String(err),
+          )
+        })
       }),
     },
 
