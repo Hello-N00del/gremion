@@ -237,12 +237,15 @@ describe('minutes', () => {
     expect((await search('<p>')).minutes).toEqual([])
   })
 
-  it('a Member who is in no unit finds the all_members drafts and published minutes, never a committee_only unit\'s', async () => {
-    expect(ids((await search('haushalt', STRANGER)).minutes)).toEqual(['p1', 'p2'])
+  it('a Member who is in no unit finds the all_members published minutes only: no draft, nothing committee_only', async () => {
+    expect(ids((await search('haushalt', STRANGER)).minutes)).toEqual(['p1'])
+    // not by the draft's own title or date either
+    expect((await search('haushaltsentwurf', STRANGER)).minutes).toEqual([])
+    expect((await search('01.04.2026', STRANGER)).minutes).toEqual([])
   })
 
-  it('a unit member also finds the minutes of their committee_only unit', async () => {
-    expect(ids((await search('haushalt', INSIDER)).minutes)).toEqual(['p1', 'p2', 'p3', 'p4'])
+  it('a unit member also finds the minutes of their committee_only unit, drafts included, and no other unit\'s draft', async () => {
+    expect(ids((await search('haushalt', INSIDER)).minutes)).toEqual(['p1', 'p3', 'p4'])
   })
 
   it('an admin finds everything', async () => {
@@ -260,7 +263,7 @@ describe('minutes', () => {
     }))
     PROTOCOLS.unshift(...many)
     try {
-      expect(ids((await search('haushalt', STRANGER)).minutes)).toEqual(['p1', 'p2'])
+      expect(ids((await search('haushalt', STRANGER)).minutes)).toEqual(['p1'])
     } finally {
       PROTOCOLS.splice(0, many.length)
     }
@@ -551,7 +554,7 @@ describe('a failed membership lookup', () => {
     })
     const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     try {
-      expect(ids((await search('haushalt', INSIDER)).minutes)).toEqual(['p1', 'p2'])
+      expect(ids((await search('haushalt', INSIDER)).minutes)).toEqual(['p1'])
       expect((await search('vorstandsklausur', INSIDER)).units).toEqual([])
       expect(ids((await search('finanzen', INSIDER)).units)).toEqual(['u-fin'])
       expect((await search('geheim', INSIDER)).people).toEqual([])
@@ -592,7 +595,7 @@ describe('an answer given without the membership lookup is reported as partial',
   it('keeps the hits that remain next to the partial list', async () => {
     await withFailingLookup(async () => {
       const found = await search('haus', INSIDER)
-      expect(ids(found.minutes)).toEqual(['p1', 'p2'])
+      expect(ids(found.minutes)).toEqual(['p1'])
       expect(found.partial).toEqual(['minutes'])
     })
   })
