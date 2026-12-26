@@ -1,9 +1,10 @@
-// R29-F104-KTWIN: the D-3 rule itself (operator decision R29-I16, "NOTHING
-// UNTIL PUBLISHED"), pinned with the REAL role helper ($lib/auth) so the role
-// hierarchy (ITAdmin inherits CouncilAdmin, CouncilAdmin inherits Member) is
-// what the predicates actually see.
+// The visibility rule itself, pinned with the REAL role helper ($lib/auth) so the
+// role hierarchy (ITAdmin inherits CouncilAdmin, CouncilAdmin inherits Member) is
+// what the predicates actually see. Minutes that are not published are read by
+// the unit's members and by council and IT administrators only.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { Role } from '$lib/auth/types'
+import { evaluateApprover } from '$lib/governance/protocol-approval'
 
 const h = vi.hoisted(() => ({ isMemberOf: vi.fn(), getOrgUnitIdsForUser: vi.fn() }))
 vi.mock('./org-units-db', () => ({ isMemberOf: h.isMemberOf, getOrgUnitIdsForUser: h.getOrgUnitIdsForUser }))
@@ -31,7 +32,54 @@ beforeEach(() => {
   h.getOrgUnitIdsForUser.mockReset().mockResolvedValue([])
 })
 
-describe('canSeeOrgUnit / canSeeProtocol (D-3)', () => {
+// Every role, on and off the unit's roster, an open and a closed unit, every status.
+// S = sees it, - = does not. The columns are draft, submitted, published.
+const TABLE: ReadonlyArray<readonly [name: string, role: Role, onRoster: boolean, open: string, closed: string]> = [
+  ['Guest, not on the roster', Role.Guest, false, '--S', '---'],
+  ['Guest on the roster', Role.Guest, true, 'SSS', 'SSS'],
+  ['Member, not on the roster', Role.Member, false, '--S', '---'],
+  ['Member on the roster', Role.Member, true, 'SSS', 'SSS'],
+  ['council admin, not on the roster', Role.CouncilAdmin, false, 'SSS', 'SSS'],
+  ['council admin on the roster', Role.CouncilAdmin, true, 'SSS', 'SSS'],
+  ['IT admin, not on the roster', Role.ITAdmin, false, 'SSS', 'SSS'],
+  ['IT admin on the roster', Role.ITAdmin, true, 'SSS', 'SSS'],
+]
+const STATUSES = ['draft', 'submitted', 'published'] as const
+
+describe('who reads the minutes of a unit, by status', () => {
+  it.each(TABLE)('%s', async (_name, role, onRoster, open, closed) => {
+    const viewer = { id: 'someone', roles: [role] }
+    h.isMemberOf.mockResolvedValue(onRoster)
+    h.getOrgUnitIdsForUser.mockResolvedValue(onRoster ? ['u'] : [])
+    for (const [unit, expected] of [[OPEN, open], [CLOSED, closed]] as const) {
+      const rows = STATUSES.map((status) => ({ status, committeeId: 'u', visibility: unit.visibility }))
+      const wanted = STATUSES.filter((_s, i) => expected[i] === 'S')
+      expect(STATUSES.filter((s) => canSeeProtocol(viewer, unit, s, onRoster)), unit.visibility).toEqual(wanted)
+      const single: string[] = []
+      for (const s of STATUSES) if (await viewerCanSeeProtocol(viewer, 'u', unit, s)) single.push(s)
+      expect(single, unit.visibility).toEqual(wanted)
+      expect((await filterVisibleProtocols(viewer, rows)).map((r) => r.status), unit.visibility).toEqual(wanted)
+    }
+  })
+})
+
+// Approving needs the text: whoever may approve submitted minutes (the publish route's own function,
+// with a voting member being a person on the roster) reads them.
+describe('whoever may approve the minutes reads them', () => {
+  it.each(TABLE)('%s', (_name, role, onRoster) => {
+    const viewer = { id: 'someone', roles: [role] }
+    for (const voting of onRoster ? [true, false] : [false]) {
+      const verdict = evaluateApprover(
+        { created_by: 'author', submitted_by: 'submitter' },
+        { userId: viewer.id, isAdmin: seesAllGovernance(viewer), isVotingMember: voting },
+      )
+      if (!verdict.ok) continue
+      for (const unit of [OPEN, CLOSED]) expect(canSeeProtocol(viewer, unit, 'submitted', onRoster)).toBe(true)
+    }
+  })
+})
+
+describe('canSeeOrgUnit / canSeeProtocol', () => {
   it('no session sees nothing', () => {
     expect(canSeeOrgUnit(null, OPEN, true)).toBe(false)
     expect(canSeeProtocol(undefined, OPEN, 'published', true)).toBe(false)
@@ -53,9 +101,11 @@ describe('canSeeOrgUnit / canSeeProtocol (D-3)', () => {
     expect(canSeeProtocol(GUEST, CLOSED, 'published', false)).toBe(false)
   })
 
-  it('a Member sees all_members units in full and nothing of a foreign committee_only unit', () => {
+  it('a Member sees an all_members unit and its published minutes, and nothing of a foreign committee_only unit', () => {
     expect(canSeeOrgUnit(MEMBER, OPEN, false)).toBe(true)
-    expect(canSeeProtocol(MEMBER, OPEN, 'draft', false)).toBe(true)
+    expect(canSeeProtocol(MEMBER, OPEN, 'published', false)).toBe(true)
+    expect(canSeeProtocol(MEMBER, OPEN, 'draft', false)).toBe(false)
+    expect(canSeeProtocol(MEMBER, OPEN, 'submitted', false)).toBe(false)
     expect(canSeeOrgUnit(MEMBER, CLOSED, false)).toBe(false)
     expect(canSeeProtocol(MEMBER, CLOSED, 'published', false)).toBe(false)
   })
@@ -69,7 +119,7 @@ describe('canSeeOrgUnit / canSeeProtocol (D-3)', () => {
 
 describe('viewerCanSeeProtocol', () => {
   it('asks for membership only when it can change the answer', async () => {
-    expect(await viewerCanSeeProtocol(MEMBER, 'u-open', OPEN, 'draft')).toBe(true)
+    expect(await viewerCanSeeProtocol(MEMBER, 'u-open', OPEN, 'published')).toBe(true)
     expect(await viewerCanSeeProtocol(ADMIN, 'u-closed', CLOSED, 'draft')).toBe(true)
     expect(h.isMemberOf).not.toHaveBeenCalled()
     h.isMemberOf.mockResolvedValueOnce(true)
@@ -93,13 +143,13 @@ describe('row filters', () => {
   ]
   const ids = (xs: Array<{ id: string }>) => xs.map((x) => x.id)
 
-  it('filterVisibleProtocols applies D-3 per role with at most one membership query', async () => {
+  it('filterVisibleProtocols applies the rule per role with at most one membership query', async () => {
     expect(ids(await filterVisibleProtocols(GUEST, rows))).toEqual(['o-pub'])
-    expect(ids(await filterVisibleProtocols(MEMBER, rows))).toEqual(['o-draft', 'o-pub'])
+    expect(ids(await filterVisibleProtocols(MEMBER, rows))).toEqual(['o-pub'])
     expect(ids(await filterVisibleProtocols(ADMIN, rows))).toEqual(['c-draft', 'c-pub', 'o-draft', 'o-pub'])
     expect(ids(await filterVisibleProtocols(null, rows))).toEqual([])
     h.getOrgUnitIdsForUser.mockReset().mockResolvedValue(['u-closed'])
-    expect(ids(await filterVisibleProtocols(MEMBER, rows))).toEqual(['c-draft', 'c-pub', 'o-draft', 'o-pub'])
+    expect(ids(await filterVisibleProtocols(MEMBER, rows))).toEqual(['c-draft', 'c-pub', 'o-pub'])
     expect(h.getOrgUnitIdsForUser).toHaveBeenCalledTimes(1)
   })
 
@@ -119,8 +169,9 @@ describe('row filters', () => {
   })
 
   it('the fail-closed fallbacks keep only rows that need no membership', () => {
-    expect(ids(visibleProtocolsWithoutMembership(MEMBER, rows))).toEqual(['o-draft', 'o-pub'])
+    // a failed membership look-up shows no unpublished minutes
+    expect(ids(visibleProtocolsWithoutMembership(MEMBER, rows))).toEqual(['o-pub'])
     expect(ids(visibleProtocolsWithoutMembership(GUEST, rows))).toEqual(['o-pub'])
-    expect(ids(visiblePublishedWithoutMembership(MEMBER, rows))).toEqual(['o-draft', 'o-pub'])
+    expect(ids(visiblePublishedWithoutMembership(MEMBER, rows.filter((r) => r.status === 'published')))).toEqual(['o-pub'])
   })
 })
