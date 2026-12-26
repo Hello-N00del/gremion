@@ -434,3 +434,76 @@ describe('reconcileRemovals: chat room and folder follow the group', () => {
     expect((await reconcileRemovals(w.u.anchor.id, { adapters: f.adapters, kc: f.kc as never })).removed).toEqual([w.gone.subject])
   })
 })
+
+describe('reconcileRemovals: the folder is looked at too', () => {
+  beforeEach(async () => { await getDb()`DELETE FROM provisioning_member_ops` })
+
+  /** A unit with a folder, and a sign-in group only if asked for. */
+  async function withFolder(o: { group: boolean }) {
+    await getDb()`DELETE FROM provisioning_resources`
+    const u = await seedKernelUnit(customerId)
+    if (o.group) {
+      await ensureResourceRow(u.anchor.id, 'keycloak')
+      await markResourceOk(u.anchor.id, 'keycloak', 'kc-group')
+    }
+    await ensureResourceRow(u.anchor.id, 'nextcloud')
+    await markResourceOk(u.anchor.id, 'nextcloud', '7:ou-k-unit')
+    const current = await seedKernelPerson(customerId)
+    const gone = await seedKernelPerson(customerId)
+    await seedKernelMembership(customerId, u, current)
+    await seedKernelMembership(customerId, u, gone, LAPSED)
+    await setRosterMode('kernel')
+    return { u, current, gone }
+  }
+
+  /** The adapters, with a folder that lists `inFolder` and records who is taken out of it. */
+  function folder(f: Fakes, inFolder: string[]) {
+    const calls: string[] = []
+    const nextcloud: ProvisioningSubsystem = {
+      ...f.adapters.nextcloud,
+      async listMembers() { return inFolder },
+      async removeMember(external, subject) { calls.push(`${external} ${subject}`) },
+    }
+    return { calls, adapters: { ...f.adapters, nextcloud } }
+  }
+
+  it('a membership ended by date leaves the folder although the sign-in group does not hold the person', async () => {
+    const w = await withFolder({ group: true })
+    const f = fakes([w.current.subject])
+    const nc = folder(f, [w.current.subject, w.gone.subject])
+    const report = await reconcileRemovals(w.u.anchor.id, { adapters: nc.adapters, kc: f.kc as never })
+    expect(report).toMatchObject({ removed: [], queued: [w.gone.subject], failed: 0 })
+    expect(f.removed).toEqual([])
+    await drainDueMemberOps(nc.adapters)
+    expect(nc.calls).toEqual([`7:ou-k-unit ${w.gone.subject}`])
+    expect((await auditRows(w.u.anchor.id)).map((r) => r.new_value)).toEqual([`${w.u.anchor.id}:${w.gone.subject}:queued`])
+
+    // the folder still lists the person, as after an add by hand: left there, and said in one line
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    expect((await reconcileRemovals(w.u.anchor.id, { adapters: nc.adapters, kc: f.kc as never })).queued).toEqual([])
+    expect(warn.mock.calls.filter((c) => String(c[0]).includes(w.u.anchor.id))).toHaveLength(1)
+    warn.mockRestore()
+  })
+
+  it('the tick visits a unit that has a folder and no sign-in group', async () => {
+    const w = await withFolder({ group: false })
+    const f = fakes([])
+    const nc = folder(f, [w.current.subject, w.gone.subject])
+    const reports = await reconcileRemovalsTick({ adapters: nc.adapters, kc: f.kc as never })
+    expect(reports.map((r) => [r.unitId, r.queued])).toEqual([[w.u.anchor.id, [w.gone.subject]]])
+    expect(f.kc.getGroupMembers).not.toHaveBeenCalled()
+  })
+
+  it('a folder that another unit holds too keeps everybody', async () => {
+    const w = await withFolder({ group: true })
+    // units are seeded while the roster is the app's
+    await setRosterMode('app')
+    const other = await seedKernelUnit(customerId)
+    await ensureResourceRow(other.anchor.id, 'nextcloud')
+    await markResourceOk(other.anchor.id, 'nextcloud', '7:ou-k-unit')
+    await setRosterMode('kernel')
+    const f = fakes([w.current.subject])
+    const nc = folder(f, [w.current.subject, w.gone.subject])
+    expect((await reconcileRemovals(w.u.anchor.id, { adapters: nc.adapters, kc: f.kc as never })).queued).toEqual([])
+  })
+})
