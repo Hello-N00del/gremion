@@ -58,7 +58,10 @@ describe('deleteEventsByExternalId', () => {
   it('removes exactly the rows it selected, by their ids, and returns those ids', async () => {
     const { sql, statements } = recorder(two)
 
-    await expect(deleteEventsByExternalId(sql, 'helios', 'election-1')).resolves.toEqual([ID, OTHER])
+    await expect(deleteEventsByExternalId(sql, 'helios', 'election-1')).resolves.toEqual([
+      { id: ID, committeeIds: [] },
+      { id: OTHER, committeeIds: [] },
+    ])
 
     const removal = statements.at(-1)!
     expect(removal.text).toBe('DELETE FROM calendar_events WHERE id = ANY(?::uuid[])')

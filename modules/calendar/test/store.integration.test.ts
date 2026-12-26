@@ -276,7 +276,7 @@ describe('event CRUD', () => {
       committeeIds: [],
       recurrence: null,
     })
-    const deletedIds = await deleteEventsByExternalId(sql, 'helios', 'ext-1')
+    const deletedIds = (await deleteEventsByExternalId(sql, 'helios', 'ext-1')).map((gone) => gone.id)
     expect(deletedIds).toHaveLength(2)
     expect(new Set(deletedIds)).toEqual(new Set([helios1.id, helios2.id]))
     const remaining = await listEvents(sql)

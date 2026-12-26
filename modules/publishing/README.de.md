@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=README.md sha256=1fbf53113032296d8620266cb23cbd2e31e1102eb907d1812429d82201099baa -->
+<!-- i18n-sync: source=README.md sha256=688ec9af008ce129f00c3c3e8d37b6ff3cdc52816b24e7b61d4a46a373f0c01d -->
 [English](./README.md) | **Deutsch**
 
 # publishing
@@ -23,7 +23,7 @@ Das Modul ist als `newsletter` registriert, nicht als `publishing`.
 | Pfad | Inhalt |
 |---|---|
 | `app/` | Die In-Process-Hälfte, die über `gremion-ui/src/` gelegt wird: Seiten unter `/newsletter`, API-Routen, der Service-Client hinter dem Backend-Port, Hilfsfunktion für die Collabora-Konvertierung, Manifest (`app/lib/modules/manifests/newsletter.ts`). |
-| `src/` | Der Leaf: `http/`, `store/`, `tenant-store.ts`, `dispatch.ts` (Versandpipeline), `outbox.ts` und das NATS-Relay, `scheduler.ts`, `kernel-client.ts`. |
+| `src/` | Der Leaf: `http/`, `store/`, `tenant-store.ts`, `dispatch.ts` (Versandpipeline), `outbox.ts` und das Audit-Relay (`relay.ts`), `scheduler.ts`, `kernel-client.ts`. |
 | `migrations/` | Leaf-Schema und das erzeugte `manifest.json`. |
 | `scripts/` | `build-migration-manifest.mjs` (läuft als `prebuild`); `backfill.ts` (einmalige Kopie aus einem früheren SQLite-Store); `seed-sample-sqlite.mjs` (erzeugt dafür eine synthetische SQLite-Fixture). |
 | `test/` | Unit- und Integrationstests des Leaf. |
@@ -90,8 +90,8 @@ exportiert (Aufbewahrungsprofil `rp-nws-module-data`), unter Auslassung von
 | `NEWSLETTER_SERVICE_URL` | Kernel-App | Basis-URL des Leaf. |
 | `INTERNAL_NEWSLETTER_SECRET` | beide | Shared Secret in `x-internal-auth`. |
 | `NEWSLETTER_PG_URL` | Leaf | PostgreSQL-Server des Moduls; Pflicht, kein Standardwert. |
-| `NATS_URL` | Leaf | Aktiviert das Outbox-Relay. |
-| `KERNEL_BASE_URL` | Leaf | Basis-URL des Kernels für die Callbacks render, resolve-group und send-mail. |
+| `NATS_URL` | Kernel-App | Startet den Audit-Consumer der App am Bus. Der Leaf liest die Variable nicht. |
+| `KERNEL_BASE_URL` | Leaf | Basis-URL des Kernels für die Callbacks render, resolve-group, send-mail, link-base und Audit-Relay. |
 | `PUBLIC_BASE_URL`, `ORIGIN` | Leaf, App | Öffentliche Basis-URL. Der Leaf protokolliert sie nur beim Start: die Basis der Links in einer Mail (der Abmelde-Link) ist der eigene Host des sendenden Mandanten, den der Leaf bei jedem Versand beim Kernel erfragt (`GET /api/internal/newsletter/link-base`). |
 | `NEWSLETTER_ALLOW_LOOPBACK_LINKS` | Leaf | Erlaubt Loopback-Basen für Links (Entwicklung). |
 | `NEWSLETTER_SCHEDULER_ENABLED`, `SCHEDULER_ENABLED` | Leaf | Schalten den Versand-Scheduler; die modulspezifische Variable hat Vorrang, wenn sie nicht leer ist. |
@@ -104,7 +104,6 @@ Der PostgreSQL-Server des Moduls ist `newsletter-postgres` unter dem Compose-Pro
 ## Externe Dienste
 
 - Der PostgreSQL-Server des Moduls.
-- NATS, für das Outbox-Relay.
 - SMTP, erreicht über den Send-Mail-Callback des Kernels; das Modul hält keine
   Mail-Zugangsdaten. Die Systemmails des Kernels (Passwort-Reset, Benachrichtigungen)
   laufen nicht über dieses Modul.

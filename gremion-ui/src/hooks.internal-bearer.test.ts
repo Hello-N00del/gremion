@@ -74,7 +74,14 @@ vi.mock('$lib/server/jwt-verify', () => ({
   verifyBearerJwt: vi.fn(async (token: string) =>
     token === 'foreign-realm-jwt'
       ? { sub: 'u-foreign', iss: 'https://kc.example/realms/other', exp: 9_999_999_999, realm_access: { roles: [] } }
-      : null,
+      : token === 'own-realm-jwt'
+        ? {
+            sub: '11111111-2222-4333-8444-555555555555',
+            iss: 'https://kc.example/realms/t1',
+            exp: 9_999_999_999,
+            realm_access: { roles: [] },
+          }
+        : null,
   ),
 }))
 vi.mock('$lib/server/tenant/registry', () => ({
@@ -136,6 +143,10 @@ interface Outcome {
   handlerUser: unknown
   body: string
   headers: Headers
+  /** What the request store would record with a change, as the handler sees it. */
+  handlerSubject: string | null | undefined
+  /** The locals as they are after the request. */
+  locals: Record<string, unknown>
 }
 
 /** One request through the REAL handle sequence, shaped like internalFetch's hop. */
@@ -143,11 +154,11 @@ async function throughHandle(
   method: string,
   path: string,
   authorization: string | null,
-  opts: { internalHop?: boolean; host?: string; respond?: () => Response } = {},
+  opts: { internalHop?: boolean; host?: string; respond?: () => Response; headers?: Record<string, string> } = {},
 ): Promise<Outcome> {
   const internalHop = opts.internalHop ?? true
   const url = new URL(`http://gremion-ui:3000${path}`)
-  const headers: Record<string, string> = { 'x-forwarded-host': opts.host ?? TENANT.primaryHost }
+  const headers: Record<string, string> = { ...opts.headers, 'x-forwarded-host': opts.host ?? TENANT.primaryHost }
   if (internalHop) headers['x-internal-host-trust'] = SECRET
   if (authorization) headers.Authorization = authorization
   const hasBody = method !== 'GET' && method !== 'DELETE'
@@ -169,6 +180,8 @@ async function throughHandle(
   let reached = false
   let handlerSawInternal = false
   let handlerUser: unknown = 'unset'
+  let handlerSubject: string | null | undefined
+  const { getRequestStore } = await import('$lib/rights/request-store')
   const { isInternalBearerRequest } = await import('$lib/server/internal-fetch')
   const res = (await withRequestStore(event, () =>
     mod.handle({
@@ -179,6 +192,7 @@ async function throughHandle(
         // guard must hand the request over with the header intact.
         handlerSawInternal = isInternalBearerRequest(e.request)
         handlerUser = e.locals.user
+        handlerSubject = getRequestStore()?.subject
         if (opts.respond) return opts.respond()
         return new Response('{"ok":true}', { status: 200, headers: { 'content-type': 'application/json' } })
       },
@@ -191,6 +205,8 @@ async function throughHandle(
     handlerUser,
     body: await res.text(),
     headers: res.headers,
+    handlerSubject,
+    locals: event.locals,
   }
 }
 
@@ -439,6 +455,69 @@ describe('security headers on every response, early returns included (S1a#17)', 
   })
 })
 
+describe('the subject an internal call names (x-actor-sub)', () => {
+  const ANNA = '11111111-2222-4333-8444-555555555555'
+  const BEN = '99999999-8888-4777-8666-555555555555'
+  const named = { headers: { 'x-actor-sub': BEN } }
+
+  async function quietly<T>(run: () => Promise<T>): Promise<{ result: T; logged: string }> {
+    const spies = (['log', 'info', 'warn', 'error', 'debug'] as const).map((level) =>
+      vi.spyOn(console, level).mockImplementation(() => {}),
+    )
+    try {
+      const result = await run()
+      return { result, logged: JSON.stringify(spies.flatMap((spy) => spy.mock.calls)) }
+    } finally {
+      for (const spy of spies) spy.mockRestore()
+    }
+  }
+
+  it('is taken on PATCH /api/news/<id> from the internal call, and signs nobody in', async () => {
+    const { result: o, logged } = await quietly(() => throughHandle('PATCH', '/api/news/42', `Bearer ${SECRET}`, named))
+    expect(o.reached).toBe(true)
+    expect(o.handlerSubject).toBe(BEN)
+    expect(o.handlerUser).toBeNull()
+    expect(o.locals.user).toBeNull()
+    expect(o.locals.accessToken).toBeNull()
+    expect(logged).not.toContain(BEN)
+  })
+
+  it('that is no id is not taken, and the request goes through', async () => {
+    const o = await throughHandle('PATCH', '/api/news/42', `Bearer ${SECRET}`, { headers: { 'x-actor-sub': 'somebody' } })
+    expect(o.status).toBe(200)
+    expect(o.handlerSubject).toBeNull()
+  })
+
+  it('is not taken on another route that accepts the internal call', async () => {
+    const o = await throughHandle('PATCH', `/api/content/posts/${POST_ID}`, `Bearer ${SECRET}`, named)
+    expect(o.reached).toBe(true)
+    expect(o.handlerSubject).toBeNull()
+  })
+
+  it.each([
+    ['a route off the list', 'DELETE', '/api/news/42', `Bearer ${SECRET}`, true],
+    ['a wrong secret', 'PATCH', '/api/news/42', 'Bearer f1-fix-03-internal-push-secret-0123456788', true],
+    ['the secret from outside the internal hop', 'PATCH', '/api/news/42', `Bearer ${SECRET}`, false],
+  ])('is not taken with %s', async (_what, method, path, authorization, internalHop) => {
+    const { result: o, logged } = await quietly(() => throughHandle(method, path, authorization, { ...named, internalHop }))
+    expect(o.status).toBe(401)
+    expect(o.locals.forwardedSubject).toBeUndefined()
+    expect(logged).not.toContain(BEN)
+  })
+
+  it('does not replace the person of a verified token', async () => {
+    const o = await throughHandle('PATCH', '/api/news/42', 'Bearer own-realm-jwt', { ...named, internalHop: false })
+    expect(o.reached).toBe(true)
+    expect(o.handlerSubject).toBe(ANNA)
+  })
+
+  it('is nothing on a public path', async () => {
+    const o = await throughHandle('GET', '/api/health', null, { ...named, internalHop: false })
+    expect(o.reached).toBe(true)
+    expect(o.handlerSubject).toBeNull()
+  })
+})
+
 describe('the internal-bearer allow-list is exact', () => {
   it('names exactly the kernel routes whose handlers accept the internal Bearer', () => {
     expect(mod.INTERNAL_BEARER_ROUTES.map((r) => `${r.method} ${r.pattern.source}`).sort()).toEqual(
@@ -447,6 +526,13 @@ describe('the internal-bearer allow-list is exact', () => {
         String.raw`PATCH ^\/api\/news\/[0-9]{1,12}$`,
       ].sort(),
     )
+  })
+
+  it('takes the named subject on the news route and nowhere else', () => {
+    const naming = mod.INTERNAL_BEARER_ROUTES.filter((r) => r.namesSubject)
+    expect(naming.map((r) => [r.method, r.pattern.test('/api/news/42'), r.pattern.test('/api/content/posts/42')])).toEqual([
+      ['PATCH', true, false],
+    ])
   })
 
   it('the list and every entry are frozen (no importer can re-point a pattern)', () => {

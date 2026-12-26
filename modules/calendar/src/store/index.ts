@@ -17,6 +17,7 @@ export {
   updateEvent,
   deleteEvent,
   deleteEventsByExternalId,
+  lockEventCommittees,
   findEventByExternalId,
   EventGoneError,
 } from './events.js'

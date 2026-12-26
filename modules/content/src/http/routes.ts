@@ -100,6 +100,8 @@ export interface ApiContext extends RouteContext {
   req: http.IncomingMessage
   res: http.ServerResponse
   tenant: TenantRef
+  /** Whom the request is for (x-actor-sub), to record with a change; null when nobody is known. */
+  actor: string | null
 }
 
 export type ApiHandler = (ctx: ApiContext) => Promise<void>
@@ -807,7 +809,7 @@ export function buildApiRoutes(storeFn: StoreFn, publishDeps?: PublishDeps): Rou
     {
       method: 'POST',
       path: '/api/v1/posts/:id/publish/:channel',
-      handler: wrap(async ({ req, res, params, tenant }) => {
+      handler: wrap(async ({ req, res, params, tenant, actor }) => {
         const id = params['id']!
         const channelParam = params['channel']!
         if (!(ALL_CHANNELS as readonly string[]).includes(channelParam)) {
@@ -843,6 +845,7 @@ export function buildApiRoutes(storeFn: StoreFn, publishDeps?: PublishDeps): Rou
             emailTransport,
             allowLoopbackLinks: dd.allowLoopbackLinks,
             correlationId,
+            actor,
             tracer: dd.tracer,
           })
           sendJson(res, 200, result)

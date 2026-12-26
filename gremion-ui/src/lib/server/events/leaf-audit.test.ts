@@ -15,6 +15,8 @@ interface Entry {
 const store = vi.hoisted(() => ({
   consumed: new Set<string>(),
   entries: [] as Entry[],
+  /** when each entry was stored (audit_log.created_at), beside the entry so that entries compare as written */
+  madeAt: new WeakMap<Entry, Date>(),
   queries: 0,
   /** every statement in order, the time limits included; `queries` does not count the limits */
   statements: [] as { query: string; values: unknown[] }[],
@@ -38,13 +40,17 @@ vi.mock('$lib/server/db', () => {
         return [{ event_id: values[1] }]
       }
       if (query.startsWith('SELECT 1 AS one FROM audit_log')) {
-        return entries.filter((e) => e.field === values[0] && e.correlationId === values[1]).slice(0, 1)
+        // field, then the earliest time of the entry, then the row id
+        const since = values[1] as Date
+        return entries.filter((e) => e.field === values[0] && store.madeAt.get(e)! >= since && e.correlationId === values[2]).slice(0, 1)
       }
       if (query.startsWith('INSERT INTO audit_log')) {
         await store.hold
         if (store.insertError) throw store.insertError
         const [userId, field, newValue, correlationId] = values
-        entries.push({ userId, field, newValue, correlationId })
+        const entry = { userId, field, newValue, correlationId }
+        store.madeAt.set(entry, new Date())
+        entries.push(entry)
         return []
       }
       throw new Error(`unexpected query: ${query}`)
@@ -243,6 +249,24 @@ describe('takeLeafAuditRow: the same row again', () => {
     expect(store.entries).toHaveLength(1)
   })
 
+  it('looks among the entries made since a day before the row, not through all of its field', async () => {
+    const changedAt = Date.now() - 8 * DAY
+    await takeLeafAuditRow('calendar', CUSTOMER, update({}, { created_at: new Date(changedAt).toISOString() }))
+    const lookUp = store.statements.find((s) => s.query.startsWith('SELECT 1 AS one FROM audit_log'))!
+    expect(lookUp.query).toContain('field = ? AND created_at >= ? AND correlation_id = ?')
+    expect(lookUp.values[1]).toEqual(new Date(changedAt - DAY))
+  })
+
+  it('finds an entry stamped a little before its row: the two clocks may differ', async () => {
+    const changedAt = Date.now() - 8 * DAY
+    const r = update({}, { created_at: new Date(changedAt).toISOString() })
+    await takeLeafAuditRow('calendar', CUSTOMER, r)
+    store.madeAt.set(store.entries[0]!, new Date(changedAt - 60 * 60 * 1000))
+    store.consumed.clear()
+    expect(await takeLeafAuditRow('calendar', CUSTOMER, r)).toBe(200)
+    expect(store.entries).toHaveLength(1)
+  })
+
   it('writes an old row that has no entry yet', async () => {
     const r = update({}, { created_at: new Date(Date.now() - 30 * DAY).toISOString() })
     expect(await takeLeafAuditRow('calendar', CUSTOMER, r)).toBe(200)
@@ -365,6 +389,18 @@ describe('takeLeafAuditRow: the time limits of the write', () => {
     expect(lock).toBeLessThan(statement!)
     // The limits are per statement, and an old row has three that can wait: guard, look-up, entry.
     expect(3 * statement!).toBeLessThan(SENDER_WAITS_MS)
+  })
+
+  it('gives the read of the scope its own limits, so that read and write end before the sender gives up', async () => {
+    const read = vi.fn(async (_limits?: { lock: string; statement: string }) => ADMINISTRATION)
+    auditSeam.readAdministrationBody = read
+    expect(await takeLeafAuditRow('calendar', CUSTOMER, update())).toBe(200)
+    const ms = (value: unknown) => Number(/^([0-9]+)ms$/.exec(String(value))?.[1])
+    const scope = read.mock.calls[0]![0]!
+    const write = store.statements[0]!.values.map(ms)
+    expect(ms(scope.lock)).toBeGreaterThan(0)
+    expect(ms(scope.lock)).toBeLessThan(ms(scope.statement))
+    expect(ms(scope.statement) + 3 * write[1]!).toBeLessThan(SENDER_WAITS_MS)
   })
 })
 

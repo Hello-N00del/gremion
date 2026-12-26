@@ -2,7 +2,7 @@
   "asyncapi": "3.0.0",
   "info": {
     "title": "Gremion calendar module — event lifecycle + CalDAV sync events",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "description": "Terminal events emitted by the calendar module (which lives in the module repo, not here) for event lifecycle changes and CalDAV push sync failures. Four events: event.created, event.updated, event.deleted, caldav.sync.failed. Subject grammar: gremion.{tenantId}.calendar.{event} — built by calendarSubject() in @gremion/ports/broker (single source of truth for the wire subject, mirroring D-P1-7's newsletterSubject() pattern). EventEnvelope field-matched to packages/ports/src/broker.ts EventEnvelope interface. JetStream mapping: Nats-Msg-Id = envelope.eventId. The leaf's egress publish emits; its audit consumer — which lives in the module repo, not here — consumes on gremion.*.calendar.> (5-token subjects, '>' extension per broker.ts subjectMatches). The AsyncAPI channel addresses are verified at test time against calendarSubject() — see packages/ports/src/calendar-contract.test.ts."
   },
   "defaultContentType": "application/json",
@@ -123,6 +123,7 @@
                 "properties": {
                   "eventDbId": { "type": "string", "description": "The calendar_events row id." },
                   "committeeId": { "type": ["string", "null"], "description": "Owning committee id, if any." },
+                  "committeeIds": { "type": "array", "items": { "type": "string" }, "description": "Every committee of the new event." },
                   "source": { "type": "string", "description": "Event source (manual | helios | holiday | imported etc.)." }
                 }
               }
@@ -141,7 +142,8 @@
                 "required": ["eventDbId"],
                 "properties": {
                   "eventDbId": { "type": "string", "description": "The calendar_events row id." },
-                  "changedFields": { "type": "array", "items": { "type": "string" }, "description": "Names of fields that changed in this update." }
+                  "changedFields": { "type": "array", "items": { "type": "string" }, "description": "Names of fields that changed in this update." },
+                  "committeeIds": { "type": "array", "items": { "type": "string" }, "description": "Every committee the event had before this update." }
                 }
               }
             }
@@ -159,7 +161,8 @@
                 "required": ["eventDbId"],
                 "properties": {
                   "eventDbId": { "type": "string", "description": "The calendar_events row id of the deleted event." },
-                  "externalId": { "type": ["string", "null"], "description": "External id, if the delete was a bulk deleteEventsByExternalId operation." }
+                  "externalId": { "type": ["string", "null"], "description": "External id, if the delete was a bulk deleteEventsByExternalId operation." },
+                  "committeeIds": { "type": "array", "items": { "type": "string" }, "description": "Every committee the event had." }
                 }
               }
             }
