@@ -382,3 +382,59 @@ describe('NextcloudClient storage figures', () => {
     await expect(sized('<d:getcontentlength/>')).rejects.toThrow('no size')
   })
 })
+
+describe('NextcloudClient time limits', () => {
+  /** A client whose calls record the signal they were sent with; `limits` holds the time limits that were made. */
+  function recording(answer: (signal: AbortSignal | undefined) => Promise<Response> = async () => new Response('', { status: 200 })) {
+    const signals: Array<AbortSignal | undefined> = []
+    const limits: Array<{ ms: number; abort: AbortController }> = []
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms: number) => {
+      const abort = new AbortController()
+      limits.push({ ms, abort })
+      return abort.signal
+    })
+    const client = clientWithFetch((async (_url: string, init: RequestInit) => {
+      signals.push(init.signal ?? undefined)
+      return answer(init.signal ?? undefined)
+    }) as typeof fetch)
+    return { client, signals, limits }
+  }
+
+  it('a request to the administration interfaces ends after a minute without an answer', async () => {
+    const r = recording((signal) => new Promise((_resolve, reject) => signal?.addEventListener('abort', () => reject(new Error('timed out')))))
+    const pending = r.client.listGroupMembers('ou-1')
+    expect(r.limits.map((l) => l.ms)).toEqual([60_000])
+    r.limits[0]!.abort.abort()
+    await expect(pending).rejects.toThrow('timed out')
+    vi.restoreAllMocks()
+  })
+
+  it('a change of membership and a group folder request have the limit too', async () => {
+    const r = recording()
+    await r.client.addUserToGroup('user-1', 'ou-1')
+    await r.client.removeUserFromGroup('user-1', 'ou-1')
+    await r.client.renameGroupFolder(7, 'Finance')
+    expect(r.limits.map((l) => l.ms)).toEqual([60_000, 60_000, 60_000])
+    expect(r.signals).toEqual(r.limits.map((l) => l.abort.signal))
+    vi.restoreAllMocks()
+  })
+
+  // Nextcloud deletes the files before it answers
+  it('removing a group folder or an account is given longer', async () => {
+    const r = recording()
+    await r.client.deleteGroupFolder(7)
+    await r.client.deleteUser('user-1')
+    expect(r.limits.map((l) => l.ms)).toEqual([300_000, 300_000])
+    expect(r.signals).toEqual(r.limits.map((l) => l.abort.signal))
+    vi.restoreAllMocks()
+  })
+
+  // a limit on the request would also cut off the bytes that are still on their way
+  it('a download of a file has none', async () => {
+    const r = recording()
+    await r.client.download('/remote.php/dav/files/user-1/a.pdf', 'user-1')
+    expect(r.signals).toEqual([undefined])
+    expect(r.limits).toEqual([])
+    vi.restoreAllMocks()
+  })
+})

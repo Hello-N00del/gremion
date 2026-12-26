@@ -106,6 +106,13 @@ async function responseError(method: string, path: string, res: Response): Promi
   })
 }
 
+/** How long a request to the administration interfaces (OCS, group folders) waits for its answer. DAV requests carry
+ *  file bytes and have no limit of their own. */
+const ADMIN_TIMEOUT_MS = 60_000
+/** For the calls that delete a folder or an account: Nextcloud deletes the files before it answers. */
+const REMOVE_FILES_TIMEOUT_MS = 5 * 60_000
+const ADMIN_PATHS = ['/ocs/', '/index.php/apps/groupfolders/']
+
 export class NextcloudClient {
   constructor(
     private readonly baseUrl: string,
@@ -208,7 +215,8 @@ export class NextcloudClient {
     if (opts?.impersonate && !opts.userAuth) {
       headers['X-Nextcloud-User'] = opts.impersonate
     }
-    const res = await fetch(url, { method, headers, body: opts?.body, signal: opts?.signal })
+    const signal = opts?.signal ?? (ADMIN_PATHS.some((p) => path.startsWith(p)) ? AbortSignal.timeout(ADMIN_TIMEOUT_MS) : undefined)
+    const res = await fetch(url, { method, headers, body: opts?.body, signal })
     if (!res.ok) {
       throw await responseError(method, path, res)
     }
@@ -546,7 +554,9 @@ export class NextcloudClient {
     if (userId.trim() === '') throw new Error('deleteUser: empty user id')
     if (userId === this.adminUser) throw new Error('deleteUser: refusing to delete the Nextcloud admin account')
     try {
-      await this.request('DELETE', `/ocs/v2.php/cloud/users/${encodeURIComponent(userId)}?format=json`)
+      await this.request('DELETE', `/ocs/v2.php/cloud/users/${encodeURIComponent(userId)}?format=json`, {
+        signal: AbortSignal.timeout(REMOVE_FILES_TIMEOUT_MS)
+      })
       return true
     } catch (err) {
       if (err instanceof NextcloudResponseError && err.status === 404) return false
@@ -555,7 +565,9 @@ export class NextcloudClient {
   }
 
   async deleteGroupFolder(folderId: number): Promise<void> {
-    await this.request('DELETE', `/index.php/apps/groupfolders/folders/${folderId}`)
+    await this.request('DELETE', `/index.php/apps/groupfolders/folders/${folderId}`, {
+      signal: AbortSignal.timeout(REMOVE_FILES_TIMEOUT_MS)
+    })
   }
 
   /** Pre-create (or update) a Nextcloud account managed by the user_oidc app
