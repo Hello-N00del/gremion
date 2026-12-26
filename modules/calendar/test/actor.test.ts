@@ -57,7 +57,7 @@ const WRITES = [
   ['DELETE', '/api/v1/events/by-external/helios/election-1', undefined],
 ] as const
 
-async function send([method, path, body]: (typeof WRITES)[number], extra: Record<string, string> = {}): Promise<number> {
+async function send([method, path, body]: readonly [string, string, object | undefined], extra: Record<string, string> = {}): Promise<number> {
   const res = await fetch(base + path, {
     method,
     body: body && JSON.stringify(body),
