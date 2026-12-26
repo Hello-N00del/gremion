@@ -1061,9 +1061,9 @@ not.
   /api/internal/leaf-audit/<service>`, the service's own internal secret and the customer's id).
   Every 30 s a leaf sends each customer's waiting rows, oldest first, one call per row and at most
   50 in a pass; rows written before the first release with this relay are delivered the same way.
-  No row is given up. A row that is not taken shows as an `[audit-relay]` line in the leaf's log;
-  there is no alert for it yet. A delivered row is removed 7 days after the change. Until then it
-  holds the id of the person the change was made for, and an erasure does not reach it.
+  No row is given up. A row that is not taken shows as an `[audit-relay]` line in the leaf's log.
+  A delivered row is removed 7 days after the change. Until then it holds the id of the person
+  the change was made for, and an erasure report names it.
 - **Leaf databases.** The calendar leaf now uses the lifecycle database (see
   "Calendar: move to the lifecycle database" above); an install that ran an earlier
   release moves its customers once with the operator script. The content and
