@@ -130,6 +130,19 @@ describe('KERNEL_EXPORT_TABLES matches the kernel migration chain', () => {
     expect(KERNEL_UNEXPORTED_TABLES.find((t) => t.table === 'poll_action')?.reason).toContain('chat polls')
   })
 
+  it('decides about the internal part of the minutes: protocol_internal is part of the export', async () => {
+    const { KERNEL_EXPORT_TABLES, KERNEL_UNEXPORTED_TABLES } = await import('./export.js')
+    expect([...KERNEL_EXPORT_TABLES]).toContain('protocol_internal')
+    expect(KERNEL_UNEXPORTED_TABLES.find((t) => t.table === 'protocol_internal')).toBeUndefined()
+  })
+
+  // standing, the pointers between resolutions and the time of release are held in no other table
+  it('decides about the released copy for the portal: portal_resolutions is part of the export', async () => {
+    const { KERNEL_EXPORT_TABLES, KERNEL_UNEXPORTED_TABLES } = await import('./export.js')
+    expect([...KERNEL_EXPORT_TABLES]).toContain('portal_resolutions')
+    expect(KERNEL_UNEXPORTED_TABLES.find((t) => t.table === 'portal_resolutions')).toBeUndefined()
+  })
+
   it('decides about the invitations: member_invite is left out on purpose, with a reason for the database that has it', async () => {
     const { KERNEL_EXPORT_TABLES, KERNEL_EXCLUDED_TABLES, KERNEL_UNEXPORTED_TABLES } = await import('./export.js')
     expect([...KERNEL_EXPORT_TABLES]).not.toContain('member_invite')

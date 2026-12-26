@@ -63,6 +63,8 @@ export const KERNEL_BLOCK_BASENAMES = [
   '0073_term_reminder_sent.sql',
   // Chat polls with an action: one waiting row per such poll.
   '0074_poll_action.sql',
+  // Public portal resolutions, the internal mark of a resolution and the internal part of the minutes.
+  '0075_portal_resolutions_and_internal_minutes.sql',
 ]
 
 /** Module-owned or unshipped numbers that must never appear in the kernel block. */
@@ -78,8 +80,8 @@ describe('kernel data-plane migration block', () => {
     expect(onDisk).toEqual([...KERNEL_BLOCK_BASENAMES].sort())
   })
 
-  it('is 47 files', () => {
-    expect(KERNEL_BLOCK_BASENAMES.length).toBe(47)
+  it('is 48 files', () => {
+    expect(KERNEL_BLOCK_BASENAMES.length).toBe(48)
   })
 
   it('carries no module-owned or unshipped file', () => {
@@ -117,7 +119,7 @@ export const PORTED_BASENAMES = [
  * through the TASK-029 register. They are neither pre-port-back nor ported, so
  * they must not move the pre-port-back high-water mark.
  */
-export const POST_PORT_BACK_BASENAMES = ['0059_audit_log_chain_anchor.sql', '0060_erasure_report.sql', '0061_audit_log_actor_uuid_check.sql', '0062_vorstand_role_backfill.sql', '0063_module_switch_request.sql', '0064_module_karenz.sql', '0065_module_switch_pending.sql', '0066_board_location.sql', '0067_protocol_approval.sql', '0068_rollout_and_shadow.sql', '0069_audit_scope_index.sql', '0070_member_invite.sql', '0071_public_reader_rows.sql', '0072_public_reader_columns.sql', '0073_term_reminder_sent.sql', '0074_poll_action.sql']
+export const POST_PORT_BACK_BASENAMES = ['0059_audit_log_chain_anchor.sql', '0060_erasure_report.sql', '0061_audit_log_actor_uuid_check.sql', '0062_vorstand_role_backfill.sql', '0063_module_switch_request.sql', '0064_module_karenz.sql', '0065_module_switch_pending.sql', '0066_board_location.sql', '0067_protocol_approval.sql', '0068_rollout_and_shadow.sql', '0069_audit_scope_index.sql', '0070_member_invite.sql', '0071_public_reader_rows.sql', '0072_public_reader_columns.sql', '0073_term_reminder_sent.sql', '0074_poll_action.sql', '0075_portal_resolutions_and_internal_minutes.sql']
 const PRE_PORT_BACK_BASENAMES = KERNEL_BLOCK_BASENAMES.filter(
   (f) => !PORTED_BASENAMES.includes(f) && !POST_PORT_BACK_BASENAMES.includes(f),
 )

@@ -279,7 +279,8 @@ expect_eq "control files applied" "$control_applied" "5"
 # here, which is the whole point of proving this in the database.
 for t in calendar_events committee_elections board stack card \
          resolution_challenges org_unit_event_outbox notification_read_marker \
-         event_recurrence org_units protocols protocol_resolutions; do
+         event_recurrence org_units protocols protocol_resolutions \
+         protocol_internal portal_resolutions; do
   expect_eq "table $t exists" \
     "$(q gremion "SELECT to_regclass('public.$t') IS NOT NULL")" "t"
 done
@@ -290,17 +291,24 @@ expect_eq "protocol_resolutions.adoption_mode exists" \
 expect_eq "role_assignment_history CHECK admits 'recalled'" \
   "$(q gremion "SELECT pg_get_constraintdef(oid) LIKE '%recalled%' FROM pg_constraint WHERE conname='role_assignment_history_ended_reason_check'")" "t"
 
-# -- the anonymous portal holds SELECT on EXACTLY what it reads (058, R-E13) ---
+# -- the anonymous portal holds SELECT on EXACTLY this set (058, R-E13; 0075) --
+# The set is what the portal reads, plus portal_resolutions, the released copy of
+# resolutions for it (0075). The internal part of the minutes is not in it.
 # Exact-set, not per-table: has_any_column_privilege over every relation in
 # `public` in one query (true for a grant on the whole table or on any column),
 # so a table this migration forgot to REVOKE cannot hide behind a check that
 # only ever asks about tables it expects to find.
-expect_eq "gremion_public_reader's grantable relations are exactly org_units,protocols" \
+expect_eq "gremion_public_reader's grantable relations are exactly org_units,portal_resolutions,protocols" \
   "$(q gremion "SELECT string_agg(c.relname, ',' ORDER BY c.relname) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind IN ('r','v','m','p') AND has_any_column_privilege('gremion_public_reader', c.oid, 'SELECT')")" \
-  "org_units,protocols"
+  "org_units,portal_resolutions,protocols"
 # 0072: of the two tables the reader holds columns, never the whole table.
 expect_eq "gremion_public_reader has no table-wide SELECT on org_units or protocols" \
   "$(q gremion "SELECT has_table_privilege('gremion_public_reader', 'org_units', 'SELECT') OR has_table_privilege('gremion_public_reader', 'protocols', 'SELECT')")" "f"
+# 0075: the same for the released copy, and nothing at all on the internal part.
+expect_eq "gremion_public_reader has no table-wide SELECT on portal_resolutions" \
+  "$(q gremion "SELECT has_table_privilege('gremion_public_reader', 'portal_resolutions', 'SELECT')")" "f"
+expect_eq "gremion_public_reader has nothing on protocol_internal" \
+  "$(q gremion "SELECT has_table_privilege('gremion_public_reader', 'protocol_internal', 'SELECT, INSERT, UPDATE, DELETE') OR has_any_column_privilege('gremion_public_reader', 'protocol_internal', 'SELECT, INSERT, UPDATE, REFERENCES')")" "f"
 expect_eq "gremion_public_reader has no SELECT on resolution_challenges" \
   "$(q gremion "SELECT has_table_privilege('gremion_public_reader', 'resolution_challenges', 'SELECT')")" "f"
 expect_eq "gremion_public_reader has no SELECT on calendar_events" \

@@ -6,6 +6,12 @@
 > legal advice, and no window with a period here may be configured until its row is marked
 > derived in `ops.retention_window` (on-event, cache-TTL and never-deleted rows: see §1.4).
 >
+> **Change note 2026-12-26 (migration 0075):** the new table `protocol_internal` (the internal part
+> of the minutes, plain text) follows the record period of the minutes (RC-GOV-PROT), and the new table
+> `portal_resolutions` (a released copy of single resolutions for the public portal) that of the
+> resolutions (RC-GOV-RES). Neither holds a person id. A released copy is removed with its resolution,
+> the internal part with its minutes. No window changes.
+>
 > **Change note 2026-12-25 (migration 0074):** the new table `poll_action` (chat polls whose result
 > does something) has its own row, RC-MSG-ACTION in 7.7. The creator's account id and the choice
 > made are emptied when a row closes, and an erasure request empties the id, the typed title and the
