@@ -320,6 +320,33 @@ describe('reconcileRemovals: the folder is looked at too', () => {
     expect(state.events).toEqual([])
   })
 
+  // a person put back by hand stays; a removal that did not hold looks the same, so it must not be silent
+  it('says once, naming the unit and nobody, that the folder holds a person whose removal is recorded as done', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    state.lastEnd.set('gone', new Date('2026-03-01T00:00:00Z'))
+    state.memberOps = ['matrix', 'nextcloud'].map((subsystem) => ({ user_keycloak_id: 'gone', subsystem, status: 'ok', first_failed_at: null, updated_at: '2026-03-02T00:00:00Z' }))
+    for (let visit = 0; visit < 3; visit++) {
+      expect(await reconcileRemovals('unit-put-back', withFolder([], ['gone']))).toMatchObject({ queued: [], failed: 0 })
+    }
+    expect(warn.mock.calls).toEqual([[expect.stringContaining('unit-put-back')]])
+    expect(String(warn.mock.calls[0]![0])).not.toContain('gone')
+    expect(state.events).toEqual([])
+    warn.mockRestore()
+  })
+
+  it('says nothing of the kind while the removal from the folder is still to run', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    state.lastEnd.set('gone', new Date('2026-03-01T00:00:00Z'))
+    // the chat removal is done, the folder's is not: first waiting, then not yet written at all
+    const chatDone = { user_keycloak_id: 'gone', subsystem: 'matrix', status: 'ok', first_failed_at: null, updated_at: '2026-03-02T00:00:00Z' }
+    state.memberOps = [chatDone, { ...chatDone, subsystem: 'nextcloud', status: 'pending' }]
+    await reconcileRemovals('unit-on-the-way', withFolder([], ['gone']))
+    state.memberOps = [chatDone]
+    expect(await reconcileRemovals('unit-on-the-way', withFolder([], ['gone']))).toMatchObject({ queued: ['gone'] })
+    expect(warn).not.toHaveBeenCalled()
+    warn.mockRestore()
+  })
+
   it('a folder that cannot be listed takes nobody out of it, and the sign-in group is handled as ever', async () => {
     state.ended.add('folder-only')
     const report = await reconcileRemovals('unit', withFolder(['gone'], new Error('nextcloud down')))

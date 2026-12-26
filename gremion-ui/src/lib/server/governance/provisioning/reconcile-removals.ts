@@ -157,18 +157,35 @@ const canStillRun = (op: MemberOp): boolean =>
 /**
  * Writes the dormant removal rows of the person for what the unit holds outside, leaving out what already has a row that can
  * run, and what a row has removed already: one that finished after the person's last placement here ended. Without that a
- * group removal that keeps failing would write the same removal again on every visit.
+ * group removal that keeps failing would write the same removal again on every visit. `folderDone`: the removal from the
+ * folder is one of those left out as done.
  */
-async function queueOutsideRemovals(unitId: string, subject: string): Promise<string[]> {
+async function queueOutsideRemovals(unitId: string, subject: string): Promise<{ rows: string[]; folderDone: boolean }> {
   const held = (await getResources(unitId))
     .filter((r) => r.external_id != null && OUTBOX_SUBSYSTEMS.includes(r.subsystem))
     .map((r) => r.subsystem)
-  if (held.length === 0) return []
+  if (held.length === 0) return { rows: [], folderDone: false }
   const own = (await getMemberOps(unitId)).filter((o) => o.user_keycloak_id === subject)
   const ended = own.some((o) => o.status === 'ok') ? await lastPlacementEnd(unitId, subject) : null
   const done = (o: MemberOp): boolean => o.status === 'ok' && ended !== null && new Date(o.updated_at).getTime() > ended.getTime()
   const queued = new Set(own.filter((o) => canStillRun(o) || done(o)).map((o) => o.subsystem))
-  return enqueueDormantRemoveOps(unitId, subject, held.filter((s) => !queued.has(s)))
+  const folder = own.filter((o) => o.subsystem === 'nextcloud')
+  return {
+    rows: await enqueueDormantRemoveOps(unitId, subject, held.filter((s) => !queued.has(s))),
+    folderDone: folder.some(done) && !folder.some(canStillRun),
+  }
+}
+
+/** Customer and unit whose line below has been written: per process, so that it is not repeated on every visit. */
+const toldPutBack = new Set<string>()
+
+/** The folder holds a person whose removal from it is recorded as done since their membership ended. They are left there: put
+ *  back by hand, which is allowed, or the removal did not hold, which only an operator can tell. No account id in the log. */
+function tellPutBack(unitId: string): void {
+  const key = `${requireTenant().id}/${unitId}`
+  if (toldPutBack.has(key)) return
+  toldPutBack.add(key)
+  console.warn(`[provisioning-reconcile] ${unitId}: the folder holds a person whose removal is recorded as done after their membership ended; they are left there`)
 }
 
 /** Makes the rows due. A failure does not stop the pass: the rows wake on their own. */
@@ -274,7 +291,7 @@ export async function reconcileRemovals(unitId: string, deps: ReconcileRemovalsD
       }
       let rows: string[]
       try {
-        rows = await queueOutsideRemovals(unitId, subject)
+        ;({ rows } = await queueOutsideRemovals(unitId, subject))
       } catch (err) {
         report.failed++
         report.reason = reasonOf(err, [subject])
@@ -331,14 +348,16 @@ export async function reconcileRemovals(unitId: string, deps: ReconcileRemovalsD
         report.truncated = true
         break
       }
-      let rows: string[]
+      let outside: Awaited<ReturnType<typeof queueOutsideRemovals>>
       try {
-        rows = await queueOutsideRemovals(unitId, subject)
+        outside = await queueOutsideRemovals(unitId, subject)
       } catch (err) {
         report.failed++
         report.reason = reasonOf(err, [subject])
         continue
       }
+      if (outside.folderDone) tellPutBack(unitId)
+      const { rows } = outside
       // a row is on its way, or one has run since the membership ended (whoever is there again was put back by hand)
       if (rows.length === 0) continue
       room--
