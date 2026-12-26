@@ -80,6 +80,8 @@ export interface ApiContext extends RouteContext {
   req: http.IncomingMessage
   res: http.ServerResponse
   tenant: TenantRef
+  /** Whom the request is for (x-actor-sub), to record with a change; null when nobody is known. */
+  actor: string | null
 }
 
 export type ApiHandler = (ctx: ApiContext) => Promise<void>
@@ -102,6 +104,11 @@ function sendJson(
 
 function sendError(res: http.ServerResponse, status: number, error: string): void {
   sendJson(res, status, { success: false, error })
+}
+
+/** The payload's `actor`, the name the app's audit intake reads; no key when nobody is known. */
+function byActor(actor: string | null): { actor?: string } {
+  return actor ? { actor } : {}
 }
 
 /**
@@ -310,7 +317,7 @@ export function buildApiRoutes(storeFn: StoreFn): Route[] {
     {
       method: 'POST',
       path: '/api/v1/events',
-      handler: wrap(async ({ req, res, tenant }) => {
+      handler: wrap(async ({ req, res, tenant, actor }) => {
         const body = CreateEventSchema.parse(await readBody(req))
         const sql = await storeFn(tenant)
 
@@ -319,7 +326,7 @@ export function buildApiRoutes(storeFn: StoreFn): Route[] {
           await enqueueOutbox(
             tx as unknown as Sql,
             'event.created' as CalendarEvent,
-            { eventDbId: created.id, committeeId: created.committeeIds[0] ?? null, source: created.source },
+            { eventDbId: created.id, committeeId: created.committeeIds[0] ?? null, source: created.source, ...byActor(actor) },
             created.id,
           )
           return created
@@ -345,7 +352,7 @@ export function buildApiRoutes(storeFn: StoreFn): Route[] {
     {
       method: 'PATCH',
       path: '/api/v1/events/:id',
-      handler: wrap(async ({ req, res, params, tenant }) => {
+      handler: wrap(async ({ req, res, params, tenant, actor }) => {
         const id = params['id']!
         const body = UpdateEventSchema.parse(await readBody(req))
         const sql = await storeFn(tenant)
@@ -366,7 +373,7 @@ export function buildApiRoutes(storeFn: StoreFn): Route[] {
           await enqueueOutbox(
             tx as unknown as Sql,
             'event.updated' as CalendarEvent,
-            { eventDbId: result.id, changedFields: Object.keys(body) },
+            { eventDbId: result.id, changedFields: Object.keys(body), ...byActor(actor) },
             result.id,
           )
           return result
@@ -380,7 +387,7 @@ export function buildApiRoutes(storeFn: StoreFn): Route[] {
     {
       method: 'DELETE',
       path: '/api/v1/events/:id',
-      handler: wrap(async ({ res, params, tenant }) => {
+      handler: wrap(async ({ res, params, tenant, actor }) => {
         const id = params['id']!
         const sql = await storeFn(tenant)
 
@@ -394,7 +401,7 @@ export function buildApiRoutes(storeFn: StoreFn): Route[] {
           await enqueueOutbox(
             tx as unknown as Sql,
             'event.deleted' as CalendarEvent,
-            { eventDbId: id, externalId: existing.externalId },
+            { eventDbId: id, externalId: existing.externalId, ...byActor(actor) },
             id,
           )
           return uid
@@ -425,7 +432,7 @@ export function buildApiRoutes(storeFn: StoreFn): Route[] {
     {
       method: 'DELETE',
       path: '/api/v1/events/by-external/:source/:externalId',
-      handler: wrap(async ({ res, params, tenant }) => {
+      handler: wrap(async ({ res, params, tenant, actor }) => {
         const source = params['source'] as EventSource
         const externalId = params['externalId']!
         const sql = await storeFn(tenant)
@@ -436,7 +443,7 @@ export function buildApiRoutes(storeFn: StoreFn): Route[] {
             await enqueueOutbox(
               tx as unknown as Sql,
               'event.deleted' as CalendarEvent,
-              { eventDbId, externalId },
+              { eventDbId, externalId, ...byActor(actor) },
               eventDbId,
             )
           }
