@@ -304,6 +304,25 @@ judge() { sourced 'judge_entries "'"$T"'/expected" "'"$T"'/actual" "${KNOWN_FILE
     [ ! -e "$T/docker.log" ]
 }
 
+@test "compose takes stack and project from the checked env file, not from the caller's environment or directory" {
+    mkdir -p "$T/bin" "$T/env" "$T/root/etc/secrets/tenant-create"
+    # docker stand-in: logs its arguments and every variable compose would prefer to the env file
+    printf '#!/usr/bin/env bash\necho "argv: $*" >> "%s"\nenv | grep -E "^(STACK|COMPOSE_[A-Z_]+)=" >> "%s"\ntrue\n' \
+        "$T/docker.log" "$T/docker.log" > "$T/bin/docker"
+    chmod +x "$T/bin/docker"
+    echo 'role-password-of-the-file' > "$T/root/etc/secrets/tenant-create/module_app_password_calendar"
+    echo "GREMION_ROOT=$T/root" > "$T/env/state.env"
+    cd "$T"
+    PATH="$T/bin:$PATH" POOLED_ENV_DIR=env STACK=example-stack COMPOSE_PROJECT_NAME=example-stack-app-blue \
+        COMPOSE_FILE=docker-compose.yml COMPOSE_PROFILES=example COMPOSE_PATH_SEPARATOR=';' COMPOSE_ENV_FILES=example.env \
+        sourced 'mkdir -p "$AUDIT_LEDGER"; leaf_compose blue stop calendar-service'
+    [ "$status" -eq 0 ]
+    # the file that was read is the one of the caller's directory, although compose runs from the repository
+    grep -q '^argv: compose --env-file [^ ]*/env/app-blue\.env ' "$T/docker.log" || { cat "$T/docker.log"; return 1; }
+    run grep -v '^argv:' "$T/docker.log"
+    [ -z "$output" ] || { echo "$output"; return 1; }
+}
+
 @test "the old-style row goes into the outbox of all three services" {
     # docker stand-in: like the engine's `exec -i` it reads its stdin away, and only then
     mkdir -p "$T/bin"
