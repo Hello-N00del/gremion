@@ -1,0 +1,244 @@
+#!/usr/bin/env bats
+# Guards on test/host/integration/audit-delivery-proof.sh. The proof itself needs a running pooled stack; what it
+# judges with can be watched failing here: the script is sourced and nothing reaches an engine.
+
+setup() {
+    REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
+    PROOF="$REPO_ROOT/test/host/integration/audit-delivery-proof.sh"
+    T="$BATS_TEST_TMPDIR"
+    export PROOF_STACK=t043-aaaaaaaa PROOF_OUT="$T/out"
+    unset POOLED_STACK POOLED_ENV_DIR
+}
+
+sourced() { # <bash code run after sourcing the proof>
+    run bash -c 'set -euo pipefail; . "$1"; '"$1" _ "$PROOF"
+}
+
+# two customers, one change of a person in each, and one row without a person
+expected_rows() {
+    cat > "$T/expected" <<'EOF'
+x|row-1|calendar.event.create|person-1|committee-1|event-1|-
+y|row-2|calendar.event.delete|person-2|committee-2|event-2|-
+x|row-3|calendar.event.update|calendar-service|whole-x|event-3|unknown
+EOF
+}
+good_entries() {
+    cat > "$T/actual" <<'EOF'
+x|row-1|person-1|calendar.event.create|committee-1:event-1:t1700000000:ok
+y|row-2|person-2|calendar.event.delete|committee-2:event-2:t1700000001:ok
+x|row-3|calendar-service|calendar.event.update|whole-x:event-3:by_unknown:t1700000002:ok
+EOF
+}
+judge() { sourced 'judge_entries "'"$T"'/expected" "'"$T"'/actual" "${KNOWN_FILE:-}"'; }
+
+# ── the entries of the audit log ────────────────────────────────────────────
+
+@test "entries: one per row in the right customer is GREEN (positive control)" {
+    expected_rows; good_entries
+    judge
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"3 row(s): exactly one entry each"* ]]
+}
+
+@test "entries: a row without its entry is RED" {
+    expected_rows; good_entries
+    sed -i '/row-2/d' "$T/actual"
+    judge
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"row row-2"*"0 entries, want 1"* ]]
+}
+
+@test "entries: a row written twice is RED" {
+    expected_rows; good_entries
+    sed -n '1p' "$T/actual" >> "$T/actual"
+    judge
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"row row-1"*"2 entries, want 1"* ]]
+}
+
+@test "entries: an entry that also stands in the other customer is RED" {
+    expected_rows; good_entries
+    echo 'y|row-1|person-1|calendar.event.create|committee-1:event-1:t1700000000:ok' >> "$T/actual"
+    judge
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"row row-1"*"in the other customer"* ]]
+}
+
+@test "entries: another actor, committee, object or act is RED, each by name" {
+    local change
+    for change in 's/person-1|calendar.event.create/person-9|calendar.event.create/:actor' \
+                  's/committee-1:/committee-9:/:scope or object' \
+                  's/:event-1:/:event-9:/:scope or object' \
+                  's/person-1|calendar.event.create/person-1|calendar.event.update/:act'; do
+        expected_rows; good_entries
+        sed -i "${change%:*}" "$T/actual"
+        judge
+        [ "$status" -eq 1 ] || { echo "$change passed: $output"; return 1; }
+        [[ "$output" == *"row row-1"*"${change##*:}"* ]] || { echo "$change: $output"; return 1; }
+    done
+}
+
+@test "entries: a person's entry that says why no person is named, and a service's that does not, are RED" {
+    expected_rows; good_entries
+    sed -i 's/event-1:t1700000000/event-1:by_unknown:t1700000000/' "$T/actual"
+    judge
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"row row-1"*"the rest of the value"* ]]
+    expected_rows; good_entries
+    sed -i 's/event-3:by_unknown:/event-3:/' "$T/actual"
+    judge
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"row row-3"*"the rest of the value"* ]]
+}
+
+@test "entries: an entry that no change accounts for is RED; an earlier phase's row is accounted for" {
+    expected_rows; good_entries
+    echo 'x|row-0|person-1|calendar.event.create|committee-1:event-0:t1700000000:ok' >> "$T/actual"
+    judge
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"no change accounts for"* ]]
+    echo row-0 > "$T/known"
+    KNOWN_FILE="$T/known" judge
+    [ "$status" -eq 0 ]
+}
+
+@test "entries: nothing expected is RED, not vacuously green" {
+    : > "$T/expected"; : > "$T/actual"
+    judge
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"nothing was judged"* ]]
+}
+
+@test "entries: a row that was expected is remembered for the later phases" {
+    sourced 'mkdir -p "$AUDIT_LEDGER"; EXPECTED="'"$T"'/e"; expect x row-7 calendar.event.create p s o -; cat "$EXPECTED" "$KNOWN"'
+    [ "$status" -eq 0 ]
+    [ "${lines[0]}" = 'x|row-7|calendar.event.create|p|s|o|-' ]
+    [ "${lines[1]}" = 'row-7' ]
+}
+
+# ── reads and logs ──────────────────────────────────────────────────────────
+
+@test "reads: answered and quick is GREEN; a wrong status, a slow answer or no read at all is RED" {
+    printf '200 12\n200 40\n' > "$T/reads"
+    sourced 'judge_reads "'"$T"'/reads" 200 3000'
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"2 read(s), 0 not 200, slowest 40 ms"* ]]
+    printf '200 12\n000 20000\n' > "$T/reads"
+    sourced 'judge_reads "'"$T"'/reads" 200 3000'
+    [ "$status" -eq 1 ]
+    printf '200 12\n200 3001\n' > "$T/reads"
+    sourced 'judge_reads "'"$T"'/reads" 200 3000'
+    [ "$status" -eq 1 ]
+    : > "$T/reads"
+    sourced 'judge_reads "'"$T"'/reads" 200 3000'
+    [ "$status" -eq 1 ]
+}
+
+@test "logs: a title, subject or payload key in a log line is RED; an empty or foreign log is RED" {
+    printf 'proof-marker-abc\nsubject-1\nchangedFields\n' > "$T/values"
+    printf '[audit-relay] calendar: row r of customer c was not taken: timeout\n' > "$T/log"
+    sourced 'judge_logs "'"$T"'/log" "'"$T"'/values" "[audit-relay]"'
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"1 line(s), none holds any of the 3 value(s)"* ]]
+    echo 'payload {"changedFields":["title"]}' >> "$T/log"
+    sourced 'judge_logs "'"$T"'/log" "'"$T"'/values" "[audit-relay]"'
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"1 line(s) hold a title, a subject or a payload value"* ]]
+    echo 'listening' > "$T/log"
+    sourced 'judge_logs "'"$T"'/log" "'"$T"'/values" "[audit-relay]"'
+    [ "$status" -eq 1 ]
+    : > "$T/log"
+    sourced 'judge_logs "'"$T"'/log" "'"$T"'/values"'
+    [ "$status" -eq 1 ]
+    printf 'listening\n' > "$T/log"; : > "$T/values"
+    sourced 'judge_logs "'"$T"'/log" "'"$T"'/values"'
+    [ "$status" -eq 1 ]
+}
+
+# ── the script around the judges ────────────────────────────────────────────
+
+@test "a generated id has the form the services and the audit log take" {
+    sourced 'uuid_new'
+    [ "$status" -eq 0 ]
+    [[ "$output" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-8[0-9a-f]{3}-[0-9a-f]{12}$ ]]
+}
+
+@test "every phase the proof knows stands in AUDIT_PHASES and in its header, and the reverse" {
+    sourced 'printf "%s\n" "${AUDIT_PHASES[@]}" | sort'
+    [ "$status" -eq 0 ]
+    local listed="$output" cased
+    cased="$(sed -n '/^run_phase() {/,/^}/s/^ *\(audit-[a-z-]*\)).*/\1/p' "$PROOF" | sort)"
+    [ -n "$cased" ] && [ "$listed" = "$cased" ]
+    local ph
+    while IFS= read -r ph; do grep -qE "^#   ${ph} " "$PROOF" || { echo "not in the header: $ph"; return 1; }; done <<< "$listed"
+}
+
+@test "an unknown phase ends the run, and no verdict is printed" {
+    run bash "$PROOF" audit-nothing
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"unknown phase 'audit-nothing'"* ]]
+    [[ "$output" != *"GREEN"* ]]
+}
+
+@test "a phase that runs no check is RED, and the run log names the phase and its checks" {
+    sourced 'run_phase() { :; }; main audit-changes'
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"RED: zero checks ran"* ]]
+    grep -qE ' phases \[audit-changes\] checks=0 RED=0$' "$PROOF_OUT/ledger/run.log"
+}
+
+@test "a database that a phase freezes is thawed when the phase ends early" {
+    # docker stand-in: logs its calls; the trap of the phase's shell must unpause what it paused
+    mkdir -p "$T/bin"
+    printf '#!/usr/bin/env bash\necho "$*" >> "%s"\n' "$T/docker.log" > "$T/bin/docker"
+    chmod +x "$T/bin/docker"
+    PATH="$T/bin:$PATH" sourced 'freeze some-container; false; thaw'
+    [ "$status" -ne 0 ]
+    grep -qx 'pause some-container' "$T/docker.log"
+    grep -qx 'unpause some-container' "$T/docker.log"
+    # no phase pauses anything by another way
+    [ "$(grep -cE '^[^#]*docker pause' "$PROOF")" -eq 1 ]
+}
+
+@test "containers: the same start times and restart counts are GREEN; a restart, or nothing to compare, is RED" {
+    printf '/app-ui 2027-01-01T10:00:00Z 0\n/calendar 2027-01-01T10:00:01Z 0\n' > "$T/before"
+    cp "$T/before" "$T/after"
+    sourced 'judge_unchanged "'"$T"'/before" "'"$T"'/after"'
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"2 container(s), none restarted"* ]]
+    sed -i 's/10:00:01Z 0/10:05:00Z 1/' "$T/after"
+    sourced 'judge_unchanged "'"$T"'/before" "'"$T"'/after"'
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"/calendar"* ]]
+    : > "$T/before"; : > "$T/after"
+    sourced 'judge_unchanged "'"$T"'/before" "'"$T"'/after"'
+    [ "$status" -eq 1 ]
+}
+
+@test "the services start with the module role's password from the scratch root, handed over by environment only" {
+    mkdir -p "$T/bin" "$T/root/etc/secrets/tenant-create" "$T/env"
+    printf '#!/usr/bin/env bash\necho "argv: $*" >> "%s"\necho "env: ${CALENDAR_APP_PASSWORD:-none}" >> "%s"\n' \
+        "$T/docker.log" "$T/docker.log" > "$T/bin/docker"
+    chmod +x "$T/bin/docker"
+    printf 'role-password-of-the-file\n' > "$T/root/etc/secrets/tenant-create/module_app_password_calendar"
+    echo "GREMION_ROOT=$T/root" > "$T/env/state.env"
+    PATH="$T/bin:$PATH" POOLED_ENV_DIR="$T/env" CALENDAR_APP_PASSWORD=from-the-caller \
+        sourced 'leaf_compose blue up -d calendar-service'
+    [ "$status" -eq 0 ]
+    grep -qx 'env: role-password-of-the-file' "$T/docker.log"
+    grep -q '^argv: compose .*app-blue\.env .*--profile calendar .*up -d calendar-service$' "$T/docker.log"
+    run grep -c 'role-password' <(grep '^argv:' "$T/docker.log")
+    [ "$output" = 0 ]
+    # without the file the services do not start at all
+    rm "$T/root/etc/secrets/tenant-create/module_app_password_calendar" "$T/docker.log"
+    PATH="$T/bin:$PATH" POOLED_ENV_DIR="$T/env" sourced 'leaf_compose blue up -d calendar-service'
+    [ "$status" -ne 0 ]
+    [ ! -e "$T/docker.log" ]
+}
+
+@test "the request helper does what the proof relies on (node --test)" {
+    command -v node >/dev/null || skip "node not on PATH"
+    run node --test "$REPO_ROOT/test/host/fixtures/audit-delivery/request.test.mjs"
+    [ "$status" -eq 0 ] || { printf '%s\n' "$output" | tail -30; return 1; }
+    [[ "$output" =~ pass\ ([0-9]+) ]] && [ "${BASH_REMATCH[1]}" -ge 3 ]
+}
