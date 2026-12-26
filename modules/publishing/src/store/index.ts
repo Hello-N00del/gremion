@@ -14,7 +14,7 @@ export {
   countSubscribers,
 } from './lists.js'
 
-export type { Newsletter, NewsletterRecipient } from './newsletters.js'
+export type { Newsletter, NewsletterRecipient, SendState } from './newsletters.js'
 export {
   createNewsletter,
   listNewsletters,
@@ -24,7 +24,12 @@ export {
   getNewsletterRecipients,
   getScheduledDueNewsletters,
   claimNewsletterForSending,
+  claimDueNewsletter,
+  claimUnchangedNewsletter,
+  getSendState,
   scheduleNewsletter,
+  unscheduleNewsletter,
+  lockNewsletterStatus,
   resetStuckSending,
   countNewsletterRecipients,
 } from './newsletters.js'
@@ -40,4 +45,4 @@ export {
 export { recordNewsletterAudit } from './audit.js'
 
 export type { ClaimResult } from './deliveries.js'
-export { claimRecipient, markSent, releaseClaim } from './deliveries.js'
+export { claimRecipient, markSent, releaseClaim, hasOpenClaimSince, deliveredAddresses } from './deliveries.js'

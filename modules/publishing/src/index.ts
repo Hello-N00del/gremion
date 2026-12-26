@@ -271,6 +271,7 @@ async function main(): Promise<void> {
             kernel,
             transport: kernelMailTransport(kernel),
             allowLoopbackLinks,
+            onlyIfDue: true,
             correlationId: corrId,
             tracer: makeTracer(corrId),
           }).catch((err) => {
