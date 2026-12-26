@@ -519,12 +519,12 @@ describe('ServiceNewsletterClient — the subject to record', () => {
 
   it('sends the signed-in subject, each request its own, and none where nobody is known', async () => {
     const sent = new Map<string, string | undefined>()
-    const fetchImpl = (async (url: string | URL | Request, init?: RequestInit) => {
+    const fetchImpl = (async (url: string, init?: RequestInit) => {
       // Held back, so that the two requests are under way at the same time.
       await new Promise((resolve) => setTimeout(resolve, 5))
-      sent.set(String(url).split('/').at(-1)!, (init?.headers as Record<string, string>)['x-actor-sub'])
+      sent.set(url.split('/').at(-1)!, new Headers(init?.headers).get('x-actor-sub') ?? undefined)
       return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } })
-    }) as typeof fetch
+    }) as unknown as typeof fetch
     vi.stubGlobal('fetch', fetchImpl)
     onTestFinished(() => void vi.unstubAllGlobals())
     const client = new ServiceNewsletterClient()
