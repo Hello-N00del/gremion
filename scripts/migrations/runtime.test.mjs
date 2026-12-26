@@ -89,9 +89,9 @@ test('6: the check runs once per run (same ctx), and again for a new run', async
 
 test('6: the kernel-data chain is the union of its dirs ordered by number (0058 before 1200)', () => {
   const names = chainFileNames('kernel-data', { root: REPO_ROOT })
-  // 31 legacy + F1-FIX-02-K's claimed 0059 + TRD-196's claimed 0060 + 0061 + 0062 + 0063 + 0064-0072 + 0074 + the content app block (1200, 1201, 1202)
+  // 31 legacy + F1-FIX-02-K's claimed 0059 + TRD-196's claimed 0060 + 0061 + 0062 + 0063 + 0064-0072 + 0074 + 0075 + the content app block (1200, 1201, 1202)
   // (a later claim adds a name to the list below, never a rewrite of the offsets)
-  const claimed = ['0058_public_reader_grants.sql', '0059_audit_log_chain_anchor.sql', '0060_erasure_report.sql', '0061_audit_log_actor_uuid_check.sql', '0062_vorstand_role_backfill.sql', '0063_module_switch_request.sql', '0064_module_karenz.sql', '0065_module_switch_pending.sql', '0066_board_location.sql', '0067_protocol_approval.sql', '0068_rollout_and_shadow.sql', '0069_audit_scope_index.sql', '0070_member_invite.sql', '0071_public_reader_rows.sql', '0072_public_reader_columns.sql', '0073_term_reminder_sent.sql', '0074_poll_action.sql']
+  const claimed = ['0058_public_reader_grants.sql', '0059_audit_log_chain_anchor.sql', '0060_erasure_report.sql', '0061_audit_log_actor_uuid_check.sql', '0062_vorstand_role_backfill.sql', '0063_module_switch_request.sql', '0064_module_karenz.sql', '0065_module_switch_pending.sql', '0066_board_location.sql', '0067_protocol_approval.sql', '0068_rollout_and_shadow.sql', '0069_audit_scope_index.sql', '0070_member_invite.sql', '0071_public_reader_rows.sql', '0072_public_reader_columns.sql', '0073_term_reminder_sent.sql', '0074_poll_action.sql', '0075_portal_resolutions_and_internal_minutes.sql']
   assert.ok(names.length >= 37, `kernel-data chain has ${names.length} files`)
   assert.deepEqual(names.filter((n) => claimed.includes(n)), claimed, 'the claimed files are present, in numeric order')
   assert.ok(names.indexOf(claimed.at(-1)) === names.length - 4, 'the last claimed file sits right below the content app block')

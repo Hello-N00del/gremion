@@ -307,8 +307,13 @@ export class ServiceNewsletterClient implements NewsletterBackendPort {
       })
       return
     }
+    if (data.status === 'draft') {
+      // Lifecycle transition back: a scheduled newsletter is taken out of the schedule.
+      await this.leafFetch('DELETE', `/api/v1/newsletters/${id}/schedule`)
+      return
+    }
     if (data.status !== undefined) {
-      // Other status transitions (sending/sent/failed/draft) are not exposed
+      // Other status transitions (sending/sent/failed) are not exposed
       throw new NotSupportedViaServiceError(
         `updateNewsletter(status='${data.status}') — use dispatchNow for sends`
       )

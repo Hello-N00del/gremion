@@ -109,7 +109,7 @@ function groupOf(externalId: string): string {
 /** Remove from the unit's Nextcloud group everybody who is not a member of the unit now. Reads the group
  *  FIRST and the members second: a person added in between is a member in the database before the group
  *  call is made, so they are never taken for a former member. Removes people from the GROUP only. The group
- *  is read again afterwards, so a refusal that Nextcloud answers with HTTP 200 is still a failure. */
+ *  is read again afterwards, so a removal Nextcloud accepted and did not carry out is still a failure. */
 async function pruneFormerMembers(unitId: string, externalId: string): Promise<void> {
   const groupId = groupOf(externalId)
   const nc = createNextcloudClient()

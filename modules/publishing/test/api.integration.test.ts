@@ -531,6 +531,26 @@ describe('POST /api/v1/newsletters/:id/schedule', () => {
   })
 })
 
+describe('DELETE /api/v1/newsletters/:id/schedule', () => {
+  it('takes a scheduled newsletter back to a draft, and answers 409 for one that is not scheduled', async () => {
+    const c = await callServer(server, 'POST', '/api/v1/newsletters', guardHeaders(T1), NL_BODY)
+    const id = (c.body as { data: { id: number } }).data.id
+    const path = `/api/v1/newsletters/${id}/schedule`
+    await callServer(server, 'POST', path, guardHeaders(T1), {
+      scheduled_at: new Date(Date.now() + 3600_000).toISOString(),
+    })
+
+    const r = await callServer(server, 'DELETE', path, guardHeaders(T1))
+
+    expect(r.status).toBe(200)
+    expect((r.body as { data: { status: string; scheduled_at: string | null } }).data).toMatchObject({
+      status: 'draft',
+      scheduled_at: null,
+    })
+    expect((await callServer(server, 'DELETE', path, guardHeaders(T1))).status).toBe(409)
+  })
+})
+
 // -- send: 202 + 409 ----------------------------------------------------------
 
 describe('POST /api/v1/newsletters/:id/send', () => {

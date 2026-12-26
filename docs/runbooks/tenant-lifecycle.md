@@ -1207,8 +1207,9 @@ sudo gremion-tenant export <slug> <absolute-dir>
 
 Writes `<dir>` (created 0700; refused when it already holds anything) with
 `kernel/<table>.csv|json` for the org units, roles, assignments (+ history),
-memberships, elections, caucuses, protocols with attendance, resolutions,
-action items and challenges and the audit log, `<module>/<table>.csv|json`
+memberships, elections, caucuses, protocols with their internal part and
+attendance, resolutions (with the copies released for the portal), action
+items and challenges and the audit log, `<module>/<table>.csv|json`
 for every enabled module whose `module.json` declares `runtime.export`, and
 `manifest.json` (schema version, tenant slug, `generated_at`, every file with
 sha256, bytes and row count, `modules` and `excluded_systems` /
