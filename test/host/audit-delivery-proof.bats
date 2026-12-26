@@ -445,6 +445,17 @@ every_phase_refuses() { # <POOLED_STACK> <pattern of the output>
     done
 }
 
+@test "the env files render-env writes are the ones a phase accepts" {
+    mkdir -p "$T/bin"
+    printf '#!/usr/bin/env bash\ntrue\n' > "$T/bin/docker"
+    chmod +x "$T/bin/docker"
+    PATH="$T/bin:$PATH" POOLED_STACK=t040-aaaaaaaa POOLED_OUT="$T/pooled" POOLED_NO_HEAD_PIN=1 POOLED_AUDIT=1 \
+        run bash "$REPO_ROOT/test/host/integration/pooled-stack-proof.sh" render-env
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    PATH="$T/bin:$PATH" POOLED_STACK=t040-aaaaaaaa POOLED_ENV_DIR="$T/pooled/env" sourced 'require_scratch_stack; echo accepted'
+    [[ "$status" -eq 0 && "$output" == *accepted ]] || { echo "status $status: $output"; return 1; }
+}
+
 @test "audit-customers writes the stack into the ledger, a phase on that stack begins, and none without it" {
     local stubs='need_pooled() { :; }; seed_gate_fixtures() { :; }; panel_create() { echo rid; }; executor_once() { echo succeeded; }
         customer_id() { if [[ "$1" == "$X" ]]; then echo 00000000-0000-4000-8000-00000000000a; else echo 00000000-0000-4000-8000-00000000000b; fi; }
