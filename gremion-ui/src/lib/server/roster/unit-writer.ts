@@ -42,7 +42,7 @@ export interface CreateCommitteeOptions {
   /**
    * `data.id` names a committee an earlier call left in `outcome_unknown` and the caller (a route, from the client's request) wants it COMPLETED:
    * in `kernel` mode the anchor must exist (409 `committee_id_unknown`: an id never makes a new anchor), the kernel must hold no unit for it yet
-   * (409 `committee_exists`) and its kind, name and parent must equal the request (409 `committee_mismatch`). In `app` mode there is no
+   * (409 `committee_exists`) and its kind, name, parent and visibility must equal the request (409 `committee_mismatch`). In `app` mode there is no
    * unknown outcome: the id is ignored, as the base ignored the field.
    */
   completes?: boolean
@@ -134,7 +134,9 @@ export async function createCommittee(data: CreateCommitteeInput, opts: CreateCo
         const found = data.id === undefined ? null : await anchorExists(tx, data.id)
         if (!found) throw new RosterPortError('committee_id_unknown')
         if (kernelHolds) throw new RosterPortError('committee_exists')
-        if (found.kind !== data.kind || found.name !== data.name || found.parent_id !== data.parentId) throw new RosterPortError('committee_mismatch')
+        // the row is kept as it is, so a repeat that asks for another visibility is refused like one that asks for another name
+        const differs = found.kind !== data.kind || found.name !== data.name || found.parent_id !== data.parentId || found.visibility !== data.visibility
+        if (differs) throw new RosterPortError('committee_mismatch')
         unit = found
         return
       }

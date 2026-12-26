@@ -178,3 +178,29 @@ describe('members/committees/new action — a failed roster write', () => {
     await expect(actions.default(actionEvent({ name: 'Referat X', kind: 'council' }))).rejects.toThrow('boom')
   })
 })
+
+// A new committee starts closed: only the form's explicit "Öffentlich" opens it.
+describe('members/committees/new action — who may see the new committee', () => {
+  async function written(fields: Record<string, string>) {
+    mockCreateOrgUnit.mockResolvedValue({ id: 'ou-c', name: 'StuRa' })
+    mockProvision.mockResolvedValue({ overall: 'ok', subsystems: [] })
+    // a success is a thrown redirect; a returned fail() leaves the writer uncalled, which the tests see as undefined
+    await Promise.resolve(actions.default(actionEvent({ name: 'StuRa', kind: 'council', ...fields }))).catch((e: { status?: number }) => {
+      if (e.status !== 303) throw e
+    })
+    return (mockCreateOrgUnit.mock.lastCall?.[1] as { visibility?: string } | undefined)?.visibility
+  }
+
+  it('writes committee_only when the request names no visibility', async () => {
+    expect(await written({})).toBe('committee_only')
+  })
+
+  it('writes all_members when the form says so', async () => {
+    expect(await written({ visibility: 'all_members' })).toBe('all_members')
+  })
+
+  it('writes committee_only for the closed choice and for a value it does not know', async () => {
+    expect(await written({ visibility: 'committee_only' })).toBe('committee_only')
+    expect(await written({ visibility: 'everybody' })).toBe('committee_only')
+  })
+})
