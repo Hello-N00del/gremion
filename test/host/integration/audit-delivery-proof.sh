@@ -151,7 +151,8 @@ outbox_db() { # <service> <x|y>
     esac
 }
 qdb() { # <module> <database> <sql> -- the module's own server, one database of it
-    docker exec -i "$(svc state "$1-postgres")" psql -v ON_ERROR_STOP=1 -tAqU "$1" -d "$2" -c "$3" | tr -d '\r'
+    # no -i: the SQL travels as an argument, and -i would read away the input of a loop around the call
+    docker exec "$(svc state "$1-postgres")" psql -v ON_ERROR_STOP=1 -tAqU "$1" -d "$2" -c "$3" | tr -d '\r'
 }
 outbox_q() { qdb "$1" "$(outbox_db "$1" "$2")" "$3"; } # <service> <x|y> <sql>
 waiting() { outbox_q "$1" "$2" "SELECT count(*) FROM outbox WHERE status <> 'ok'"; }
@@ -421,6 +422,8 @@ calendar event.updated eventDbId calendar.event.update
 content publish.succeeded postId content.publish
 newsletter send.succeeded newsletterId newsletter.send
 EOF
+    if [[ "$(grep -c . "$EXPECTED" || true)" == "${#LEAVES[@]}" ]]; then ok "every service has its row"
+    else bad "not every service has its row: the phase would judge less than it says"; fi
     await_entries 120
     settle_and_judge
 }

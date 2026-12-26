@@ -236,6 +236,24 @@ judge() { sourced 'judge_entries "'"$T"'/expected" "'"$T"'/actual" "${KNOWN_FILE
     [ ! -e "$T/docker.log" ]
 }
 
+@test "the old-style row goes into the outbox of all three services" {
+    # docker stand-in: like the engine's `exec -i` it reads its stdin away, and only then
+    mkdir -p "$T/bin"
+    printf '#!/usr/bin/env bash\n[[ " $* " != *" -i "* ]] || cat >/dev/null\necho "$*" >> "%s"\necho 00000000-0000-4000-8000-000000000001\n' \
+        "$T/docker.log" > "$T/bin/docker"
+    chmod +x "$T/bin/docker"
+    PATH="$T/bin:$PATH" sourced 'mkdir -p "$AUDIT_LEDGER"
+        phase_begin() { : > "$EXPECTED"; }; svc() { echo container; }; q() { echo whole; }
+        kernel_db() { echo kernel; }; outbox_db() { echo "outbox-of-$1"; }
+        await_entries() { :; }; settle_and_judge() { cut -d"|" -f3,4 "$EXPECTED"; }
+        phase_audit_old_row'
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"calendar.event.update|calendar-service"* ]]
+    [[ "$output" == *"content.publish|content-service"* ]]
+    [[ "$output" == *"newsletter.send|newsletter-service"* ]]
+    [ "$(grep -c 'INSERT INTO outbox' "$T/docker.log")" -eq 3 ]
+}
+
 @test "the request helper does what the proof relies on (node --test)" {
     command -v node >/dev/null || skip "node not on PATH"
     run node --test "$REPO_ROOT/test/host/fixtures/audit-delivery/request.test.mjs"
