@@ -8,7 +8,7 @@ import { listOrgUnits, getOrgUnit } from '$lib/server/governance/org-units-db'
 import { createCommittee, deleteCommittee } from '$lib/server/roster/unit-writer'
 import { rosterWriteFailure } from '$lib/server/roster/write-fence'
 import { rosterFailureText } from '$lib/server/governance/roster-failure-text'
-import { recordAudit, rosterSource } from '$lib/server/governance/committee-route'
+import { recordAudit, recordNewAudit, rosterSource } from '$lib/server/governance/committee-route'
 import { provisionOrgUnit, deprovisionOrgUnit, wantedSubsystems } from '$lib/server/governance/provisioning/orchestrator'
 import { enqueueModulesForCurrentTenant } from '$lib/server/module-gate'
 import { enqueueResources } from '$lib/server/governance/provisioning/ledger'
@@ -123,6 +123,8 @@ export const actions: Actions = {
       }
       return fail(502, { error: m['api.provisioningFailed']({ what: kcErr ?? 'Keycloak' }) })
     }
+    // who may read the committee is a decision of its own, recorded as when it is changed later (api/governance/committees/[id])
+    await recordNewAudit({ userId: user.id, field: 'org_unit.visibility', oldValue: null, newValue: `${unit.id}:${unit.visibility}:ok` })
     throw redirect(303, `/members/committees/${unit.id}`)
   }
 }

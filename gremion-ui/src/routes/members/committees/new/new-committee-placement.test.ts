@@ -203,4 +203,24 @@ describe('members/committees/new action — who may see the new committee', () =
     expect(await written({ visibility: 'committee_only' })).toBe('committee_only')
     expect(await written({ visibility: 'everybody' })).toBe('committee_only')
   })
+
+  const ofVisibility = () => mockWriteAuditEntry.mock.calls.map((c) => c[0] as { field: string }).filter((e) => e.field === 'org_unit.visibility')
+  const create = (fields: Record<string, string>) => actions.default(actionEvent({ name: 'StuRa', kind: 'council', ...fields }))
+
+  it('is in the audit log with what the new committee holds', async () => {
+    mockProvision.mockResolvedValue({ overall: 'ok', subsystems: [] })
+    mockCreateOrgUnit.mockResolvedValue({ id: 'ou-c', name: 'StuRa', visibility: 'all_members' })
+    await expect(create({ visibility: 'all_members' })).rejects.toMatchObject({ status: 303 })
+    expect(ofVisibility()).toEqual([expect.objectContaining({ oldValue: null, newValue: 'ou-c:all_members:ok' })])
+  })
+
+  it('an entry that cannot be written does not turn the creation into an error', async () => {
+    mockProvision.mockResolvedValue({ overall: 'ok', subsystems: [] })
+    mockCreateOrgUnit.mockResolvedValue({ id: 'ou-c', name: 'StuRa', visibility: 'all_members' })
+    mockWriteAuditEntry.mockImplementation(async (e: { field: string }) => {
+      if (e.field === 'org_unit.visibility') throw new Error('down')
+    })
+    await expect(create({ visibility: 'all_members' })).rejects.toMatchObject({ status: 303 })
+    expect(ofVisibility()).toHaveLength(1)
+  })
 })
