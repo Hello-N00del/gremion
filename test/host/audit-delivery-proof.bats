@@ -226,6 +226,21 @@ judge() { sourced 'judge_entries "'"$T"'/expected" "'"$T"'/actual" "${KNOWN_FILE
     [[ "$output" == *"/t040-shim-state "* && "$output" == *"/t040-shim-app-blue "* && "$output" == *"/t040-shim-app-green "* ]]
 }
 
+@test "containers: a restart that comes after the thaw, while the waiting rows go out, turns audit-freeze RED" {
+    # the phase with stand-ins: the restart count of one container is what it is once the entries are judged
+    local stubs='mkdir -p "$AUDIT_LEDGER"; EXPECTED="'"$T"'/e"
+        phase_begin() { :; }; svc() { echo container; }; docker() { echo true; }; freeze() { :; }; thaw() { :; }
+        three_changes() { EVENT_ID=event; }; record_three() { :; }; leaf_call() { :; }; waiting() { echo 3; }
+        judge_reads() { :; }; await_entries() { :; }; settle_and_judge() { restarts="$RESTARTS_LATER"; }
+        snapshot_containers() { echo "/app-ui 2027-01-01T10:00:00Z ${restarts:-0}"; }'
+    RESTARTS_LATER=0 PROOF_FREEZE=0 sourced "$stubs"'; phase_audit_freeze; echo "RED=$RED"'
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"RED=0" ]] || { echo "$output"; return 1; }
+    RESTARTS_LATER=1 PROOF_FREEZE=0 sourced "$stubs"'; phase_audit_freeze; echo "RED=$RED"'
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"a container restarted"*"RED=1" ]] || { echo "$output"; return 1; }
+}
+
 @test "the services start with the module role's password from the scratch root, handed over by environment only" {
     mkdir -p "$T/bin" "$T/root/etc/secrets/tenant-create" "$T/env"
     printf '#!/usr/bin/env bash\necho "argv: $*" >> "%s"\necho "env: ${CALENDAR_APP_PASSWORD:-none}" >> "%s"\n' \

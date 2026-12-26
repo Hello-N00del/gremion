@@ -29,7 +29,8 @@
 #                   none in the other customer
 #   audit-freeze    the server of the app's databases paused: changes are made
 #                   meanwhile, a calendar read answers quickly; after the thaw
-#                   one entry each, and no container of the state or app projects restarted
+#                   one entry each, and no container of the state or app projects restarted,
+#                   looked at after the thaw and again once the entries are judged
 #   audit-old-row   a waiting row without a person and without committees, put
 #                   into the outbox by hand: written as <service>-service under
 #                   the whole customer (calendar; content and newsletter too)
@@ -408,6 +409,10 @@ phase_audit_freeze() {
     done
     await_entries 120
     settle_and_judge
+    # the waiting rows go out after the thaw: a restart that this sets off shows only now
+    snapshot_containers > "$AUDIT_LEDGER/containers-settled"
+    info "the containers again, after the entries were judged:"
+    judge_unchanged "$AUDIT_LEDGER/containers-before" "$AUDIT_LEDGER/containers-settled" || true
 }
 
 phase_audit_old_row() {
