@@ -5,9 +5,9 @@
 // The rules:
 //   - the row keeps its own id on every send, so the app writes one entry however often it arrives;
 //   - no database transaction is open while a call runs: read the due rows, post, then mark;
-//   - 2xx: the row is delivered. 422: the app cannot write this row as it is; it is marked failed and tried again
-//     later, and the pass goes on. Anything else: the app cannot take rows now; the pass of this customer ends and
-//     the row stays as it was;
+//   - 2xx: the row is delivered. 422: the app cannot write this row as it is; 413: the row is larger than the app
+//     takes. Either way it is marked failed and tried again later, and the pass goes on. Anything else: the app
+//     cannot take rows now; the pass of this customer ends and the row stays as it was;
 //   - 5 seconds for a call, 20 seconds for the calls of one customer in one pass, one tick at a time;
 //   - no row is given up.
 //
@@ -75,7 +75,7 @@ export function httpAuditPublisher({ leaf, baseUrl, secret, fetchImpl }: HttpAud
         signal: AbortSignal.timeout(timeoutMs),
       })
       void res.body?.cancel().catch(() => {})
-      const delivery = res.ok ? 'delivered' : res.status === 422 ? 'refused' : 'unavailable'
+      const delivery = res.ok ? 'delivered' : res.status === 422 || res.status === 413 ? 'refused' : 'unavailable'
       answer = { delivery, status: String(res.status) }
     } catch (err) {
       // The class of the failure only: a message may quote the request.

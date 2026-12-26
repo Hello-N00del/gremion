@@ -4,7 +4,8 @@
 //
 // Answers: 200 = the entry is committed, now or before. 422 = this row cannot be written as it is; the sender goes on
 // with its next row and tries this one again later. 503 = not now; the sender stops and tries again. No answer is 200
-// before the entry is committed.
+// before the entry is committed. A request over the app's size limit is answered 413 before it gets here
+// (security/body-size-guard.ts); the sender treats that like 422.
 //
 // The entry: `field` names the service and the act; `new_value` is `<scope>:<ids>[:by_<origin>]:t<seconds>:<result>`
 // (the form of members-admin/audit.ts, ids and codes only); `correlation_id` is the outbox row's id; `user_id` is the

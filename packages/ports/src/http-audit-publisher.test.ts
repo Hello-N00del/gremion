@@ -64,6 +64,7 @@ describe('httpAuditPublisher', () => {
   it.each([
     [200, 'delivered'],
     [204, 'delivered'],
+    [413, 'refused'],
     [422, 'refused'],
     [302, 'unavailable'],
     [400, 'unavailable'],
