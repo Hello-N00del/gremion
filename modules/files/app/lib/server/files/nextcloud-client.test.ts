@@ -504,13 +504,30 @@ describe('NextcloudClient administration changes read the result code of the ans
     ['removeUserFromGroup of an account that is gone', 103, (c) => c.removeUserFromGroup('account-7', 'ou-1')],
     ['deleteGroupFolder of a folder that is gone', 404, (c) => c.deleteGroupFolder(7)]
   ]
-  // the group folder app answers a folder it does not know with HTTP 404 and no result code
-  it('deleteGroupFolder of a folder that is gone is a success when the answer is HTTP 404 too', async () => {
-    const answer = (status: number) =>
-      clientWithFetch((async () => new Response('{"message":"Groupfolder not found"}', { status })) as typeof fetch)
-    await expect(answer(404).deleteGroupFolder(7)).resolves.toBeUndefined()
-    await expect(answer(403).deleteGroupFolder(7)).rejects.toThrow(/403/)
-    await expect(answer(404).renameGroupFolder(7, 'Finance')).rejects.toThrow(/404/)
+  // The group folder app answers a folder it does not know with HTTP 404 and no result code. So does a server whose
+  // folder app is switched off, or a wrong address: only the list of folders tells them apart.
+  describe('deleteGroupFolder answered with HTTP 404', () => {
+    const page = () => new Response('<!DOCTYPE html><title>Not found</title>', { status: 404, headers: { 'content-type': 'text/html' } })
+    const client = (deletion: () => Response, list: () => Response) =>
+      clientWithFetch((async (_url: string, init: RequestInit) => (init.method === 'DELETE' ? deletion() : list())) as typeof fetch)
+    const unknown = () => new Response('{"message":"Groupfolder not found"}', { status: 404 })
+    const folders = (...ids: number[]) => () =>
+      new Response(JSON.stringify({ ocs: { meta: { statuscode: 100 }, data: ids.map((id) => ({ id, mount_point: `F${id}`, groups: {} })) } }))
+
+    it('is a success when the server lists its folders and this one is not among them', async () => {
+      await expect(client(unknown, folders(3, 8)).deleteGroupFolder(7)).resolves.toBeUndefined()
+    })
+    it('is a failure when the folder is still listed', async () => {
+      await expect(client(unknown, folders(3, 7)).deleteGroupFolder(7)).rejects.toThrow(/404/)
+    })
+    it('is a failure when the folders cannot be listed: the folder app is switched off, or the address is wrong', async () => {
+      await expect(client(page, page).deleteGroupFolder(7)).rejects.toThrow(/404/)
+    })
+    it('is a failure with any other status, without asking for the list', async () => {
+      const list = vi.fn(folders(3))
+      await expect(client(() => new Response('{}', { status: 403 }), list).deleteGroupFolder(7)).rejects.toThrow(/403/)
+      expect(list).not.toHaveBeenCalled()
+    })
   })
 
   it.each(alreadySo)('%s is a success (code %i)', async (_name, statuscode, change) => {
