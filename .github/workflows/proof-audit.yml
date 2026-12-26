@@ -1,0 +1,259 @@
+name: Proof of the audit delivery of the services
+
+# TEMPORARY, never merged: it lives on proof/audit* branches only. It lays out the
+# pooled stack on a scratch engine with both app colours, creates two invented
+# customers with the calendar and runs the phases of
+# test/host/integration/audit-delivery-proof.sh. No job of ci.yml runs this.
+# Every value is generated on the runner for this run; nothing is uploaded.
+on:
+  push:
+    branches: ['proof/audit*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: proof-audit-${{ github.ref }}
+  cancel-in-progress: true
+
+# `shell: bash` is `bash -eo pipefail`; the implicit shell has no pipefail.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  audit:
+    name: "Proof: audit entries arrive on a scratch stack"
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      POOLED_CUSTOMER: "1"
+      POOLED_AUDIT: "1"
+      GREMION_EXECUTOR_HOST: proof-runner
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      # node alone, no install: the proof's judges use built-ins only.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          node-version: 26
+
+      # The scratch root lies OUTSIDE the checkout: the checkout is the release
+      # tree here, and gremion-tenant refuses a tenant secrets directory inside it.
+      - name: Name the scratch stack and make room for its images
+        run: |
+          stack="t040-${GITHUB_SHA:0:8}"
+          {
+            echo "POOLED_STACK=${stack}"
+            echo "POOLED_IMAGE_TAG=${stack}"
+            echo "POOLED_OUT=${RUNNER_TEMP}/proof/pooled/${stack}"
+            echo "POOLED_ENV_DIR=${RUNNER_TEMP}/proof/pooled/${stack}/env"
+            echo "PROOF_OUT=${RUNNER_TEMP}/proof/customer/t043-${GITHUB_SHA:0:8}"
+          } >> "$GITHUB_ENV"
+          # The runner's sudo ignores -E, so the settings of this job are named one by one.
+          cat > "$RUNNER_TEMP/asroot" <<'SH'
+          #!/usr/bin/env bash
+          args=()
+          while IFS= read -r name; do args+=("${name}=${!name}"); done < <(compgen -e | grep -E '^(HOME|PATH|RUNNER_TEMP|(POOLED|PROOF|GREMION)_[A-Z0-9_]+)$')
+          exec sudo env "${args[@]}" "$@"
+          SH
+          chmod 755 "$RUNNER_TEMP/asroot"
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gettext-base jq
+          # git runs as root in this checkout (the HEAD pin, the release tip)
+          sudo git config --system --add safe.directory "$GITHUB_WORKSPACE"
+          docker version --format 'docker {{.Server.Version}}'
+          docker compose version
+          df -h /
+
+      - name: "Pooled stack: prepare"
+        timeout-minutes: 15
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/pooled-stack-proof.sh prepare
+
+      # The generated scratch credentials never show in this log, whatever a later
+      # step prints. Paths (TENANT_SECRETS_DIR) are no credentials.
+      - name: Mask the scratch credentials
+        run: |
+          n=0
+          while IFS= read -r value; do
+            echo "::add-mask::${value}"
+            n=$(( n + 1 ))
+          done < <(sudo sh -c 'cat "$1"/*.env' _ "$POOLED_ENV_DIR" | sed -nE 's/^[A-Z0-9_]*(PASSWORD|SECRET|API_KEY)[A-Z0-9_]*=([^/"].{15,})$/\2/p' | sort -u)
+          echo "masked ${n} value(s)"
+          (( n > 0 ))
+
+      - name: "Pooled stack: names"
+        timeout-minutes: 5
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/pooled-stack-proof.sh names
+
+      # state-up starts with --pull never and no phase pulls: a fresh engine has
+      # none of the pinned images.
+      - name: Pull the pinned images of the state and mail projects
+        timeout-minutes: 15
+        run: |
+          "$RUNNER_TEMP/asroot" docker compose --env-file "$POOLED_ENV_DIR/state.env" pull --quiet --ignore-buildable
+          cd infra/host/mail || exit 1
+          "$RUNNER_TEMP/asroot" docker compose --env-file "$POOLED_ENV_DIR/mail.env" pull --quiet
+
+      - name: Build the state images (legal, vector, fallback)
+        timeout-minutes: 15
+        run: bash "$RUNNER_TEMP/asroot" docker compose --env-file "$POOLED_ENV_DIR/state.env" build
+
+      # One at a time: several Node builds at once do not fit the runner's memory.
+      - name: Build the app and service images this proof starts
+        timeout-minutes: 70
+        run: |
+          for service in gremion-ui migrate gremion-public control-panel kernel-api calendar-service content-service newsletter-service; do
+            echo "::group::build ${service}"
+            "$RUNNER_TEMP/asroot" docker compose --env-file "$POOLED_ENV_DIR/app-blue.env" --profile '*' build "$service"
+            echo "::endgroup::"
+          done
+          df -h /
+
+      - name: "Pooled stack: state-up"
+        timeout-minutes: 10
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/pooled-stack-proof.sh state-up
+
+      - name: "Pooled stack: state-wait"
+        timeout-minutes: 15
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/pooled-stack-proof.sh state-wait
+
+      - name: "Pooled stack: pgbouncer-routed"
+        timeout-minutes: 5
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/pooled-stack-proof.sh pgbouncer-routed
+
+      - name: "Pooled stack: app-up blue"
+        timeout-minutes: 15
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/pooled-stack-proof.sh app-up blue
+
+      - name: "Pooled stack: app-wait blue"
+        timeout-minutes: 10
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/pooled-stack-proof.sh app-wait blue
+
+      - name: "Pooled stack: the mail project"
+        timeout-minutes: 5
+        working-directory: infra/host/mail
+        run: bash "$RUNNER_TEMP/asroot" docker compose --env-file "$POOLED_ENV_DIR/mail.env" up -d --pull never
+
+      - name: "Pooled stack: mail-roles"
+        timeout-minutes: 10
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/pooled-stack-proof.sh mail-roles
+
+      - name: "Pooled stack: mail-realm"
+        timeout-minutes: 5
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/pooled-stack-proof.sh mail-realm
+
+      - name: customer-layout
+        timeout-minutes: 5
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/customer-provision-proof.sh customer-layout
+
+      - name: customer-init
+        timeout-minutes: 15
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/customer-provision-proof.sh customer-init
+
+      # init wrote the calendar module's role password to a file; no env file holds it
+      - name: Mask the module role password
+        run: |
+          value="$(sudo cat "$POOLED_OUT/root/etc/secrets/tenant-create/module_app_password_calendar")"
+          [ -n "$value" ]
+          echo "::add-mask::${value}"
+
+      - name: audit-customers
+        id: customers
+        timeout-minutes: 40
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/audit-delivery-proof.sh audit-customers
+
+      - name: "Pooled stack: app-up green"
+        id: green_up
+        if: ${{ !cancelled() && steps.customers.outcome == 'success' }}
+        timeout-minutes: 15
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/pooled-stack-proof.sh app-up green
+
+      - name: "Pooled stack: app-wait green"
+        id: green_wait
+        if: ${{ !cancelled() && steps.green_up.outcome == 'success' }}
+        timeout-minutes: 10
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/pooled-stack-proof.sh app-wait green
+
+      - name: audit-up
+        id: up
+        if: ${{ !cancelled() && steps.green_wait.outcome == 'success' }}
+        timeout-minutes: 30
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/audit-delivery-proof.sh audit-up
+
+      # After audit-up a phase runs also when an earlier one was red: one run shows as much as it can.
+      - name: audit-changes
+        if: ${{ !cancelled() && (steps.up.outcome == 'success' || steps.up.outcome == 'failure') }}
+        timeout-minutes: 15
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/audit-delivery-proof.sh audit-changes
+
+      - name: audit-freeze
+        if: ${{ !cancelled() && (steps.up.outcome == 'success' || steps.up.outcome == 'failure') }}
+        timeout-minutes: 20
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/audit-delivery-proof.sh audit-freeze
+
+      - name: audit-old-row
+        if: ${{ !cancelled() && (steps.up.outcome == 'success' || steps.up.outcome == 'failure') }}
+        timeout-minutes: 15
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/audit-delivery-proof.sh audit-old-row
+
+      - name: audit-colours
+        if: ${{ !cancelled() && (steps.up.outcome == 'success' || steps.up.outcome == 'failure') }}
+        timeout-minutes: 25
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/audit-delivery-proof.sh audit-colours
+
+      - name: audit-backlog
+        if: ${{ !cancelled() && (steps.up.outcome == 'success' || steps.up.outcome == 'failure') }}
+        timeout-minutes: 25
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/audit-delivery-proof.sh audit-backlog
+
+      - name: audit-logs
+        if: ${{ !cancelled() && (steps.up.outcome == 'success' || steps.up.outcome == 'failure') }}
+        timeout-minutes: 10
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/audit-delivery-proof.sh audit-logs
+
+      # The proof writes one line per finished call into its run log. A phase that
+      # was skipped, died or ran no check has no green line, and that is a failure.
+      - name: Every audit phase ran and was green
+        if: ${{ !cancelled() }}
+        run: |
+          log="$PROOF_OUT/ledger/run.log"
+          sudo cat "$log" || echo "no run log: no phase finished"
+          missing=0; green=0
+          for phase in audit-customers audit-up audit-changes audit-freeze audit-old-row audit-colours audit-backlog audit-logs; do
+            if sudo grep -qE " phases \[${phase}\] checks=[1-9][0-9]* RED=0$" "$log" 2>/dev/null; then echo "ok   ${phase}"; green=$(( green + 1 ))
+            else echo "FAIL ${phase}: no green record"; missing=1; fi
+          done
+          echo "${green} of 8 phases green"
+          exit "$missing"
+
+      # Never an environment, never an env file: container states and log tails,
+      # with anything that still looks like a credential masked.
+      - name: Containers and log tails
+        if: ${{ always() }}
+        timeout-minutes: 5
+        run: |
+          set +e
+          mask() {
+            sed -E -e 's#://[^/@[:space:]]+@#://***@#g' \
+                   -e 's/((password|passwd|secret|token|api_?key)[A-Za-z0-9_]*["'\'']?[[:space:]]*[=:][[:space:]]*)[^[:space:],}]+/\1***/Ig'
+          }
+          echo "::group::docker ps"
+          docker ps -a --format 'table {{.Names}}\t{{.Image}}\t{{.Status}}' | cut -c1-200
+          df -h /
+          free -m
+          echo "::endgroup::"
+          for id in $(docker ps -aq); do
+            state="$(docker inspect -f '{{.Name}} status={{.State.Status}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}} restarts={{.RestartCount}} health={{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$id")"
+            case "$state" in
+              *-service*) ;;
+              *" status=running "*" restarts=0 health=healthy"|*" status=running "*" restarts=0 health=none") continue ;;
+            esac
+            echo "::group::log tail of ${state}"
+            docker logs --tail 60 "$id" 2>&1 | mask
+            echo "::endgroup::"
+          done
+          exit 0
