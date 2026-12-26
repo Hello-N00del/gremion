@@ -32,7 +32,7 @@ function written(name: 'w' | 'v', settings?: string): Buffer {
   return zip([
     ['mimetype', ODT_MIME],
     ...parts.map(([entry, data]): [string, Buffer | string] => [entry, data]),
-    ['META-INF/manifest.xml', manifestXml(parts.map(([entry, , type]) => [entry, type]))],
+    ['META-INF/manifest.xml', manifestXml(parts.map(([entry, , type]) => [entry, type]), '1.4')],
   ])
 }
 

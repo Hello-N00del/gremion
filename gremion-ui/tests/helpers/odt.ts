@@ -151,10 +151,11 @@ export function stylesXml(parts: Pick<Parts, 'common' | 'pageStyles' | 'header' 
   return `${XML}<office:document-styles ${NS}><office:styles>${COMMON}${parts.common ?? ''}</office:styles><office:automatic-styles>${PAGE}${parts.pageStyles ?? ''}</office:automatic-styles><office:master-styles><style:master-page style:name="Standard" style:page-layout-name="pm1">${master}</style:master-page></office:master-styles></office:document-styles>`
 }
 
-export function manifestXml(files: Array<[name: string, mediaType: string]>): string {
+/** `version` has to be the document's own (office:version of content.xml): the converter refuses a package where the two differ. */
+export function manifestXml(files: Array<[name: string, mediaType: string]>, version = '1.3'): string {
   const entry = (path: string, type: string) =>
     `<manifest:file-entry manifest:full-path="${path}" manifest:media-type="${type}"/>`
-  return `${XML}<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" manifest:version="1.3">${entry('/', ODT_MIME)}${files.map(([name, type]) => entry(name, type)).join('')}</manifest:manifest>`
+  return `${XML}<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" manifest:version="${version}">${entry('/', ODT_MIME)}${files.map(([name, type]) => entry(name, type)).join('')}</manifest:manifest>`
 }
 
 export function odt(parts: Parts): Buffer {

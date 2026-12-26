@@ -58,6 +58,14 @@ const EXPECTED: Record<keyof typeof CASES, Partial<typeof NONE>> = {
 
 describe.each(Object.keys(CASES) as Array<keyof typeof CASES>)('case %s', (name) => {
   const { odt: file, go, stay } = CASES[name]()
+
+  // the converter refuses a package whose manifest names another version than content.xml
+  it('names the version of the document in the manifest, as the document did', () => {
+    for (const each of [file, cleanOdt(file).bytes]) {
+      const version = /office:version="([^"]+)"/.exec(contentOf(each))![1]
+      expect(entries(each).get('META-INF/manifest.xml')).toContain(` manifest:version="${version}"`)
+    }
+  })
   const result = () => cleanOdt(file)
 
   it('holds no word that must go, in no entry and across no element', () => {

@@ -22,7 +22,7 @@ import { publicText } from '$lib/server/protocols/public-rendition'
 import { findMarkedText } from '$lib/server/protocols/struck-html'
 import { sanitizeHtml as portalHtml } from '$lib/server/protocols/portal-sanitize'
 import { CASES, type OdtCase } from '../helpers/odt-cases'
-import { LINE, odt, heading, paragraphStyle, unzip } from '../helpers/odt'
+import { LINE, odt, heading, paragraphStyle, unzip, zip } from '../helpers/odt'
 
 const out = resolve(process.env.PROOF_OUT ?? 'test-results/document-clean')
 /** Set while one rule of the cleaner is switched off: the runs of the untouched documents are skipped. */
@@ -282,6 +282,23 @@ describe('copy', () => {
     const first = cleanOdt(CASES['13']().odt).bytes
     if (!cleanOdt(CASES['13']().odt).bytes.equals(first)) current.push('19: a second run gives other bytes')
     if (!cleanOdt(first).bytes.equals(first)) current.push('19: a run on the result gives other bytes')
+    expect(current).toEqual([])
+  })
+
+  // The converter refuses a package whose manifest names another version than content.xml. A document that
+  // names none, and one whose manifest names none, have to convert as they are and as the copy.
+  it('case 24', async () => {
+    const words = CASES['14']()
+    const without = (inContent: boolean) =>
+      zip(unzip(words.odt).map(([name, data]): [string, Buffer] => {
+        const text = data.toString('utf8')
+        if (name === 'META-INF/manifest.xml') return [name, Buffer.from(text.replace(/ manifest:version="[^"]*"/, ''))]
+        return [name, inContent && name.endsWith('.xml') ? Buffer.from(text.replace(/ office:version="[^"]*"/, '')) : data]
+      }))
+    for (const [name, file] of [['24-manifest', without(false)], ['24-both', without(true)]] as const) {
+      if (!rule && !(await post('html', file)).length) current.push(`${name}: no HTML of the untouched document`)
+      await copyOutputs(name, cleanOdt(file).bytes, { ...words, odt: file })
+    }
     expect(current).toEqual([])
   })
 

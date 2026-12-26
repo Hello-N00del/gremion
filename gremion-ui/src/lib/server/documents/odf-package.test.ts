@@ -131,6 +131,18 @@ describe('writing the package', () => {
     expect(manifest).not.toContain('meta.xml')
   })
 
+  it.each([
+    ['office:version="1.2"', ' manifest:version="1.2"'],
+    ['office:version="1.4"', ' manifest:version="1.4"'],
+    ['', null],
+    ['office:version="1.x"', null],
+  ])('names the version of content.xml in the manifest: %s', (attribute, expected) => {
+    const { content, ...rest } = parts()
+    const file = writePackage({ ...rest, content: Buffer.from(content.toString().replace('office:version="1.3"', attribute)) })
+    const manifest = new Map(unzip(file)).get('META-INF/manifest.xml')!.toString()
+    expect(/ manifest:version="[^"]*"/.exec(manifest)?.[0] ?? null).toBe(expected)
+  })
+
   it('writes the same bytes for the same parts, also after a round trip', () => {
     const first = writePackage(parts())
     expect(writePackage(parts()).equals(first)).toBe(true)

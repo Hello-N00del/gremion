@@ -155,6 +155,16 @@ const fileEntry = (path: string, type: string) =>
   `<manifest:file-entry manifest:full-path="${escaped(path)}" manifest:media-type="${type}"/>`
 
 /**
+ * The version for the manifest: the one the root of content.xml names. The converter refuses a package where the two
+ * differ, and takes one whose manifest names none, which is what a document without a readable version gets.
+ */
+function versionAttribute(content: Buffer): string {
+  const root = /<[^?!][^>]*>/.exec(content.toString('utf8', 0, 64 * 1024))?.[0] ?? ''
+  const version = /\soffice:version=["'](\d\.\d{1,2})["']/.exec(root)?.[1]
+  return version ? ` manifest:version="${version}"` : ''
+}
+
+/**
  * The package written anew: `mimetype` first, then the parts in a fixed order and a manifest of its
  * own, every entry stored with a fixed date. The same parts give the same bytes.
  */
@@ -167,7 +177,7 @@ export function writePackage({ content, styles, settings, pictures }: OdtParts):
   }
   const manifest =
     '<?xml version="1.0" encoding="UTF-8"?>\n' +
-    '<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" manifest:version="1.3">' +
+    `<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0"${versionAttribute(content)}>` +
     fileEntry('/', ODT_MIMETYPE) +
     files.map(([name, , type]) => fileEntry(name, type)).join('') +
     '</manifest:manifest>'
