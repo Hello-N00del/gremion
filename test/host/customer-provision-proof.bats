@@ -373,3 +373,57 @@ fake_queue='tenant() { cp "$4" "$PROOF_OUT/args.json"; echo 0b7c2e1a-3f4d-4a5b-8
     [ "$status" -eq 0 ] || { echo "$output" >&2; return 1; }
     [ "${output//$'\r'/}" = '[["bodyName","brand","councilAdmin","dpia","enable","host","itAdmin","slug","structure"],["messaging","files"],"Studierendenrat",9,4,"stura"]' ]
 }
+
+@test "structure_wanted says for the tree what the databases must hold: each committee, its kernel unit, its room and folder, each office" {
+    cp_unit_setup "$SHA_A"
+    run_cp 'structure_wanted "$ROOT/test/host/fixtures/customer-provision/structure-tree.json"'
+    [ "$status" -eq 0 ] || { echo "$output" >&2; return 1; }
+    local out="${output//$'\r'/}" line
+    for line in 'unit|Studierendenrat|-|council|all_members|deciding|-|Referate|f|f' \
+                'unit|Referat Finanzen|Studierendenrat|committee|all_members|deciding|-|-|t|t' \
+                'unit|Wahlausschuss|Studierendenrat|committee|committee_only|deciding|-|-|f|f' \
+                'unit|Beirat Lehre|Studierendenrat|committee|all_members|advisory|Beirat|-|f|f' \
+                'unit|AG Haushalt|Referat Finanzen|committee|all_members|deciding|-|-|f|f' \
+                'kernel|AG Klausurtagung|Vorstand|committee' 'resource|Referat Finanzen|matrix' 'resource|Referat Finanzen|nextcloud' \
+                'office|Vorstand|Vorsitz|election' 'office|Wahlausschuss|Wahlleitung|appointment'; do
+        grep -qxF "$line" <<< "$out" || { echo "missing: $line"; echo "$out"; return 1; }
+    done
+    # 9 units twice (anchor and kernel), one room, one folder, 4 offices: nothing beyond that
+    [ "$(grep -c . <<< "$out")" -eq 24 ]
+}
+
+# The judge against a tree that is right, and against each way it can be wrong. The first wrong one is what a
+# creation that never runs apply-structure leaves: the top unit from phase A, and no offices.
+@test "structure_judge is green for the asked tree alone: top unit only, a doubled unit or office, a changed setting and nothing at all are red" {
+    cp_unit_setup "$SHA_A"
+    run_cp 'want="$(structure_wanted "$ROOT/test/host/fixtures/customer-provision/structure-tree.json")"
+        case_of() { RED=0; structure_judge "$1" "$2" "$3"; echo "$1 RED=$RED"; }
+        case_of exact "$want" "$want"
+        case_of top-only "$want" "$(grep -E "^(unit|kernel)\|Studierendenrat\|" <<< "$want")"
+        case_of doubled-unit "$want" "$(printf "%s\n" "$want" "unit|Vorstand|Studierendenrat|committee|all_members|deciding|-|-|f|f" | LC_ALL=C sort)"
+        case_of doubled-office "$want" "$(printf "%s\n" "$want" "office|Vorstand|Vorsitz|election" | LC_ALL=C sort)"
+        case_of visible-to-all "$want" "${want/committee_only/all_members}"
+        case_of nothing "" ""'
+    [ "$status" -eq 0 ] || { echo "$output" >&2; return 1; }
+    local c
+    [[ "$output" == *"exact RED=0"* ]] || { echo "$output" >&2; return 1; }
+    for c in top-only doubled-unit doubled-office visible-to-all nothing; do
+        [[ "$output" == *"${c} RED=1"* ]] || { echo "not RED for ${c}: ${output}" >&2; return 1; }
+    done
+    [[ "$output" == *"< office|Vorstand|Vorsitz|election"* ]] || { echo "$output" >&2; return 1; }
+    [[ "$output" == *"> unit|Vorstand|Studierendenrat|"* ]]
+}
+
+# structure_held is SQL: what it reads is pinned here, that it runs is the proof's own job on a live stack
+@test "structure_held reads the anchor rows, the kernel units, the queued rooms and folders and the offices, and fails on a failed read" {
+    cp_unit_setup "$SHA_A"
+    run_cp 'q() { printf "%s %s\n" "$1" "$2" >> "$PROOF_OUT/sql"; echo "row-of-$(wc -l < "$PROOF_OUT/sql" | tr -d " ")"; }
+        structure_held t_abc__kernel; cat "$PROOF_OUT/sql"'
+    [ "$status" -eq 0 ] || { echo "$output" >&2; return 1; }
+    [[ "$output" == *"t_abc__kernel SELECT concat_ws('|', 'unit'"*"FROM org_units u LEFT JOIN org_units p"* ]]
+    [[ "$output" == *"'kernel'"*"FROM idt.org_unit u LEFT JOIN idt.org_unit p"* ]]
+    [[ "$output" == *"'resource'"*"FROM provisioning_resources r JOIN org_units u"* ]]
+    [[ "$output" == *"'office'"*"FROM idt.seat s JOIN idt.org_unit u"*"seat_kind = 'office'"* ]]
+    run_cp 'q() { case "$2" in *idt.seat*) return 1 ;; *) echo row ;; esac; }; structure_held t_abc__kernel >/dev/null && echo read || echo refused'
+    [ "$output" = refused ]
+}

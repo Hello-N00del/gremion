@@ -1675,6 +1675,42 @@ phase_customer_governance_db() {
     info "customer-governance-db: A6's second half (a customer created at the 084-a base without kind 9 gets its database from one new request) needs a stack built at the base sha, and the RED run of this phase against it is TDD 9: both are owed after deploy"
 }
 
+# ── a customer created WITH committees (a request that carries `structure`) ───
+
+# The lines structure_wanted and structure_held print, one fact each, fields joined by `|`:
+#   unit|name|parent|kind|visibility|authority|label|label below|room|folder   the app's row of a committee
+#   kernel|name|parent|kind                                                  its unit on the new user management
+#   resource|name|matrix or nextcloud                                        a queued room or folder
+#   office|committee|title|election or appointment
+# Sorted, never made unique: a committee or an office that is there twice is two lines.
+
+# structure_wanted <structure.json> -- what a customer created from it must hold
+structure_wanted() {
+    jq -r '.units as $u | def parent($i): if $i == null then "-" else $u[$i].name end;
+        ($u[] | ["unit", .name, parent(.parent), .kind, .visibility // "all_members", .authority // "deciding", .kindLabel // "-", .childTerm // "-",
+                 (if .room then "t" else "f" end), (if .folder then "t" else "f" end)]),
+        ($u[] | ["kernel", .name, parent(.parent), .kind]),
+        ($u[] | select(.room) | ["resource", .name, "matrix"]),
+        ($u[] | select(.folder) | ["resource", .name, "nextcloud"]),
+        (.offices[] | ["office", $u[.unit].name, .title, .by])
+        | join("|")' "$1" | tr -d '\r' | LC_ALL=C sort
+}
+# structure_held <kernel database> -- the same lines, read from the customer's database; fails on a failed read
+structure_held() {
+    {
+        q "$1" "SELECT concat_ws('|', 'unit', u.name, coalesce(p.name, '-'), u.kind, u.visibility, u.authority, coalesce(u.kind_label, '-'), coalesce(u.child_term, '-'), u.wants_matrix_room, u.wants_nextcloud_folder) FROM org_units u LEFT JOIN org_units p ON p.id = u.parent_id" \
+        && q "$1" "SELECT concat_ws('|', 'kernel', u.name, coalesce(p.name, '-'), u.kind_key) FROM idt.org_unit u LEFT JOIN idt.org_unit p ON p.org_unit_id = u.parent_org_unit_id WHERE u.state = 'active' AND u.app_unit_id IS NOT NULL" \
+        && q "$1" "SELECT concat_ws('|', 'resource', u.name, r.subsystem) FROM provisioning_resources r JOIN org_units u ON u.id = r.org_unit_id WHERE r.subsystem IN ('matrix', 'nextcloud')" \
+        && q "$1" "SELECT concat_ws('|', 'office', u.name, s.title, CASE s.fill_mode WHEN 'direct_election' THEN 'election' ELSE s.fill_mode END) FROM idt.seat s JOIN idt.org_unit u ON u.org_unit_id = s.org_unit_id WHERE s.seat_kind = 'office' AND s.state = 'active' AND u.app_unit_id IS NOT NULL"
+    } | sed '/^$/d' | LC_ALL=C sort
+}
+# structure_judge <label> <wanted lines> <held lines> -- green only when they are the same lines, each as often
+structure_judge() {
+    if [[ -n "$2" && "$2" == "$3" ]]; then
+        ok "$1: the committees and offices are exactly the ones asked for ($(grep -c '^unit|' <<< "$2") committees, $(grep -c '^office|' <<< "$2") offices)"
+    else bad "$1: the committees and offices differ (< asked for, > held): $(diff <(printf '%s\n' "$2") <(printf '%s\n' "$3") | grep '^[<>]' | tr '\n' ' ')"; fi
+}
+
 phase_customer_after() {
     need_pooled
     trd440 > "$OUT/ledger/trd440-after.txt"
