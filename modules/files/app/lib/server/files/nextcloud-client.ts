@@ -226,8 +226,7 @@ export class NextcloudClient {
   /**
    * An administration call that changes something; returns the data of the answer. The OCS v1 endpoints and the group
    * folder routes answer a refusal with HTTP 200 and name it in the answer, so the result code is read there: 100 and
-   * 200 are success, as is a code in `alreadySo` (what the call asks for holds already), also when it comes as the HTTP
-   * status: the group folder routes answer a folder they do not know that way. Anything else throws, an
+   * 200 are success, as is a code in `alreadySo` (what the call asks for holds already). Anything else throws, an
    * answer without a code too. The error names `what` and the code and nothing else: a path can carry an account id,
    * and a text of the server could read as "not found", which the removal outbox passes over.
    */
@@ -237,13 +236,7 @@ export class NextcloudClient {
     path: string,
     opts: { headers?: Record<string, string>; body?: string; signal?: AbortSignal; alreadySo?: readonly number[] } = {}
   ): Promise<unknown> {
-    let res: Response
-    try {
-      res = await this.request(method, `${path}?format=json`, opts)
-    } catch (err) {
-      if (err instanceof NextcloudResponseError && opts.alreadySo?.includes(err.status)) return undefined
-      throw err
-    }
+    const res = await this.request(method, `${path}?format=json`, opts)
     const answer = (await res.json().catch(() => null)) as { ocs?: { meta?: { statuscode?: unknown }; data?: unknown } } | null
     const code = answer?.ocs?.meta?.statuscode
     if (typeof code !== 'number') throw new Error(`Nextcloud ${what}: the answer has no result code`)
@@ -574,10 +567,17 @@ export class NextcloudClient {
 
   /** A folder that is gone already (404) is success: a teardown is repeated. */
   async deleteGroupFolder(folderId: number): Promise<void> {
-    await this.change('delete group folder', 'DELETE', `/index.php/apps/groupfolders/folders/${folderId}`, {
-      signal: AbortSignal.timeout(REMOVE_FILES_TIMEOUT_MS),
-      alreadySo: [404]
-    })
+    try {
+      await this.change('delete group folder', 'DELETE', `/index.php/apps/groupfolders/folders/${folderId}`, {
+        signal: AbortSignal.timeout(REMOVE_FILES_TIMEOUT_MS),
+        alreadySo: [404]
+      })
+    } catch (err) {
+      // A folder that is gone is answered with HTTP 404, and so is everything while the folder app is switched off. The
+      // folder counts as gone only when the server lists its folders and this one is not among them.
+      if (!(err instanceof NextcloudResponseError) || err.status !== 404) throw err
+      if ((await this.listGroupFolders()).some((f) => f.id === folderId)) throw err
+    }
   }
 
   /** Pre-create (or update) a Nextcloud account managed by the user_oidc app
