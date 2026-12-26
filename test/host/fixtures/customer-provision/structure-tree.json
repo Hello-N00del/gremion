@@ -1,0 +1,20 @@
+{
+  "start": "stura",
+  "units": [
+    { "name": "Studierendenrat", "kind": "council", "parent": null, "childTerm": "Referate" },
+    { "name": "Vorstand", "kind": "committee", "parent": 0 },
+    { "name": "Referat Finanzen", "kind": "committee", "parent": 0, "room": true, "folder": true },
+    { "name": "Referat Kultur", "kind": "committee", "parent": 0, "childTerm": "Arbeitsgruppen" },
+    { "name": "Wahlausschuss", "kind": "committee", "parent": 0, "visibility": "committee_only" },
+    { "name": "Beirat Lehre", "kind": "committee", "parent": 0, "kindLabel": "Beirat", "authority": "advisory" },
+    { "name": "AG Haushalt", "kind": "committee", "parent": 2 },
+    { "name": "AG Festival", "kind": "committee", "parent": 3 },
+    { "name": "AG Klausurtagung", "kind": "committee", "parent": 1 }
+  ],
+  "offices": [
+    { "unit": 1, "title": "Vorsitz", "by": "election" },
+    { "unit": 1, "title": "Stellvertretung", "by": "election" },
+    { "unit": 2, "title": "Referatsleitung", "by": "appointment" },
+    { "unit": 4, "title": "Wahlleitung", "by": "appointment" }
+  ]
+}
