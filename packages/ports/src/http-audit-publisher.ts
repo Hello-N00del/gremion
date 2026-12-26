@@ -8,7 +8,8 @@
 //   - 2xx: the row is delivered. 422: the app cannot write this row as it is; 413: the row is larger than the app
 //     takes. Either way it is marked failed and tried again later, and the pass goes on. Anything else: the app
 //     cannot take rows now; the pass of this customer ends and the row stays as it was;
-//   - 5 seconds for a call, 20 seconds for the calls of one customer in one pass, one tick at a time;
+//   - 5 seconds for a call, 20 seconds for the calls of one customer in one pass, one tick at a time, about every
+//     30 seconds;
 //   - no row is given up.
 //
 // A row's payload is sent to the app and written nowhere else: logs and the outbox's last_error hold the row's id,
@@ -119,10 +120,18 @@ export async function deliverAuditRows<Row extends AuditRow>(
   return { ok, failed }
 }
 
-/** Runs `tick` every 30 seconds, never beside itself: an interval that falls into a running tick is left out. */
+/**
+ * Runs `tick` about every 30 seconds, never beside itself: a turn that falls into a running tick is left out.
+ *
+ * Each wait is drawn anew, from 5/6 to 7/6 of the interval. The app writes one entry of a customer at a time, over
+ * all three services, so services that start together must not stay in step.
+ */
 export function startRelayLoop(tick: () => Promise<unknown>, intervalMs = RELAY_INTERVAL_MS): { stop(): void } {
   let running = false
-  const timer = setInterval(() => {
+  let timer: ReturnType<typeof setTimeout>
+  const turn = () => {
+    // The next turn first, so that `stop` also ends the loop while a tick runs.
+    arm()
     if (running) return
     running = true
     void (async () => {
@@ -137,7 +146,11 @@ export function startRelayLoop(tick: () => Promise<unknown>, intervalMs = RELAY_
         running = false
       }
     })()
-  }, intervalMs)
-  timer.unref?.()
-  return { stop: () => clearInterval(timer) }
+  }
+  const arm = () => {
+    timer = setTimeout(turn, intervalMs + (Math.random() - 0.5) * (intervalMs / 3))
+    timer.unref?.()
+  }
+  arm()
+  return { stop: () => clearTimeout(timer) }
 }

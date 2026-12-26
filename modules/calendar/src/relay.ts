@@ -3,7 +3,7 @@
 // Relay: delivers the per-tenant outbox to the app's audit intake, one HTTP call per row
 // (packages/ports/src/http-audit-publisher.ts says the rules).
 //
-// The relay is stateless: index.ts calls runRelayPass() for each tenant every 30 seconds.
+// The relay is stateless: index.ts calls runRelayPass() for each tenant about every 30 seconds.
 
 import type { SendAuditRow } from '@gremion/ports/http-audit-publisher'
 import { noopTracer, type TracerPort } from '@gremion/ports/tracer'
