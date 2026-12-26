@@ -291,7 +291,7 @@ judge() { sourced 'judge_entries "'"$T"'/expected" "'"$T"'/actual" "${KNOWN_FILE
     printf 'role-password-of-the-file\n' > "$T/root/etc/secrets/tenant-create/module_app_password_calendar"
     echo "GREMION_ROOT=$T/root" > "$T/env/state.env"
     PATH="$T/bin:$PATH" POOLED_ENV_DIR="$T/env" CALENDAR_APP_PASSWORD=from-the-caller \
-        sourced 'leaf_compose blue up -d calendar-service'
+        sourced 'mkdir -p "$AUDIT_LEDGER"; leaf_compose blue up -d calendar-service'
     [ "$status" -eq 0 ]
     grep -qx 'env: role-password-of-the-file' "$T/docker.log"
     grep -q '^argv: compose .*app-blue\.env .*--profile calendar .*up -d calendar-service$' "$T/docker.log"
@@ -299,7 +299,7 @@ judge() { sourced 'judge_entries "'"$T"'/expected" "'"$T"'/actual" "${KNOWN_FILE
     [ "$output" = 0 ]
     # without the file the services do not start at all
     rm "$T/root/etc/secrets/tenant-create/module_app_password_calendar" "$T/docker.log"
-    PATH="$T/bin:$PATH" POOLED_ENV_DIR="$T/env" sourced 'leaf_compose blue up -d calendar-service'
+    PATH="$T/bin:$PATH" POOLED_ENV_DIR="$T/env" sourced 'mkdir -p "$AUDIT_LEDGER"; leaf_compose blue up -d calendar-service'
     [ "$status" -ne 0 ]
     [ ! -e "$T/docker.log" ]
 }
@@ -405,4 +405,40 @@ every_phase_refuses() { # <POOLED_STACK> <pattern of the output>
     POOLED_STACK=t040-aaaaaaaa sourced "$stubs"'; phase_begin; echo begun'
     [ "$status" -eq 2 ]
     [[ "$output" == *"run audit-customers first"* ]]
+}
+
+# ── stops and starts of a service ───────────────────────────────────────────
+
+@test "a start or stop without the module role's password file says so on the terminal" {
+    mkdir -p "$T/bin" "$T/env"
+    printf '#!/usr/bin/env bash\necho "$*" >> "%s"\n' "$T/docker.log" > "$T/bin/docker"
+    chmod +x "$T/bin/docker"
+    echo "GREMION_ROOT=$T/root" > "$T/env/state.env"
+    local call
+    for call in 'calendar_start blue' 'calendar_stop blue' \
+                'phase_begin() { :; }; svc() { echo container; }; phase_audit_up'; do
+        PATH="$T/bin:$PATH" POOLED_ENV_DIR="$T/env" sourced 'mkdir -p "$AUDIT_LEDGER"; '"$call"
+        [ "$status" -eq 2 ] || { echo "$call: status $status: $output"; return 1; }
+        [[ "$output" == *"FATAL: no module role password in $T/root/etc/secrets/tenant-create/module_app_password_calendar"* ]] \
+            || { echo "$call: $output"; return 1; }
+    done
+    [ ! -e "$T/docker.log" ]
+}
+
+@test "a service that does not stop or start shows the end of compose.log and turns the proof RED" {
+    mkdir -p "$T/bin" "$T/env" "$T/root/etc/secrets/tenant-create"
+    # docker stand-in: compose fails and says why, and no container is listed
+    printf '#!/usr/bin/env bash\n[[ "$1" != compose ]] || { echo "stand-in: compose says why" >&2; exit 1; }\n' > "$T/bin/docker"
+    chmod +x "$T/bin/docker"
+    echo 'role-password-of-the-file' > "$T/root/etc/secrets/tenant-create/module_app_password_calendar"
+    echo "GREMION_ROOT=$T/root" > "$T/env/state.env"
+    local call
+    for call in calendar_stop calendar_start; do
+        PATH="$T/bin:$PATH" POOLED_ENV_DIR="$T/env" PROOF_OUT="$T/out-$call" \
+            sourced 'mkdir -p "$AUDIT_LEDGER"; run_phase() { '"$call"' blue; }; main audit-changes'
+        [ "$status" -eq 1 ] || { echo "$call: status $status: $output"; return 1; }
+        [[ "$output" == *"stand-in: compose says why"*"FAIL app-blue"*"[audit-proof] RED"* ]] || { echo "$call: $output"; return 1; }
+        [[ "$output" != *"is stopped"* ]]
+        grep -qx 'stand-in: compose says why' "$T/out-$call/ledger/audit/compose.log"
+    done
 }

@@ -166,13 +166,15 @@ waiting() { outbox_q "$1" "$2" "SELECT count(*) FROM outbox WHERE status <> 'ok'
 
 # The services of one colour. The calendar service logs in as the module's app role: its password is the one the
 # scratch root's file holds (gremion-tenant wrote it), not the value of the rendered env file. By environment only.
+# What compose says goes into compose.log; a die of this function goes to the terminal.
 leaf_compose() { # <colour> <compose args...>
     local c="$1" file password; shift
     file="$(croot)/etc/secrets/tenant-create/module_app_password_calendar"
     password="$(tr -d '\r\n' < "$file" 2>/dev/null)" || password=""
     [[ -n "$password" ]] || die "no module role password in ${file}: run audit-customers first"
     ( cd "$ROOT" && export CALENDAR_APP_PASSWORD="$password" \
-        && docker compose --env-file "$(host_path "$PENV/app-${c}.env")" --profile calendar --profile content --profile newsletter "$@" )
+        && docker compose --env-file "$(host_path "$PENV/app-${c}.env")" --profile calendar --profile content --profile newsletter "$@" \
+            >> "$AUDIT_LEDGER/compose.log" 2>&1 )
 }
 leaves_healthy() { # <colour> <service...>
     local c="$1" leaf cid; shift
@@ -183,12 +185,14 @@ leaves_healthy() { # <colour> <service...>
     done
 }
 calendar_stop() { # <colour>
-    leaf_compose "$1" stop calendar-service >> "$AUDIT_LEDGER/compose.log" 2>&1
+    leaf_compose "$1" stop calendar-service \
+        || { tail -n 20 "$AUDIT_LEDGER/compose.log" >&2; bad "app-$1: the calendar service did not stop"; return; }
     if [[ -z "$(svc "app-$1" calendar-service)" ]]; then ok "app-$1 calendar-service is stopped"
     else bad "app-$1 calendar-service still runs"; fi
 }
 calendar_start() { # <colour>
-    leaf_compose "$1" start calendar-service >> "$AUDIT_LEDGER/compose.log" 2>&1
+    leaf_compose "$1" start calendar-service \
+        || { tail -n 20 "$AUDIT_LEDGER/compose.log" >&2; bad "app-$1: the calendar service did not start"; return; }
     leaves_healthy "$1" calendar
 }
 
@@ -362,7 +366,6 @@ phase_audit_up() {
     for c in blue green; do
         [[ -n "$(svc "app-$c" gremion-ui)" ]] || { bad "app-$c does not run (pooled-stack-proof.sh app-up $c)"; return; }
         leaf_compose "$c" up -d --no-deps --pull never calendar-service content-service newsletter-service \
-            >> "$AUDIT_LEDGER/compose.log" 2>&1 \
             || { tail -n 20 "$AUDIT_LEDGER/compose.log" >&2; bad "app-$c: the services did not come up"; return; }
         leaves_healthy "$c" "${LEAVES[@]}"
     done
