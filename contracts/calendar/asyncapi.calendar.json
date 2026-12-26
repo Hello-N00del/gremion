@@ -123,6 +123,7 @@
                 "properties": {
                   "eventDbId": { "type": "string", "description": "The calendar_events row id." },
                   "committeeId": { "type": ["string", "null"], "description": "Owning committee id, if any." },
+                  "committeeIds": { "type": "array", "items": { "type": "string" }, "description": "Every committee of the new event." },
                   "source": { "type": "string", "description": "Event source (manual | helios | holiday | imported etc.)." }
                 }
               }
@@ -141,7 +142,8 @@
                 "required": ["eventDbId"],
                 "properties": {
                   "eventDbId": { "type": "string", "description": "The calendar_events row id." },
-                  "changedFields": { "type": "array", "items": { "type": "string" }, "description": "Names of fields that changed in this update." }
+                  "changedFields": { "type": "array", "items": { "type": "string" }, "description": "Names of fields that changed in this update." },
+                  "committeeIds": { "type": "array", "items": { "type": "string" }, "description": "Every committee the event had before this update." }
                 }
               }
             }
@@ -159,7 +161,8 @@
                 "required": ["eventDbId"],
                 "properties": {
                   "eventDbId": { "type": "string", "description": "The calendar_events row id of the deleted event." },
-                  "externalId": { "type": ["string", "null"], "description": "External id, if the delete was a bulk deleteEventsByExternalId operation." }
+                  "externalId": { "type": ["string", "null"], "description": "External id, if the delete was a bulk deleteEventsByExternalId operation." },
+                  "committeeIds": { "type": "array", "items": { "type": "string" }, "description": "Every committee the event had." }
                 }
               }
             }

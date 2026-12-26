@@ -4,7 +4,7 @@
  * The customer databases are the lifecycle's (t_<tenant>__calendar, migrated by the module step), so the
  * entry opens no database. Pins: it answers the host's counts contract (one JSON line of zero counts,
  * exit 0), refuses any argument (exit 2), imports no database driver and names no DDL, and that the
- * process STARTS NOTHING: no HTTP server, no scheduler, no NATS client, no outbox relay, and ends with
+ * process STARTS NOTHING: no HTTP server, no scheduler, no outbox relay, and ends with
  * the entry's own exit code.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -12,15 +12,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const spies = vi.hoisted(() => ({
   createServer: vi.fn(() => ({ listen: vi.fn(), close: vi.fn() })),
   startScheduler: vi.fn(() => ({ stop: vi.fn() })),
-  natsConnect: vi.fn(),
-  createRelaySupervisor: vi.fn(() => ({ start: vi.fn(async () => {}), stop: vi.fn() })),
+  startRelayLoop: vi.fn(() => ({ stop: vi.fn() })),
   runMigrateOnlyCli: vi.fn(async (): Promise<number> => 0),
 }))
 
 vi.mock('../src/http/server.js', () => ({ createServer: spies.createServer }))
 vi.mock('../src/scheduler.js', () => ({ startScheduler: spies.startScheduler }))
-vi.mock('../src/nats-broker.js', () => ({ NatsBroker: { connect: spies.natsConnect } }))
-vi.mock('../src/relay-supervisor.js', () => ({ createRelaySupervisor: spies.createRelaySupervisor }))
+vi.mock('@gremion/ports/http-audit-publisher', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@gremion/ports/http-audit-publisher')>()),
+  startRelayLoop: spies.startRelayLoop,
+}))
 vi.mock('../src/migrate-only.js', () => ({ runMigrateOnlyCli: spies.runMigrateOnlyCli }))
 
 /** The text of a stream chunk: write() takes a string or bytes. */
@@ -44,7 +45,6 @@ beforeEach(() => {
   vi.resetModules()
   for (const spy of Object.values(spies)) spy.mockClear()
   spies.runMigrateOnlyCli.mockResolvedValue(0)
-  delete process.env.NATS_URL
   sigtermBefore = process.listeners('SIGTERM')
   sigintBefore = process.listeners('SIGINT')
   vi.spyOn(process, 'exit').mockImplementation(((code?: number) => {
@@ -63,9 +63,8 @@ afterEach(() => {
 })
 
 describe('index.ts --migrate-only starts nothing', () => {
-  it('runs the entry, exits with its code, and builds no server, scheduler, NATS client or relay', async () => {
+  it('runs the entry, exits with its code, and builds no server, scheduler or relay', async () => {
     process.argv = [process.argv[0]!, 'dist/index.js', '--migrate-only']
-    process.env.NATS_URL = 'nats://127.0.0.1:1' // were the relay started, it would try this
     spies.runMigrateOnlyCli.mockResolvedValue(0)
 
     const err = await import('../src/index.ts').then(
@@ -80,8 +79,7 @@ describe('index.ts --migrate-only starts nothing', () => {
     expect(spies.runMigrateOnlyCli).toHaveBeenCalledWith()
     expect(spies.createServer).not.toHaveBeenCalled()
     expect(spies.startScheduler).not.toHaveBeenCalled()
-    expect(spies.natsConnect).not.toHaveBeenCalled()
-    expect(spies.createRelaySupervisor).not.toHaveBeenCalled()
+    expect(spies.startRelayLoop).not.toHaveBeenCalled()
     // And no signal handler of the service was installed either.
     expect(process.listeners('SIGTERM')).toEqual(sigtermBefore)
   })
@@ -103,6 +101,7 @@ describe('index.ts --migrate-only starts nothing', () => {
     await import('../src/index.ts')
     await vi.waitFor(() => expect(spies.startScheduler).toHaveBeenCalledTimes(1))
     expect(spies.createServer).toHaveBeenCalledTimes(1)
+    expect(spies.startRelayLoop).toHaveBeenCalledTimes(1)
     expect(spies.runMigrateOnlyCli).not.toHaveBeenCalled()
     expect(process.exit).not.toHaveBeenCalled()
   })

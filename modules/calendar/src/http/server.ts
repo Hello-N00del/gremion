@@ -82,7 +82,7 @@ export function createServer(opts: ServerOptions): http.Server {
       return sendJson(res, 405, { success: false, error: 'method not allowed' }, { allow: [...m.allowed].join(', ') })
     }
     // Cast to include the extended ApiContext fields that routes.ts handlers expect.
-    const ctx = { params: m.params, req, res, tenant: guard.tenant } as unknown as RouteContext
+    const ctx = { params: m.params, req, res, tenant: guard.tenant, actor: guard.actor } as unknown as RouteContext
     await m.handler(ctx)
   }
 }

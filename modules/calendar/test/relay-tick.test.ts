@@ -58,6 +58,16 @@ describe('runRelayTick - per-tenant isolation', () => {
     expect(seen).toEqual([FIRST.id, SECOND.id])
   })
 
+  it('logs the class and the code of a failed pass, never its message', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const failure = Object.assign(new Error('refused for second-slug'), { name: 'PostgresError', code: '42501' })
+    const pass = async () => {
+      throw failure
+    }
+    await runRelayTick({ listTenants: async () => [FIRST], storeFn: async () => SQL_SECOND, pass })
+    expect(warn.mock.calls).toEqual([[`[relay] tenant ${FIRST.id} skipped this tick:`, 'PostgresError', '42501']])
+  })
+
   it('does not swallow a listing failure (the caller\'s tick-level handler owns it)', async () => {
     const storeFor = vi.fn()
     await expect(
@@ -74,10 +84,10 @@ describe('runRelayTick - per-tenant isolation', () => {
 })
 
 describe('index.ts wiring', () => {
-  it('drives the relay interval through runRelayTick, not an inline per-tenant loop', () => {
+  it('drives the relay loop through runRelayTick, not an inline per-tenant loop', () => {
     const src = fs.readFileSync(INDEX_TS, 'utf8')
-    const interval = src.slice(src.indexOf('relayTimer = setInterval('))
-    const body = interval.slice(0, interval.indexOf('}, RELAY_INTERVAL_MS)'))
+    const loop = src.slice(src.indexOf('startRelayLoop('))
+    const body = loop.slice(0, loop.indexOf('Graceful shutdown'))
     expect(body).toContain('runRelayTick(')
     expect(body).not.toMatch(/for \(const tenant of/)
   })

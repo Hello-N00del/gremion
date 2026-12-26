@@ -11,6 +11,7 @@ vi.mock('$lib/server/tenant/context', () => ({
 
 import { ServiceContentClient, ContentServiceError } from './service-client'
 import { ChannelNotPublishableError, TenantIdentityMismatchError } from '../publish-errors'
+import { runWithRequestStore } from '$lib/rights/request-store'
 
 beforeEach(() => {
   process.env.CONTENT_SERVICE_URL = 'http://content-service:8080'
@@ -307,5 +308,32 @@ describe('ServiceContentClient', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+// Audit: whom the call is made for travels with it, so the service can record who changed something.
+describe('ServiceContentClient — the subject to record', () => {
+  const ANNA = '11111111-2222-4333-8444-555555555555'
+  const BEN = '99999999-8888-4777-8666-555555555555'
+
+  it('sends the signed-in subject, each request its own, and none where nobody is known', async () => {
+    const sent = new Map<string, string | undefined>()
+    const fetchImpl = (async (url: string, init?: RequestInit) => {
+      // Held back, so that the two requests are under way at the same time.
+      await new Promise((resolve) => setTimeout(resolve, 5))
+      sent.set(url.split('/').at(-1)!, new Headers(init?.headers).get('x-actor-sub') ?? undefined)
+      return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } })
+    }) as unknown as typeof fetch
+    const client = new ServiceContentClient()
+    client.fetchImpl = fetchImpl
+    const remove = (id: string) => client.deletePost(id)
+
+    await Promise.all([
+      runWithRequestStore({ user: { id: ANNA } }, () => remove('1')),
+      runWithRequestStore({ user: { id: BEN } }, () => remove('2')),
+    ])
+    await remove('3')
+
+    expect(Object.fromEntries(sent)).toEqual({ '1': ANNA, '2': BEN, '3': undefined })
   })
 })

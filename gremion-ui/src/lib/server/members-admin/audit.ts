@@ -27,14 +27,25 @@ async function readLastRevocation(grantId: string): Promise<string | null> {
   return rows[0]?.new_value ?? null
 }
 
+/** Time limits for each statement of one transaction, as PostgreSQL interval texts (lock_timeout, statement_timeout). */
+export interface StatementLimits {
+  lock: string
+  statement: string
+}
+
 /** Overridable in tests: how an entry is stored, and how the administration body and the latest revocation of a grant are read. */
 export const auditSeam: {
   write: typeof writeAuditEntry
-  readAdministrationBody: () => Promise<string | null>
+  readAdministrationBody: (limits?: StatementLimits) => Promise<string | null>
   readLastRevocation: typeof readLastRevocation
 } = {
   write: writeAuditEntry,
-  readAdministrationBody: () => kernelRead((tx) => readAdministrationBodyId(tx)),
+  readAdministrationBody: (limits?: StatementLimits) =>
+    kernelRead(async (tx) => {
+      // For this transaction only, like the customer id kernelRead set just before.
+      if (limits) await tx`SELECT set_config('lock_timeout', ${limits.lock}, true), set_config('statement_timeout', ${limits.statement}, true)`
+      return readAdministrationBodyId(tx)
+    }),
   readLastRevocation,
 }
 
@@ -63,9 +74,9 @@ export class ScopeUnreadableError extends Error {
  * The scope of an act on the customer level: the administration body; the nil uuid when the model has none. A read that fails THROWS: an entry filed
  * under another id is one no reader finds. Every write resolves its scope before the kernel is asked, so nothing is written then.
  */
-export async function customerScopeId(): Promise<string> {
+export async function customerScopeId(limits?: StatementLimits): Promise<string> {
   try {
-    return (await auditSeam.readAdministrationBody()) ?? NIL_UUID
+    return (await auditSeam.readAdministrationBody(limits)) ?? NIL_UUID
   } catch {
     console.error('[members-admin] the administration body could not be read (code scope_unreadable)')
     throw new ScopeUnreadableError('the administration body could not be read')

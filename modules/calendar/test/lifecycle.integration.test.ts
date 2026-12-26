@@ -240,15 +240,14 @@ describe('calendar leaf on the real lifecycle', () => {
     expect((await call(A, 'POST', '/api/v1/event-types', { name: 'Probe-Typ', color: '#112233' })).status).toBe(201)
     expect((await call(A, 'GET', '/api/v1/event-types')).status).toBe(200)
     expect((await call(A, 'DELETE', `/api/v1/events/${secondId}`)).status).toBe(200)
-    const published: string[] = []
-    const relayed = await runRelayPass(await storeFor(A, OPTS), A.id, {
-      publish: async (subject: string) => {
-        published.push(subject)
-      },
-    } as never)
+    const sent: string[] = []
+    const relayed = await runRelayPass(await storeFor(A, OPTS), A.id, async (_tenant, row) => {
+      sent.push(row.id)
+      return { delivery: 'delivered', status: '200' }
+    })
     expect(relayed.failed).toBe(0)
     expect(relayed.ok).toBeGreaterThan(0)
-    expect(published.length).toBe(relayed.ok)
+    expect(sent.length).toBe(relayed.ok)
     const queue = await listPendingCaldavSync(await storeFor(A, OPTS))
     expect(queue.length).toBeGreaterThan(0)
     await recordCaldavSyncFailure(await storeFor(A, OPTS), queue[0]!.id, 'probe')

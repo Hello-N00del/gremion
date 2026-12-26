@@ -21,6 +21,9 @@
 // subject's Keycloak account BEFORE anything is changed; if the account is gone the
 // module reports `skipped` and touches nothing. CONTENT_BACKEND=service: the
 // content leaf owns its database and the kernel holds no connection -> `skipped`.
+// The leaf's outbox also holds, as `actor`, the id of the person a publish was made
+// for (for the audit log): a delivered row is removed 7 days after the publish, one
+// still waiting stays until it is delivered. The reason says so.
 import type { Sql } from '@gremion/db'
 import type { ErasureResidual, ModuleErasureHook } from '@gremion/ports/erasure'
 import { getKeycloakAdminClientForCurrentTenant } from '$lib/server/keycloak-admin'
@@ -39,7 +42,8 @@ export function createContentErasureHook(deps: ContentErasureDeps): ModuleErasur
       if ((process.env.CONTENT_BACKEND ?? 'inprocess') === 'service') {
         return {
           status: 'skipped',
-          reason: 'content data lives in the content service database; the kernel holds no connection to it',
+          reason:
+            'content data lives in the content service database; the kernel holds no connection to it. Its outbox also holds the id of the person a publish was made for: a delivered row is removed 7 days after the publish, a waiting one once it is delivered and that old',
         }
       }
       if (db === null) return { status: 'skipped', reason: 'no database connection' }

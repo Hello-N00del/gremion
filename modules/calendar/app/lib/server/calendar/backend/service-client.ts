@@ -9,6 +9,7 @@
 // Mirrors the pattern established in newsletter/backend/service-client.ts.
 
 import { getTenant } from '$lib/server/tenant/context'
+import { actorHeaders } from '$lib/rights/request-store'
 import { noopTracer, type TracerPort } from '@gremion/ports/tracer'
 import type {
   CalendarBackendPort,
@@ -177,6 +178,8 @@ export class ServiceCalendarClient implements CalendarBackendPort {
       'x-internal-auth': secret,
       'x-tenant-id': tenant.id,
       'x-tenant-slug': tenant.slug,
+      // Whom the call is made for, so the service can record who changed something.
+      ...actorHeaders(),
     }
     if (this.correlationId) {
       headers['x-correlation-id'] = this.correlationId
