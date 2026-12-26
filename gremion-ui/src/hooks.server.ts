@@ -400,6 +400,11 @@ export const PUBLIC_PATHS: readonly string[] = [
   '/api/internal/newsletter/link-base',
   '/api/internal/content/portal-publish',
   '/api/internal/content/link-base',
+  // The audit intake of three services (LEAF_CALLBACK_ROUTES too): exact entries, and its handler refuses without the
+  // secret of the service the path names in x-internal-auth (constantTimeEqual).
+  '/api/internal/leaf-audit/calendar',
+  '/api/internal/leaf-audit/content',
+  '/api/internal/leaf-audit/newsletter',
   '/api/setup/seed',
   '/api/health',
   '/api/public/protocols/*/pdf',

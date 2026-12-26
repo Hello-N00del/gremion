@@ -908,6 +908,9 @@ describe('authGuard publicPaths segment-boundary matching (netcup T03)', () => {
     { entry: '/content/unsubscribe', path: '/content/unsubscribe' },
     { entry: '/api/internal/content/portal-publish', path: '/api/internal/content/portal-publish' },
     { entry: '/api/internal/content/link-base', path: '/api/internal/content/link-base' },
+    { entry: '/api/internal/leaf-audit/calendar', path: '/api/internal/leaf-audit/calendar' },
+    { entry: '/api/internal/leaf-audit/content', path: '/api/internal/leaf-audit/content' },
+    { entry: '/api/internal/leaf-audit/newsletter', path: '/api/internal/leaf-audit/newsletter' },
     { entry: '/api/setup/seed', path: '/api/setup/seed' },
     { entry: '/api/health', path: '/api/health' },
     { entry: '/api/public/protocols/*/pdf', path: '/api/public/protocols/42/pdf' },
@@ -920,10 +923,14 @@ describe('authGuard publicPaths segment-boundary matching (netcup T03)', () => {
   // TASK-205b: plus the messaging module's three public entries (LiveKit proxy, Element Call SPA).
   // TASK-205c: plus the publishing module's five (unsubscribe page and API, the three leaf callbacks), all exact.
   // Content (wave 2 task 3): plus its opt-out page and its leaf callback, both exact.
+  // Plus the three audit intake paths, exact.
   const FIVE = [
     '/api/health',
     '/api/internal/content/link-base',
     '/api/internal/content/portal-publish',
+    '/api/internal/leaf-audit/calendar',
+    '/api/internal/leaf-audit/content',
+    '/api/internal/leaf-audit/newsletter',
     '/api/internal/newsletter/link-base',
     '/api/internal/newsletter/render',
     '/api/internal/newsletter/resolve-group',
@@ -1109,6 +1116,8 @@ describe('authGuard leaf callbacks (TASK-205c)', () => {
   // The content leaf's callback (guarded by INTERNAL_CONTENT_SECRET in its handler) and the e-mail footer's opt-out
   // page: a recipient has no session, and an external subscriber has no account at all.
   const CONTENT_CALLBACKS = ['/api/internal/content/portal-publish', '/api/internal/content/link-base']
+  // The audit intake, one exact path per service that delivers its outbox rows (lib/server/events/leaf-audit.ts).
+  const AUDIT_CALLBACKS = ['/api/internal/leaf-audit/calendar', '/api/internal/leaf-audit/content', '/api/internal/leaf-audit/newsletter']
   const UNSUBSCRIBE_PAGES = ['/content/unsubscribe']
 
   async function guard(path: string): Promise<{ res: Response; resolved: boolean }> {
@@ -1128,7 +1137,7 @@ describe('authGuard leaf callbacks (TASK-205c)', () => {
     return { res, resolved }
   }
 
-  for (const path of [...NEWSLETTER_CALLBACKS, ...CONTENT_CALLBACKS, ...UNSUBSCRIBE_PAGES]) {
+  for (const path of [...NEWSLETTER_CALLBACKS, ...CONTENT_CALLBACKS, ...AUDIT_CALLBACKS, ...UNSUBSCRIBE_PAGES]) {
     it(`serves the tenant-resolved callback '${path}' without a session (its handler checks the secret)`, async () => {
       const { res, resolved } = await guard(path)
       expect(resolved).toBe(true)
@@ -1164,6 +1173,9 @@ describe('authGuard leaf callbacks (TASK-205c)', () => {
     '/api/internal/content/link-base/extra',
     '/api/internal/newsletter/link-base/extra',
     '/api/internal/content/other',
+    '/api/internal/leaf-audit',
+    '/api/internal/leaf-audit/other',
+    '/api/internal/leaf-audit/calendar/extra',
     '/api/internal/push',
   ]) {
     it(`does NOT serve the tenant-resolved '${path}' without a session: a 401`, async () => {
@@ -1173,11 +1185,11 @@ describe('authGuard leaf callbacks (TASK-205c)', () => {
     })
   }
 
-  it('PUBLIC_PATHS holds exactly the keys of LEAF_CALLBACK_ROUTES (newsletter and content) plus the two opt-out pages', async () => {
+  it('PUBLIC_PATHS holds exactly the keys of LEAF_CALLBACK_ROUTES (newsletter, content, audit intake) plus the two opt-out pages', async () => {
     const mod = await import('./hooks.server')
     const { LEAF_CALLBACK_ROUTES } = await import('$lib/server/tenant/leaf-trust')
     const keys = Object.keys(LEAF_CALLBACK_ROUTES)
-    expect(keys.toSorted()).toEqual([...NEWSLETTER_CALLBACKS, ...CONTENT_CALLBACKS].toSorted())
+    expect(keys.toSorted()).toEqual([...NEWSLETTER_CALLBACKS, ...CONTENT_CALLBACKS, ...AUDIT_CALLBACKS].toSorted())
     for (const key of keys) expect(mod.PUBLIC_PATHS).toContain(key)
     expect(mod.PUBLIC_PATHS).toContain('/content/unsubscribe')
   })
