@@ -8,7 +8,9 @@
 //
 // With CALENDAR_BACKEND=service the calendar leaf owns its own database; the kernel
 // holds no connection to it, so this module reports `skipped` rather than claiming
-// an erasure it did not perform.
+// an erasure it did not perform. The leaf's outbox also holds, as `actor`, the id of
+// the person who made a change (for the audit log): a delivered row is removed 7 days
+// after the change, one still waiting stays until it is delivered. The reason says so.
 import type { Sql } from '@gremion/db'
 import type { ModuleErasureHook } from '@gremion/ports/erasure'
 
@@ -20,7 +22,8 @@ export const calendarErasureHook: ModuleErasureHook<Sql> = {
     if ((process.env.CALENDAR_BACKEND ?? 'inprocess') === 'service') {
       return {
         status: 'skipped',
-        reason: 'calendar data lives in the calendar service database; the kernel holds no connection to it',
+        reason:
+          'calendar data lives in the calendar service database; the kernel holds no connection to it. Its outbox also holds the id of the person who made a change: a delivered row is removed 7 days after the change, a waiting one once it is delivered and that old',
       }
     }
     if (db === null) return { status: 'skipped', reason: 'no database connection' }

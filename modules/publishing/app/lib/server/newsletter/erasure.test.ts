@@ -69,6 +69,8 @@ describe('publishingErasureHook', () => {
         expect.objectContaining({ table: 'deliveries', rows: null }),
         expect.objectContaining({ table: 'newsletter_audit', rows: null }),
         expect.objectContaining({ table: 'newsletters', column: 'created_by', rows: null }),
+        // the id of the person a send was made for, until the delivered row is removed
+        expect.objectContaining({ table: 'outbox', column: 'payload', rows: null, reason: expect.stringContaining('7 days') }),
       ]),
     )
     expect(JSON.stringify(res)).not.toContain('kc-1')

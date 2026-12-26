@@ -19,6 +19,9 @@
 //            port exposes no pseudonymise operation for them); the leaf's own
 //            retention sweep ages them out. Named residual until the leaf offers an
 //            erase endpoint.
+//   kept     (d) the leaf's outbox: as `actor`, the id of the person a send was made
+//            for (for the audit log). A delivered row is removed 7 days after the
+//            send, one still waiting stays until it is delivered.
 //
 // If the subject's Keycloak account is gone the address cannot be derived and the
 // module reports `skipped` with that reason rather than guess.
@@ -40,13 +43,20 @@ const norm = (email: string) => email.trim().toLowerCase()
 const LEAF_RECORD =
   'newsletter leaf database: not reachable through the leaf HTTP surface (no erase endpoint); aged out by the leaf retention sweep'
 
-/** What stays in the leaf (header (a)-(c)). The kernel cannot count it, hence rows: null. Never carries the subject. */
+/** What stays in the leaf (header (a)-(d)). The kernel cannot count it, hence rows: null. Never carries the subject. */
 export const PUBLISHING_RESIDUALS: readonly ErasureResidual[] = [
   { table: 'unsubscribes', column: 'email', rows: null, reason: `${LEAF_RECORD}; suppression / consent evidence (RC-NWS-SUB)` },
   { table: 'send_tokens', column: 'email', rows: null, reason: `${LEAF_RECORD}; delivery evidence (RC-MAIL-EVID)` },
   { table: 'deliveries', column: 'email', rows: null, reason: `${LEAF_RECORD}; delivery evidence (RC-NWS-ISSUE, RC-MAIL-EVID)` },
   { table: 'newsletter_audit', column: 'actor_sub', rows: null, reason: `${LEAF_RECORD}; delivery evidence (RC-MAIL-EVID)` },
   { table: 'newsletters', column: 'created_by', rows: null, reason: `${LEAF_RECORD}; authorship of newsletters the subject wrote` },
+  {
+    table: 'outbox',
+    column: 'payload',
+    rows: null,
+    reason:
+      'newsletter leaf database: the id of the person a send was made for, kept for the audit log; a delivered row is removed 7 days after the send, a waiting one once it is delivered and that old',
+  },
 ]
 
 export function createPublishingErasureHook(deps: PublishingErasureDeps): ModuleErasureHook {

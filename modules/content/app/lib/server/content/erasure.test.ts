@@ -101,6 +101,8 @@ describe('contentErasureHook', () => {
     const res = await h.erase({ tenantId: 't', subjectId: 'u-1', db })
     expect(res.status).toBe('skipped')
     expect(res.status === 'skipped' && res.reason).toMatch(/content service/i)
+    // the ids the service keeps in its outbox, and for how long
+    expect(res.status === 'skipped' && res.reason).toMatch(/outbox .*id of the person .*7 days/)
     expect(calls).toHaveLength(0)
   })
 
