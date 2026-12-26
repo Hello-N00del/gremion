@@ -498,7 +498,7 @@ creation_structure() {
     status="$(jq -r '.status // empty' <<< "$line" 2>/dev/null)" || status=""
     case "${rc}:${status}" in
         0:applied) return 0 ;;
-        0:skipped) text="the customer has been live, so the units and offices of this request were not checked or written; compare them in the app." ;;
+        0:skipped) text="the customer has been live, so this run did not check or write the units and offices of the request; compare them in the app." ;;
         0:kept)
             why="$(jq -r '.difference.code // empty' <<< "$line" 2>/dev/null)" || why=""
             if [[ "$why" == top_name ]]; then

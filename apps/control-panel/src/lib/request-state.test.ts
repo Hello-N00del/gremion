@@ -180,6 +180,25 @@ describe('describeRequest: the structure of a creation request', () => {
   })
 })
 
+describe('describeRequest: a host program too old for the structure', () => {
+  // the sentence request-verify really writes, read from its source
+  const script = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../../../../gremion-ui/scripts/tenant-provision-requests.ts'), 'utf8')
+  const reason = /refuse\('(structure refused: the program on the host[^']*)'\)/.exec(script)?.[1]
+
+  it('is no fault of the data: the repeat is offered and the sentence names the program on the host', () => {
+    expect(reason).toBeTruthy()
+    const d = describeRequest({ ...base, state: 'refused', outcome: `refused: ${reason}` })
+    expect(d).toMatchObject({ phase: 'refused', retryable: true, retryNote: null, code: 'host_outdated', detail: reason })
+    expect(d.text).toContain('gremion-executor')
+    expect(d.text).toContain('neu gestartet')
+    expect(d.text).not.toContain('Angaben der Anfrage selbst')
+  })
+  it('a structure that breaks a rule stays refused without a repeat', () => {
+    const d = describeRequest({ ...base, state: 'refused', outcome: 'refused: structure refused (positions count from 0): unit 2 kind_place' })
+    expect(d).toMatchObject({ retryable: false, code: 'refused' })
+  })
+})
+
 describe('the vertical and member kinds (seed_vertical, import_members)', () => {
   it.each(['seed_vertical', 'import_members', 'validate', 'dump', 'apply', 'rerun', 'discard', 'import-apply'])('executor step %s has a German label', (s) => {
     expect(EXECUTOR_STEP_LABEL[s]).toBeTruthy()

@@ -10,9 +10,13 @@ import { error, fail, redirect } from '@sveltejs/kit'
 import { env } from '$env/dynamic/private'
 import { evidenceFromRequest } from '$lib/server/auth'
 import { loadConfig, newCustomerDisabledReason, type PanelConfig } from '$lib/server/config'
+import { priorStructures } from '$lib/server/customer-request'
 import { platformDb } from '$lib/server/customers'
 import { expectedHost, secondaryHosts, secondaryModules } from '$lib/server/host-class'
-import { heartbeatAgeSeconds, listModuleChoices, reservedHostCheck, submitCreate, SubmitRefused, validateNewCustomer, type ModuleChoice, type NewCustomerInput } from '$lib/server/requests'
+import { createArgs, heartbeatAgeSeconds, jsonbTextBytes, listModuleChoices, MAX_ARGS_BYTES, reservedHostCheck, submitCreate, SubmitRefused, validateNewCustomer, type ModuleChoice, type NewCustomerInput } from '$lib/server/requests'
+import { chooseForAll, readStructureForm, SINGLE, structureForCreate, structureView, takeOver, usablePriors, type Issue, type Prior, type StructureForm } from '$lib/server/structure-form'
+import { VERTICALS } from '$lib/server/verticals'
+import { normalizeStructureName } from '$lib/structure-rules'
 import type { Actions, PageServerLoad } from './$types'
 
 /** A text field, trimmed; a file part or an absent field is the empty string (never "[object File]"). */
@@ -31,7 +35,19 @@ function monthField(form: FormData, key: string): number | undefined {
   return /^\d{1,2}$/.test(v) ? Number(v) : Number.NaN
 }
 
-/** The reason "Neuer Mandant" is disabled, read now (heartbeat included), and the modules to offer. */
+/** The size of a request with committees, in the operator's words, or null where the database takes it. */
+function tooLarge(input: NewCustomerInput): string | null {
+  const args = createArgs(input)
+  const bytes = jsonbTextBytes(args)
+  if (bytes <= MAX_ARGS_BYTES) return null
+  const s = input.structure as { units: unknown[]; offices: unknown[] }
+  return `Die Anfrage ist zu groß: ${bytes} Bytes, höchstens ${MAX_ARGS_BYTES}. Davon die Struktur ${jsonbTextBytes(s)} Bytes (${s.units.length} Gremien, ${s.offices.length} Ämter) und die DPIA-Angaben ${jsonbTextBytes(args.dpia)} Bytes. Bitte Namen und Titel kürzen oder Gremien und Ämter weglassen und später in der App anlegen.`
+}
+
+/**
+ * The reason "Neuer Mandant" is disabled, read now (heartbeat included), the modules to offer, and the committees of
+ * earlier creation requests.
+ */
 async function situation(c: PanelConfig) {
   const p = platformDb(c)
   let age: number | null = null
@@ -45,7 +61,17 @@ async function situation(c: PanelConfig) {
       console.error(`[control-panel] Neuer Mandant: platform database not readable: ${e?.code ?? 'no-sqlstate'}: ${e?.message ?? String(err)}`)
     }
   }
-  return { disabled: newCustomerDisabledReason(c, age), modules }
+  // on its own: without these only the starting points "Wie bei Mandant X" are missing, the form works
+  let priors: Prior[] = []
+  if (p) {
+    try {
+      priors = await priorStructures(p)
+    } catch (err) {
+      const e = err as { code?: string }
+      console.error(`[control-panel] Neuer Mandant: earlier creation requests not readable: ${e?.code ?? 'no-sqlstate'}`)
+    }
+  }
+  return { disabled: newCustomerDisabledReason(c, age), modules, priors }
 }
 
 export const load: PageServerLoad = async () => {
@@ -53,7 +79,13 @@ export const load: PageServerLoad = async () => {
   if (!r.ok) error(503, 'the control panel is not configured')
   const s = await situation(r.config)
   // the idempotency key of THIS form: a re-post of it never writes a second row
-  return { disabled: s.disabled, modules: s.modules, key: randomUUID(), expectedHost: expectedHost(env), secondaryHosts: secondaryHosts(env), secondaryModules: secondaryModules(env) }
+  const starts = [
+    { id: SINGLE, label: 'Nur ein Gremium (wie bisher)' },
+    { id: 'empty', label: 'Leer' },
+    ...VERTICALS,
+    ...usablePriors(s.priors).map((slug) => ({ id: `like:${slug}`, label: `Wie bei Mandant ${slug}` })),
+  ]
+  return { disabled: s.disabled, modules: s.modules, starts, key: randomUUID(), expectedHost: expectedHost(env), secondaryHosts: secondaryHosts(env), secondaryModules: secondaryModules(env) }
 }
 
 export const actions: Actions = {
@@ -62,10 +94,9 @@ export const actions: Actions = {
     if (!r.ok) error(503, 'the control panel is not configured')
     if (!locals.operator) error(403, 'not signed in through the ops realm')
     const s = await situation(r.config)
-    const empty = {} as Record<string, string>
-    if (s.disabled) return fail(409, { disabled: s.disabled, errors: empty, values: {}, key: randomUUID() })
     const p = platformDb(r.config)
-    if (!p) return fail(409, { disabled: newCustomerDisabledReason(r.config, null), errors: empty, values: {}, key: randomUUID() })
+    const disabled = s.disabled ?? (p ? null : newCustomerDisabledReason(r.config, null))
+    // read whatever creation's state is: every answer brings back what was typed
     const form = await request.formData()
     const enable = form.getAll('enable').filter((v): v is string => typeof v === 'string')
     const dpia: NewCustomerInput['dpia'] = {}
@@ -90,15 +121,48 @@ export const actions: Actions = {
       dpia,
     }
     const key = textField(form, 'key')
+    const structure = readStructureForm(form)
+    const modules = { chat: enable.includes('messaging'), files: enable.includes('files') }
+    // every answer carries what was typed, the committee list and its rows included
+    const answer = (errors: Record<string, string>, shown: StructureForm = structure, issues: Issue[] = [], note = '') => ({
+      disabled,
+      errors,
+      values: input,
+      key,
+      structure: structureView(shown, modules, s.priors),
+      issues,
+      note,
+    })
+    // only "Mandant anlegen" creates: every other button, and Enter, which presses "Liste übernehmen", draws the rows
+    const intent = textField(form, 'intent')
+    if (intent !== 'create') {
+      const taken =
+        intent === 'all-public' ? chooseForAll(structure, 'all_members') : intent === 'all-closed' ? chooseForAll(structure, 'committee_only') : takeOver(structure, modules, s.priors)
+      return answer({}, taken.form, taken.issues, taken.note)
+    }
+    if (disabled !== null || !p) return fail(409, answer({ form: 'Es wurde nichts angelegt. Die Eingaben stehen noch da: bitte später noch einmal „Mandant anlegen“ drücken.' }))
     const errors = validateNewCustomer(input, undefined, s.modules.filter((m) => m.denied === null).map((m) => m.id), reservedHostCheck(env))
-    if (Object.keys(errors).length) return fail(400, { disabled: null, errors, values: input, key })
+    const wanted = structureForCreate(structure, modules, s.priors)
+    let issues = wanted.ok ? [] : wanted.issues
+    let submit = input
+    if (wanted.ok && wanted.structure) {
+      const top = wanted.top!
+      if (input.bodyName !== '' && normalizeStructureName(input.bodyName) !== top) {
+        errors.bodyName = `Mit einer Struktur ist das erste Gremium die erste Zeile der Liste („${top}“): das Feld leeren oder genauso benennen.`
+      }
+      submit = { ...input, bodyName: top, structure: wanted.structure }
+      const size = tooLarge(submit)
+      if (size) issues = [{ field: 'structure-list', text: size }]
+    }
+    if (issues.length) errors.structure = 'Die Struktur ist noch nicht in Ordnung; nichts wurde angelegt.'
+    if (Object.keys(errors).length) return fail(400, answer(errors, structure, issues))
     // the signed sign-in, read server-side from the encrypted session; never sent to the browser
     const evidence = await evidenceFromRequest(request, r.config)
-    if (!evidence) return fail(403, { disabled: null, errors: { form: 'Die Anmeldung trägt keinen Nachweis (loa2). Bitte neu anmelden.' } as Record<string, string>, values: input, key })
+    if (!evidence) return fail(403, answer({ form: 'Die Anmeldung trägt keinen Nachweis (loa2). Bitte neu anmelden.' }))
     try {
-      await submitCreate(p, input, locals.operator.id, key, evidence)
+      await submitCreate(p, submit, locals.operator.id, key, evidence)
     } catch (err) {
-      if (err instanceof SubmitRefused) return fail(err.status, { disabled: null, errors: { form: err.message } as Record<string, string>, values: input, key })
+      if (err instanceof SubmitRefused) return fail(err.status, answer({ form: err.message }))
       throw err
     }
     redirect(303, `/customers/${input.slug}`)
