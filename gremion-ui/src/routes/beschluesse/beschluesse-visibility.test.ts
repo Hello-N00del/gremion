@@ -15,9 +15,25 @@ import { Role } from '$lib/auth/types'
 
 const MEMBERSHIPS: Record<string, string[]> = { 'unit-member': ['u-closed'] }
 
+const unit = (id: string, over: Record<string, unknown>) => ({
+  id,
+  globalNr: null,
+  sequenceNr: 1,
+  votesYes: 5,
+  votesNo: 1,
+  votesAbstain: 0,
+  adoptionMode: 'tally',
+  requiredMajority: 'simple',
+  result: 'passed',
+  protocolId: 'p-1',
+  protocolTitle: 'Sitzung',
+  openChallengeCount: 0,
+  ...over,
+})
+
 const ROWS = [
-  { id: 'r-closed', text: 'Geheimer Beschluss', committeeId: 'u-closed', committeeName: 'Closed', visibility: 'committee_only', openChallengeCount: 0 },
-  { id: 'r-open', text: 'Offener Beschluss', committeeId: 'u-open', committeeName: 'Open', visibility: 'all_members', openChallengeCount: 0 },
+  unit('r-closed', { text: 'Geheimer Beschluss', committeeId: 'u-closed', committeeName: 'Closed', visibility: 'committee_only', meetingDate: '2024-02-01', result: 'rejected', votesYes: 0, votesNo: 0 }),
+  unit('r-open', { text: 'Offener Beschluss', committeeId: 'u-open', committeeName: 'Open', visibility: 'all_members', meetingDate: '2026-02-01' }),
 ]
 
 const h = vi.hoisted(() => ({
@@ -42,8 +58,11 @@ const STRANGER = { id: 'stranger', roles: [Role.Member] }
 const UNIT_MEMBER = { id: 'unit-member', roles: [Role.Member] }
 const ADMIN = { id: 'admin', roles: [Role.CouncilAdmin] }
 
-function evt(user: unknown) {
-  return { locals: { auth: async () => (user ? { user } : null) } } as unknown as Parameters<typeof load>[0]
+function evt(user: unknown, query = '') {
+  return {
+    url: new URL(`http://localhost/beschluesse${query}`),
+    locals: { auth: async () => (user ? { user } : null) },
+  } as unknown as Parameters<typeof load>[0]
 }
 
 async function ids(user: unknown): Promise<string[]> {
@@ -87,5 +106,63 @@ describe('/beschluesse load follows D-3', () => {
     const record = errorSpy.mock.calls.map((c: unknown[]) => c.map(String).join(' ')).join('\n')
     expect(record).toContain('[beschluesse] membership lookup failed')
     expect(record).toContain('db down')
+  })
+})
+
+// The count, the search and the filter lists say nothing about what the viewer may not see.
+describe('/beschluesse says nothing about hidden resolutions', () => {
+  type Said = {
+    beschluesse: unknown[]
+    found: number
+    available: number
+    committees: Array<{ id: string; name: string }>
+    years: string[]
+    hasUntallied: boolean
+  }
+  const said = async (user: unknown, query = '') => (await load(evt(user, query))) as unknown as Said
+
+  it.each([
+    ['a Guest', GUEST],
+    ['a Member outside the unit', STRANGER],
+  ])('to %s: counts and filter lists hold the visible unit only', async (_who, user) => {
+    const data = await said(user)
+    expect([data.found, data.available]).toEqual([1, 1])
+    expect(data.committees).toEqual([{ id: 'u-open', name: 'Open' }])
+    expect(data.years).toEqual(['2026'])
+    expect(data.hasUntallied).toBe(false)
+    expect(JSON.stringify(data)).not.toMatch(/Geheim|Closed|u-closed/)
+  })
+
+  it.each(['?q=Geheim', '?q=Closed', '?committee=u-closed', '?year=2024', '?result=untallied'])(
+    'a Guest finds nothing with %s, as with a value nobody knows',
+    async (query) => {
+      const data = await said(GUEST, query)
+      expect(data.beschluesse).toEqual([])
+      expect([data.found, data.available]).toEqual([0, 1])
+    },
+  )
+
+  it('a Guest learns of no hidden objection, by the number or by the filter', async () => {
+    // Enough visible rows for two pages, and an objection on the hidden one.
+    const visible = Array.from({ length: 51 }, (_, i) => ({ ...ROWS[1]!, id: `r-open-${i}` }))
+    h.listBeschluesse.mockResolvedValue([{ ...ROWS[0]!, result: 'passed', openChallengeCount: 1 }, ...visible])
+    for (const query of ['', '?objections=open']) {
+      const data = (await said(GUEST, query)) as Said & { objectionsNotice: number }
+      expect([data.found, data.available, data.objectionsNotice]).toEqual([51, 51, 0])
+    }
+  })
+
+  it('a member of the unit finds and counts them', async () => {
+    const data = await said(UNIT_MEMBER, '?q=Geheim')
+    expect([data.found, data.available]).toEqual([1, 2])
+    expect(data.committees.map((c) => c.id)).toEqual(['u-closed', 'u-open'])
+    expect(data.hasUntallied).toBe(true)
+  })
+
+  it('a failed membership lookup keeps the counts and lists closed too', async () => {
+    h.getOrgUnitIdsForUser.mockRejectedValue(new Error('db down'))
+    const data = await said(UNIT_MEMBER)
+    expect([data.found, data.available]).toEqual([1, 1])
+    expect(data.committees.map((c) => c.id)).toEqual(['u-open'])
   })
 })

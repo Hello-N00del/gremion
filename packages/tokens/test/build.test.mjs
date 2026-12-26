@@ -59,9 +59,11 @@ const V8_DARK = {
   '--sh-3': '0 2px 0 rgba(0,0,0,0.6), 0 14px 40px -14px rgba(0, 0, 0, 0.6)',
   '--scrim': 'rgba(0, 0, 0, 0.66)',
 }
-// The colour-blind blocks, verbatim (app.css lines 175-212 on 21ddf51). They
-// must follow the generated block unchanged (injection order, UX-033).
-const V8_CB_BLOCKS = `/* Colorblind variants */
+// The colour-blind blocks as app.css holds them: verbatim from lines 175-212 on
+// 21ddf51, plus the pill inks of the two dark blocks and the comment above the
+// first of those, added later for contrast. They must follow the generated block
+// (injection order, UX-033), and the build never rewrites them.
+const CB_BLOCKS = `/* Colorblind variants */
 html.cb-rg {
   --pine:       oklch(52% 0.14 220);
   --pine-soft:  oklch(93% 0.04 220);
@@ -73,13 +75,17 @@ html.cb-rg {
   --ember-soft: oklch(95% 0.05 68);
   --ember-ink:  oklch(42% 0.16 62);
 }
+/* The inks are set again for dark: the light rules above outrank .dark, so their dark-on-light inks would stay. */
 html.cb-rg.dark, html.cb-rg .dark {
   --pine:       oklch(68% 0.14 220);
   --pine-soft:  oklch(28% 0.05 220);
+  --pine-ink:   oklch(82% 0.10 220);
   --rust:       oklch(70% 0.17 38);
   --rust-soft:  oklch(28% 0.06 40);
+  --rust-ink:   oklch(82% 0.10 38);
   --ember:      oklch(74% 0.14 66);
   --ember-soft: oklch(28% 0.05 68);
+  --ember-ink:  oklch(82% 0.10 66);
 }
 html.cb-by {
   --accent:        oklch(48% 0.16 340);
@@ -98,6 +104,7 @@ html.cb-by.dark, html.cb-by .dark {
   --accent-faint:  oklch(22% 0.04 340);
   --ember:         oklch(70% 0.14 95);
   --ember-soft:    oklch(28% 0.06 95);
+  --ember-ink:     oklch(82% 0.10 95);
 }`
 
 /** Whitespace- and quote-insensitive CSS value (what the browser parses). @param {string} v */
@@ -175,8 +182,8 @@ test('fences: the consumer stylesheet (gremion-ui app.css) is in sync with the b
 
 test('fences: the colour-blind blocks follow the generated block, byte-for-byte unchanged', () => {
   const css = readFileSync(APP_CSS, 'utf8').replace(/\r\n/g, '\n')
-  const cb = css.indexOf(V8_CB_BLOCKS)
-  assert.ok(cb > 0, 'the v8 colour-blind blocks are not in app.css unchanged')
+  const cb = css.indexOf(CB_BLOCKS)
+  assert.ok(cb > 0, 'the colour-blind blocks in app.css differ from the recorded copy')
   const lightEnd = css.indexOf('/* tokens:generated:light:end */')
   const darkEnd = css.indexOf('/* tokens:generated:dark:end */')
   assert.ok(lightEnd > 0 && darkEnd > lightEnd, 'fences missing or out of order')

@@ -468,6 +468,16 @@ describe('ServiceNewsletterClient — method routing', () => {
     expect(lastRequest!.url).toBe('/api/v1/newsletters/5/schedule')
   })
 
+  it('updateNewsletter with status=draft → DELETE /api/v1/newsletters/:id/schedule', async () => {
+    resetStub({ body: { success: true, data: { id: 5, status: 'draft' } } })
+    const client = new ServiceNewsletterClient()
+
+    await withTenant(() => client.updateNewsletter(5, { status: 'draft' }))
+
+    expect(lastRequest!.method).toBe('DELETE')
+    expect(lastRequest!.url).toBe('/api/v1/newsletters/5/schedule')
+  })
+
   it('updateNewsletter without status → PATCH /api/v1/newsletters/:id', async () => {
     resetStub({ body: { success: true, data: { id: 5, subject: 'New' } } })
     const client = new ServiceNewsletterClient()
