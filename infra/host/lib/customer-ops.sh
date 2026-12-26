@@ -582,7 +582,6 @@ customer_create() {
     # BEFORE the router and the activation: a stop anywhere up to here leaves the customer `provisioning`, so a rerun runs it again
     creation_roster "$slug"
     # after the move, so the tree is written in the model the customer ends on; before the router, so a stop leaves it unserved
-    if [[ -n "$structure" ]]; then creation_structure "$slug" "$structure"; fi
     write_router "$slug"
     # H3: active LAST -- a router failure above leaves the customer provisioning
     # (no route, not served), never active without one.
