@@ -141,8 +141,8 @@ export function createNextcloudSubsystem(
   /**
    * Run before a folder is made or taken up without a recorded id: its group can still hold accounts from earlier (a lost ledger row, a group left
    * behind), and the member sync of a pass only adds. Only those who have no place in the unit are taken out. The members are let in first; between
-   * that and the removals a former member still has the access they had. Read back, because Nextcloud can answer a refusal with HTTP 200: an account
-   * that stays fails the pass, nothing is recorded, and the repeat comes here again.
+   * that and the removals a former member still has the access they had. Read back, so that a removal Nextcloud accepted and did not carry out counts
+   * too: an account that stays fails the pass, nothing is recorded, and the repeat comes here again.
    */
   async function takeOutStrangers(unit: OrgUnit, groupId: string, ctx: ProvisionContext): Promise<void> {
     const inGroup = await nc.listGroupMembers(groupId)
