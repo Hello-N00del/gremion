@@ -1,0 +1,89 @@
+# TEMPORARY, never merged: the proof of the import of existing files. It lives on the branch proof/files-import
+# only. It runs gremion-ui/tests/proof/files-import.proof.ts, the app's own upload routes and import queue,
+# against a real Nextcloud built from docker/nextcloud, with its database and cache. Every secret is generated
+# on the runner for this run.
+name: Proof of the files import
+
+on:
+  push:
+    branches: ['proof/files-import', 'proof/files-folder']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: proof-files-import-${{ github.ref }}
+  cancel-in-progress: true
+
+# `shell: bash` is `bash -eo pipefail`; the implicit shell has no pipefail.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  files-import:
+    name: "Proof: the files import on a real Nextcloud"
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      # The number of cases the spec must collect.
+      PROOF_CASES: "26"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115  # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with:
+          node-version: 26
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Install dependencies
+        timeout-minutes: 5
+        run: pnpm install --frozen-lockfile
+
+      - name: Overlay the modules onto the app
+        working-directory: gremion-ui
+        run: node scripts/interim-module-overlay.mjs
+
+      - name: "Nextcloud: key pair, identity provider, image"
+        timeout-minutes: 6
+        run: |
+          echo "PROOF_WORK=${RUNNER_TEMP}/proof-files" >> "$GITHUB_ENV"
+          PROOF_WORK="${RUNNER_TEMP}/proof-files" bash gremion-ui/tests/proof/files-import-server.sh prepare
+
+      - name: "Nextcloud: start and register the provider"
+        timeout-minutes: 9
+        run: bash gremion-ui/tests/proof/files-import-server.sh up
+
+      - name: Free space on the runner
+        run: df -h "$RUNNER_TEMP" /
+
+      - name: Run the proof
+        timeout-minutes: 22
+        working-directory: gremion-ui
+        run: >-
+          pnpm exec vitest run --config vitest.proof-files-import.config.ts
+          --reporter=default --reporter=json --outputFile="$RUNNER_TEMP/proof.json"
+
+      - name: Every case was collected, ran and passed
+        if: ${{ !cancelled() }}
+        run: node gremion-ui/tests/proof/files-import-count.mjs "$RUNNER_TEMP/proof.json" "$PROOF_CASES"
+
+      - name: Collect the logs of the containers
+        if: ${{ failure() || cancelled() }}
+        timeout-minutes: 2
+        run: bash gremion-ui/tests/proof/files-import-server.sh logs "$RUNNER_TEMP/proof-logs"
+
+      - name: Upload the logs
+        if: ${{ failure() || cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: proof-files-import-logs
+          path: ${{ runner.temp }}/proof-logs
+          if-no-files-found: warn
+          retention-days: 3
