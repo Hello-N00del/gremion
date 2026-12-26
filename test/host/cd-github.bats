@@ -1239,14 +1239,14 @@ gh_block() {
     [ "$S" = "$C_A" ]
 }
 
-@test "named commit: --allow-blocked on a walk never settles on the blocked commit (a red tip, the parent is the block)" {
+@test "walk: --allow-blocked never walks back onto the blocked commit (a red tip, the parent is the block)" {
     cd_need_flock
     gh_scn_green
     gh_route_ci "$C_B" '.workflow_runs[0].conclusion = "failure"'
     gh_block "$C_A"
     gh_verdict --allow-blocked
-    gh_expect hold blocked
-    [ "$S" = "$C_A" ]
+    gh_expect none no_green_commit
+    [ -z "$S" ]
 }
 
 @test "walk-back: ten red commits give none, and no more than CD_WALKBACK commits are looked at" {
@@ -1387,14 +1387,14 @@ gh_scn_queue() {
     [ "$(jq -r .final <<< "$output")" = false ]
 }
 
-@test "still checking: a blocked commit behind a pending tip is still the hold blocked" {
-    cd_need_flock
+@test "still checking: a blocked commit behind a pending tip is not reached, the tip is waited for" {
     gh_scn_green
     gh_pending "$C_B"
-    gh_block "$C_A"
+    gh_seed_block "$C_A"
     gh_verdict --allow-blocked
-    gh_expect hold blocked
-    [ "$S" = "$C_A" ]
+    gh_expect pending run_in_progress
+    [ "$S" = "$C_B" ]
+    [ "$(gh_calls)" -eq 1 ]
 }
 
 @test "still checking: a pending commit named on the command line is pending, its green parent is never taken" {
@@ -1425,8 +1425,8 @@ gh_seed_block() {
     [ "$S" = "$C_B" ]
     [ "$(jq -r .tip <<< "$output")" = "$C_B" ]
     [ "$(jq -r .final <<< "$output")" = false ]
-    # two run lists and one job list: nothing is spent on a candidate that is not taken
-    [ "$(gh_calls)" -eq 3 ]
+    # the run list of the newer one alone: nothing is spent on a commit that cannot be taken
+    [ "$(gh_calls)" -eq 1 ]
     # once the newer one is green it is the candidate
     gh_route_ci "$C_B"
     gh_verdict
@@ -1473,6 +1473,173 @@ gh_seed_block() {
         gh_expect green
         [ "$S" = "$C_A" ]
     done
+}
+
+# -- a rolled-back commit never comes back by itself ---------------------------
+
+# gh_seed_cleared SHA... -- a block list of cleared entries, as resume --accept-descendants
+# leaves them.
+gh_seed_cleared() {
+    jq -cn '[$ARGS.positional[] | {sha: ., sha12: .[0:12], tag: ("pilot-" + .[0:12]), at: "2026-01-01T00:00:00Z", rule: "watch_crash", detail: "test", cleared: {at: "2026-01-01T00:00:00Z", reason: "cleared by resume"}}]' \
+        --args "$@" > "${GREMION_ROOT}/data/cd/blocked.json"
+}
+
+# gh_history NAME... -- L0 (live) and one commit per name, the last one the tip; pulls and
+# rules are in order. The runs are the test's to route.
+gh_history() {
+    local n v
+    local -a shas=()
+    gh_hist_init
+    for n in "$@"; do
+        gh_commit "$n"
+        v="C_${n}"
+        shas+=("${!v}")
+    done
+    gh_publish
+    gh_seed_live "$C_L0"
+    gh_route_pulls "${shas[@]}"
+    gh_route_rules
+}
+
+@test "rolled back: a newer commit that failed never brings the cleared one back" {
+    gh_scn_green
+    gh_route_ci "$C_B" '.workflow_runs[0].conclusion = "failure"'
+    gh_seed_cleared "$C_A"
+    local flags
+    # the tick, then what release-now main passes, without and with --force-blocked
+    for flags in "" "--allow-blocked --allow-batch" "--force-blocked --allow-batch"; do
+        # shellcheck disable=SC2086
+        gh_verdict $flags
+        gh_expect none no_green_commit
+        [ -z "$S" ]
+        grep -q 'only the newest commit counts' <<< "$stderr"
+    done
+    # a re-run of the newer one that turns green is taken
+    gh_route_ci "$C_B"
+    gh_verdict
+    gh_expect green
+    [ "$S" = "$C_B" ]
+}
+
+@test "rolled back: a newer commit that is queued too long never brings the cleared one back" {
+    gh_scn_green
+    gh_route_ci "$C_B" ".workflow_runs[0].status = \"queued\" | .workflow_runs[0].conclusion = null | .workflow_runs[0].created_at = \"$(gh_iso -$((91 * 60)))\""
+    gh_seed_cleared "$C_A"
+    gh_verdict
+    gh_expect none no_green_commit
+    [ -z "$S" ]
+    [ "$(jq -r .final <<< "$output")" = false ]
+}
+
+@test "rolled back: no commit older than the newest one is taken, neither before nor after the rolled-back one" {
+    gh_history X A M F
+    gh_route_ci "$C_X"
+    gh_route_ci "$C_A"
+    gh_route_ci "$C_M"
+    gh_route_ci "$C_F" '.workflow_runs[0].conclusion = "failure"'
+    gh_seed_cleared "$C_A"
+    gh_verdict
+    gh_expect none no_green_commit
+    [ -z "$S" ]
+    # the run list of the newest commit alone
+    [ "$(gh_calls)" -eq 1 ]
+}
+
+@test "rolled back: a rolled-back commit that is the newest one is not taken by the search" {
+    gh_scn_green
+    gh_seed_cleared "$C_B"
+    local flags
+    for flags in "" "--allow-blocked --allow-batch"; do
+        # shellcheck disable=SC2086
+        gh_verdict $flags
+        gh_expect none rolled_back
+        [ "$S" = "$C_B" ]
+        [ "$(jq -r .tip <<< "$output")" = "$C_B" ]
+        # asked again, so that release-now --force-blocked is not answered from a cache
+        [ "$(jq -r .final <<< "$output")" = false ]
+        grep -q 'was rolled back' <<< "$stderr"
+    done
+    [ "$(gh_calls)" -eq 0 ]
+    # the operator's explicit ways are as before: forced, or named by its id
+    gh_verdict --force-blocked --allow-batch
+    gh_expect green
+    [ "$S" = "$C_B" ]
+    gh_verdict --allow-blocked "$C_B"
+    gh_expect green
+}
+
+@test "rolled back: after a fix that was rolled back too, only a newer green commit is taken" {
+    gh_history A B C
+    gh_route_ci "$C_A"
+    gh_route_ci "$C_B"
+    gh_route_ci "$C_C" '.workflow_runs[0].conclusion = "failure"'
+    gh_seed_cleared "$C_A" "$C_B"
+    gh_verdict
+    gh_expect none no_green_commit
+    [ -z "$S" ]
+    gh_route_ci "$C_C"
+    gh_verdict
+    gh_expect green
+    [ "$S" = "$C_C" ]
+}
+
+@test "rolled back: release-now main takes no commit between the blocked one and a newer one that failed" {
+    gh_history A B C
+    gh_route_ci "$C_B"
+    gh_route_ci "$C_C" '.workflow_runs[0].conclusion = "failure"'
+    gh_seed_block "$C_A"
+    gh_verdict --allow-blocked --allow-batch
+    gh_expect none no_green_commit
+    [ -z "$S" ]
+}
+
+@test "rolled back: when git or jq cannot check the block list it says so, and only the newest commit counts" {
+    gh_scn_green
+    gh_route_ci "$C_B" '.workflow_runs[0].conclusion = "failure"'
+    # git cannot list the range (the walk's own --first-parent list still works)
+    shim git 'case "$*" in *rev-list*--first-parent*) ;; *rev-list*) exit 128 ;; esac; exec "$GH_REAL_GIT" "$@"'
+    gh_verdict
+    gh_expect none no_green_commit
+    [ "$(grep -c 'could not check the range against the block list' <<< "$stderr")" -eq 1 ]
+    gh_shim_git
+    # jq cannot search the block list
+    GH_REAL_JQ="$(command -v jq)"
+    export GH_REAL_JQ
+    shim jq 'case "$*" in *contains*) exit 5 ;; esac; exec "$GH_REAL_JQ" "$@"'
+    gh_verdict
+    gh_expect none no_green_commit
+    [ "$(grep -c 'could not check the range against the block list' <<< "$stderr")" -eq 1 ]
+}
+
+@test "rolled back: when jq cannot search the list for the newest commit it says so and does not take it" {
+    gh_scn_green
+    GH_REAL_JQ="$(command -v jq)"
+    export GH_REAL_JQ
+    shim jq 'case "$*" in *"any(.[]; .sha == \$s)"*) exit 5 ;; esac; exec "$GH_REAL_JQ" "$@"'
+    gh_seed_cleared "$C_A"
+    gh_verdict
+    gh_expect none rolled_back
+    grep -q 'could not search the block list (jq)' <<< "$stderr"
+}
+
+@test "rolled back: status says that only the newest commit can be taken, and when that cannot be checked" {
+    gh_scn_green
+    gh_seed_live "$C_L0" ".poll.tip12 = \"${C_B:0:12}\" | .poll.verdict = \"pending\" | .poll.last_at = \"$(gh_iso -60)\""
+    run --separate-stderr gh_lib 'cd_gh_mirror_fetch >/dev/null && cd_cmd_status'
+    [ "$status" -eq 0 ]
+    [ "$(grep -c '^rolled back:' <<< "$output")" -eq 0 ]
+    gh_seed_cleared "$C_A"
+    run --separate-stderr gh_lib 'cd_cmd_status'
+    [ "$status" -eq 0 ]
+    grep -q "^rolled back: a rolled-back commit is between the live release and ${C_B:0:12}" <<< "$output"
+    [ "$(grep -c 'could not check' <<< "$stderr")" -eq 0 ]
+    run --separate-stderr gh_lib 'cd_cmd_status --json'
+    [ "$(jq -r .poll.rolled_back_in_range <<< "$output")" = true ]
+    shim git 'case "$*" in *rev-list*) exit 128 ;; esac; exec "$GH_REAL_GIT" "$@"'
+    run --separate-stderr gh_lib 'cd_cmd_status'
+    [ "$status" -eq 0 ]
+    grep -q '^rolled back:' <<< "$output"
+    grep -q 'could not check the range against the block list (git)' <<< "$stderr"
 }
 
 @test "still checking: the unproven commits of a range_unverified hold are asked for again on every walk" {

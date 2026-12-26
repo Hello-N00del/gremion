@@ -4,7 +4,7 @@
 import type { JSONValue } from 'postgres'
 import { getDb } from '$lib/server/db'
 import { getRunner, type PgTransaction } from '$lib/server/db/tx'
-import type { PollActionPlan } from './rule'
+import { RUN_DELAY_SECONDS, type PollActionPlan } from './rule'
 
 /** How long a claim or a renewal keeps a row from other runs. */
 const LEASE_MINUTES = 10
@@ -27,7 +27,7 @@ export interface ClaimedPollAction {
   targetDay: string | null
 }
 
-/** The row of a new poll. It falls due 30 seconds after the end, so that votes of the last second are in. */
+/** The row of a new poll, due RUN_DELAY_SECONDS after its end. */
 export async function insert(
   poll: { roomId: string; eventId: string; unitId: string; createdBy: string; plan: PollActionPlan; endsAt: Date },
   tx?: PgTransaction,
@@ -36,7 +36,7 @@ export async function insert(
   const [created] = await sql<{ id: string }[]>`
     INSERT INTO poll_action (room_id, event_id, unit_id, created_by, kind, plan, run_at)
     VALUES (${poll.roomId}, ${poll.eventId}, ${poll.unitId}, ${poll.createdBy}, ${poll.plan.kind},
-            ${sql.json(poll.plan as unknown as JSONValue)}, ${poll.endsAt}::timestamptz + interval '30 seconds')
+            ${sql.json(poll.plan as unknown as JSONValue)}, ${poll.endsAt}::timestamptz + make_interval(secs => ${RUN_DELAY_SECONDS}))
     RETURNING id`
   return created!.id
 }
@@ -84,8 +84,9 @@ export async function decide(id: string, claimed: string, answerId: string): Pro
   return held?.decision ?? null
 }
 
-/** Keep what happened; the row stays open until close. false: the claim is no longer ours, or an outcome is
- *  already kept. */
+/** Keep what happened; the row stays open until close. What is left is the message to the room: the row is
+ *  given at least an hour more for it, also when its day is over. false: the claim is no longer ours, or an
+ *  outcome is already kept. */
 export async function recordOutcome(
   id: string,
   claimed: string,
@@ -95,7 +96,8 @@ export async function recordOutcome(
   const sql = getRunner(tx, getDb)
   const done = await sql`
     UPDATE poll_action
-    SET outcome = ${result.outcome}, target_id = ${result.targetId ?? null}, target_day = ${result.targetDay ?? null}
+    SET outcome = ${result.outcome}, target_id = ${result.targetId ?? null}, target_day = ${result.targetDay ?? null},
+        give_up_at = GREATEST(give_up_at, now() + interval '1 hour')
     WHERE id = ${id} AND claim = ${claimed} AND outcome IS NULL`
   return done.count === 1
 }
@@ -114,6 +116,23 @@ export async function wake(roomId: string, eventId: string): Promise<void> {
   await getDb()`
     UPDATE poll_action SET run_at = now()
     WHERE room_id = ${roomId} AND event_id = ${eventId} AND give_up_at IS NULL AND run_at > now()`
+}
+
+/** What the card of a poll shows of its row. title is null once the row is closed. */
+export interface PollActionRow {
+  kind: PollActionPlan['kind']
+  title: string | null
+  outcome: string | null
+  decision: string | null
+  /** YYYY-MM-DD */
+  targetDay: string | null
+}
+
+export async function stateOf(roomId: string, eventId: string): Promise<PollActionRow | null> {
+  const [row] = await getDb()<PollActionRow[]>`
+    SELECT kind, plan->>'title' AS title, outcome, decision, target_day::text AS "targetDay"
+    FROM poll_action WHERE room_id = ${roomId} AND event_id = ${eventId}`
+  return row ?? null
 }
 
 /** The poll is deleted. */

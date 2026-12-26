@@ -237,6 +237,8 @@ const kernelApi: CheckSite[] = [
   protocols('[id]/+server.ts')('DELETE:DELETE:1', 'kernel', 'idt.protocol.write', 'unit', COUNCIL, 'admins may delete any draft'),
   protocols('[id]/action-items/+server.ts')('fn:requireAdmin:1', 'kernel', 'idt.protocol.write', 'unit', COUNCIL),
   protocols('[id]/action-items/[itemId]/+server.ts')('fn:requireAdmin:1', 'kernel', 'idt.protocol.write', 'unit', COUNCIL),
+  file(`${UI}lib/server/protocols/public-preview-access.ts`)('fn:requirePreviewableProtocol:1', 'kernel', 'idt.protocol.publish', 'unit', COUNCIL,
+    'the preview before publishing: an admin, or a person the two-person rule lets approve (a voting member of the body)'),
   protocols('[id]/publish/+server.ts')('POST:POST:1', 'kernel', 'idt.protocol.publish', 'unit', COUNCIL),
   protocols('[id]/resolutions/+server.ts')('fn:requireAdmin:1', 'kernel', 'idt.protocol.write', 'unit', COUNCIL),
   protocols('[id]/resolutions/[resId]/+server.ts')('fn:requireAdmin:1', 'kernel', 'idt.protocol.write', 'unit', COUNCIL),
@@ -365,6 +367,7 @@ const msg = (p: string): Gate => file(`${mod('messaging')}${p}`)
 const rooms = 'routes/api/messages/rooms/'
 const messagingSites: CheckSite[] = [
   msg('lib/server/messages/auto-join.ts')('fn:autoJoinOwnUnitRooms:1', 'messaging', 'messages.use', 'customer', MEMBER),
+  msg('lib/server/messages/poll-actions/target.ts')('fn:meetingTarget:1', 'messaging', 'cal.event.create', 'customer', MEMBER, 'who may set a chat poll to enter its date into the calendar, as by hand'),
   msg(`${rooms}+server.ts`)('POST:POST:1', 'messaging', 'messages.rooms.manage', 'unit', COUNCIL),
   msg(`${rooms}[roomId]/+server.ts`)('PATCH:PATCH:1', 'messaging', 'messages.rooms.manage', 'unit', COUNCIL),
   msg(`${rooms}[roomId]/+server.ts`)('DELETE:DELETE:1', 'messaging', 'messages.rooms.delete', 'customer', IT),

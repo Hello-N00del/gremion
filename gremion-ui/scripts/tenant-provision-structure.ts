@@ -34,9 +34,10 @@ function print(r: { status: string } & Record<string, unknown>): void {
 
 /**
  * The starting point the request names; null when it names none. undefined: the id is malformed or the verticals folder
- * holds no vertical of that id. A folder that cannot be listed and a vertical that does not load throw.
+ * holds no vertical of that id. A folder that cannot be listed and a vertical that does not load throw. request-verify
+ * reads it with this function too.
  */
-function startOf(request: unknown): Vertical | null | undefined {
+export function startOf(request: unknown): Vertical | null | undefined {
   const id = (request as { start?: unknown } | null)?.start
   if (typeof id !== 'string') return null // none, or not an id: checkStructure says which
   if (!VERTICAL_ID.test(id) || !readdirSync(verticalsDir()).includes(id)) return undefined
