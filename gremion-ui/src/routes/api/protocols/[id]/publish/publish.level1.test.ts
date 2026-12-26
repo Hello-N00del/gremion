@@ -38,6 +38,7 @@ vi.mock('$lib/server/protocols/public-rendition', async (orig) => ({
   readPublicBody: async () => ({ name: 'Finanzausschuss', isPublic: true }),
 }))
 
+import { odtOf } from '../../../../../../tests/helpers/odt'
 import { POST } from './+server'
 import { registerProtocolDocumentPort, _resetRuntimeRegistryForTests } from '$lib/server/modules/runtime-registry'
 import type { ProtocolDocumentPort } from '$lib/server/modules/runtime-registry'
@@ -87,7 +88,7 @@ beforeEach(() => {
   h.quorum.mockResolvedValue({ eligibleVotingCount: 3, presentVotingCount: 2, quorate: true })
   h.updateProtocol.mockResolvedValue({ ...withOdt, status: 'published' })
   h.setStatus.mockResolvedValue({ ...withOdt, status: 'published' })
-  h.downloadDraft.mockResolvedValue(Buffer.from('odt'))
+  h.downloadDraft.mockResolvedValue(odtOf('LAMPEA'))
   h.convert.mockResolvedValue('<p>text of the ODT</p>')
   h.convertPdf.mockResolvedValue(Buffer.from('pdf'))
   h.publishFile.mockResolvedValue('/protocols/published/p1')
