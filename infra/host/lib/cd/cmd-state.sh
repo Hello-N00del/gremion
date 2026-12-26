@@ -92,7 +92,7 @@ cd_cmd_status() {
 
     # the facts that come from the state
     local hold_j=null live_j=null prev_j=null rel_j=null poll_j=null serving_j=null watch_left=null
-    local mods_j=null leaves_j=null rec_j=null left_j=null
+    local mods_j=null leaves_j=null rec_j=null left_j=null rolled_back=""
     if [[ "$adopted" == true ]]; then
         hold_j="$(printf '%s' "$doc" | jq -c '.hold')"
         # a rollback that failed before it stopped the colour it was leaving (or whose stop did not take) says so in the hold:
@@ -108,6 +108,17 @@ cd_cmd_status() {
                 (($p.asked_at // "" | try fromdateiso8601 catch 0) + $iv - $now) as $left
                 | {recheck_in_min: (if $left <= 0 then 0 elif $left > $iv then ($iv / 60 | ceil) else (($left + 59) / 60 | floor) end)}
               else {} end)')"
+        # a commit of the block list between the live release and the tip: the pick-up then takes
+        # the newest commit or nothing (github.sh), which the stored verdict alone does not show.
+        # The check says on stderr when git or jq could not do it.
+        local live_sha poll_tip
+        live_sha="$(printf '%s' "$doc" | jq -r '.live.sha // ""')"
+        poll_tip="$(printf '%s' "$poll_j" | jq -r '.tip12')"
+        if [[ -n "$live_sha" && -n "$poll_tip" && -e "$CD_BLOCKED_FILE" ]] && declare -F _cd_gh_has_blocked >/dev/null 2>&1 \
+            && _cd_gh_has_blocked "$live_sha" "$poll_tip"; then
+            rolled_back="$poll_tip"
+            poll_j="$(printf '%s' "$poll_j" | jq -c '. + {rolled_back_in_range: true}')"
+        fi
         mods_j="$(printf '%s' "$doc" | jq -c '.live.modules // null')"
         leaves_j="$(printf '%s' "$doc" | jq -c '.live.leaves // null')"
         rec_j="$(printf '%s' "$doc" | jq -c '.live.reconcile // null')"
@@ -289,6 +300,9 @@ cd_cmd_status() {
             printf 'watch: %s minutes left\n' "$watch_left"
         fi
         printf 'poll: %s\n' "$(printf '%s' "$poll_j" | jq -r 'if .last_at == "" then "never" else "last " + .last_at + (if .last_ok then " ok" else " FAILED" end) + ", candidate " + (if .tip12 == "" then "none" else .tip12 end) + " verdict " + .verdict + (if .recheck_in_min == null then "" elif .recheck_in_min == 0 then ", recheck due on the next tick" else ", recheck in " + (.recheck_in_min | tostring) + " min" end) + ", " + (.api_calls_hour | tostring) + " api calls this hour" end')"
+        if [[ -n "$rolled_back" ]]; then
+            printf 'rolled back: a rolled-back commit is between the live release and %s: the pick-up takes the newest commit of main or nothing\n' "$rolled_back"
+        fi
     fi
     if (( blocks_n > 0 )); then
         printf 'blocks: %s open (%s)\n' "$blocks_n" "$blocks_rules"
