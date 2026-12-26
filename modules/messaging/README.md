@@ -123,7 +123,7 @@ date into the calendar.
   an end at least two minutes before the first date. Several answers and visible names are on in advance.
   Before sending it says for which committee the date will be entered, that everybody who is signed in
   sees the title, place and time, guests too, and that nobody confirms it again. The send id is kept
-  after `action_failed`, and a changed poll or one after `poll_deleted` gets a new one.
+  after `action_failed`, and a changed poll or one after `poll_deleted` or `poll_taken_back` gets a new one.
 - **Asking first.** `GET polls/targets` answers `{ meeting: { possible, reason?, committee? } }`, where
   `committee` is the name of the committee the date would be entered for. The reason is
   `forbidden` (a guest), `no_committee` (no committee holds the room), `not_member` or `module_off`
@@ -136,11 +136,12 @@ date into the calendar.
   first. `endsAt` is required (400 `invalid_end` without it) and lies at least two minutes
   before the first start, else 400 `end_too_close`. The reasons above refuse it too, and nothing is sent.
 - **The row.** The poll is sent first, then its row in `poll_action` and an audit entry are written
-  together. Where that fails and the poll has no row, the answer is 503 `action_failed`, and the poll is
-  taken back with the creator's token. Where the row is there all the same, from an earlier try of the
-  same send or from a write whose answer was lost, the answer is success. Where the poll cannot be taken
-  back, or its row cannot be looked for, the answer is 503 `action_failed` and the poll stays: without
-  its row as an ordinary one. A repeat of the same send then writes the row or answers success. With a
+  together. Where that fails and the poll has no row, the poll is taken back with the creator's token and
+  the answer is 503 `poll_taken_back`, which promises no repeat. Where the row is there all the same, from
+  an earlier try of the same send or from a write whose answer was lost, the answer is success. Where the
+  poll cannot be taken back, or its row cannot be looked for, the answer is 503 `action_failed` and the
+  poll stays: without its row as an ordinary one. A repeat of the same send then writes the row or answers
+  success. With a
   send id the poll is read back before its row is written. Where that read fails the answer is 503
   `chat_unavailable` and nothing is written or taken back: after a first try the poll then stands as an
   ordinary one, and a repeat writes its row.
