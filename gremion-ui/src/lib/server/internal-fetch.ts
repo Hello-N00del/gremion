@@ -25,6 +25,7 @@
 
 import { env } from '$env/dynamic/private'
 import { timingSafeEqual } from 'node:crypto'
+import { actorHeaders } from '$lib/rights/request-store'
 import { getTenantOrNull } from '$lib/server/tenant/context'
 import type { TenantContext } from '$lib/server/tenant/context'
 import { normaliseHost } from '$lib/server/tenant/host'
@@ -226,6 +227,12 @@ export async function internalFetch(path: string, init: InternalFetchOptions = {
   if (typeof init.correlationId === 'string' && init.correlationId.length > 0) {
     headers['x-correlation-id'] = init.correlationId
   }
+  // The subject to record with a change: the inner request has no user of its own. Only the request store says who
+  // it is, never the caller's headers. The receiving guard reads it on its own allow-list only.
+  for (const name of Object.keys(headers)) {
+    if (name.toLowerCase() === 'x-actor-sub') delete headers[name]
+  }
+  Object.assign(headers, actorHeaders())
   // Explicitly DO NOT forward `Cookie` — that's the load-bearing change.
   return fetch(`${baseUrl}${path}`, { ...init, headers })
 }

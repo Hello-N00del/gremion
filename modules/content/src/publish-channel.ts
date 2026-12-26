@@ -125,6 +125,11 @@ export interface PublishChannelDeps {
    * when absent — matching dispatch()'s correlation fallback.
    */
   correlationId?: string
+  /**
+   * The id of the person this publish is made for, stored as `actor` in the outbox payload, the name the app's audit
+   * intake reads. Absent or null when nobody is known (the scheduler). It goes into no log line, span or result.
+   */
+  actor?: string | null
   /** Optional TracerPort for span emission. Defaults to noopTracer. */
   tracer?: TracerPort
 }
@@ -206,7 +211,8 @@ export async function publishChannel(
         if (finish.status) {
           await setChannelStatus(txSql, postId, finish.status.channel, finish.status.value)
         }
-        await enqueueOutbox(txSql, finish.event, finish.payload, correlationId)
+        const payload = deps.actor ? { ...(finish.payload as object), actor: deps.actor } : finish.payload
+        await enqueueOutbox(txSql, finish.event, payload, correlationId)
       })
     }
 

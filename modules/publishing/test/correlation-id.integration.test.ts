@@ -1,17 +1,9 @@
 /**
  * T16 — Correlation-id wiring integration test (leaf side).
  *
- * Proves: a leaf dispatch with an injected correlation-id results in:
- *   1. The outbox row carrying the SAME correlation_id.
- *   2. The relay envelope carrying the SAME correlation_id.
- *
- * The monolith side (audit_log.correlation_id) is proven by the existing
- * gremion-ui newsletter-audit-consumer.integration.test.ts Gate 3 test.
- *
- * End-to-end chain asserted here:
- *   injectedCorrelationId
- *     → outbox.correlation_id  (dispatch → enqueueOutbox)
- *     → envelope.correlationId  (relay → makeEnvelope)
+ * Proves: a leaf dispatch with an injected correlation-id stores it on every outbox
+ * row it queues. It stays there: the audit relay sends a row's id, type, time and
+ * payload, and the app keys its entry by the row's id (test/relay.test.ts).
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 import postgres from 'postgres'
@@ -24,8 +16,6 @@ import {
 } from '../src/store/index.ts'
 import { dispatch, type MailTransport, type SentMessage } from '../src/dispatch.ts'
 import type { KernelClient } from '../src/kernel-client.ts'
-import { runRelayPass } from '../src/relay.ts'
-import { InMemoryBroker, STREAMS, type EventEnvelope } from '@gremion/ports/broker'
 import { requireEphemeralTestPgUrl, assertSafeTestEnv } from './support/pg-test-guard.ts'
 
 // ── fail-closed guard ─────────────────────────────────────────────────────────
@@ -107,8 +97,8 @@ async function makeNewsletterWithMember(email: string): Promise<number> {
 }
 
 // ── T16 end-to-end proof ───────────────────────────────────────────────────────
-describe('T16 — correlation-id wiring: dispatch → outbox → relay envelope', () => {
-  it('injected correlationId propagates through outbox row and relay envelope (all three equal)', async () => {
+describe('T16 — correlation-id wiring: dispatch → outbox', () => {
+  it('the injected correlationId is stored on the outbox rows', async () => {
     // A valid UUID to inject (as if it came from the HTTP x-correlation-id header).
     const injectedCorrelationId = '12345678-1234-4321-abcd-000000000001'
     const nlId = await makeNewsletterWithMember('alice@corr.test')
@@ -129,22 +119,5 @@ describe('T16 — correlation-id wiring: dispatch → outbox → relay envelope'
     expect(outboxRows[0]!.event_type).toBe('send.succeeded')
     // PROOF 1: outbox.correlation_id === injectedCorrelationId
     expect(outboxRows[0]!.correlation_id).toBe(injectedCorrelationId)
-
-    // 3. Run relay pass → capture the published envelope via InMemoryBroker.
-    const broker = new InMemoryBroker()
-    const received: EventEnvelope[] = []
-    broker.subscribe(STREAMS.NEWSLETTER.subjects[0]!, async (envelope) => {
-      received.push(envelope)
-    })
-
-    await runRelayPass(sql, CORR_TENANT.slug, broker)
-
-    // 4. Assert the relay envelope carries the same correlationId.
-    expect(received).toHaveLength(1)
-    // PROOF 2: envelope.correlationId === injectedCorrelationId
-    expect(received[0]!.correlationId).toBe(injectedCorrelationId)
-
-    // 5. Transitivity: outbox.correlation_id === envelope.correlationId
-    expect(outboxRows[0]!.correlation_id).toBe(received[0]!.correlationId)
   })
 })

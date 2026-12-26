@@ -22,7 +22,7 @@ The module is registered as `newsletter`, not `publishing`.
 | Path | Contents |
 |---|---|
 | `app/` | The in-process half, overlaid onto `gremion-ui/src/`: pages under `/newsletter`, API routes, the service client behind the backend port, Collabora conversion helper, manifest (`app/lib/modules/manifests/newsletter.ts`). |
-| `src/` | The leaf: `http/`, `store/`, `tenant-store.ts`, `dispatch.ts` (send pipeline), `outbox.ts` and the NATS relay, `scheduler.ts`, `kernel-client.ts`. |
+| `src/` | The leaf: `http/`, `store/`, `tenant-store.ts`, `dispatch.ts` (send pipeline), `outbox.ts` and the audit relay (`relay.ts`), `scheduler.ts`, `kernel-client.ts`. |
 | `migrations/` | Leaf schema and the generated `manifest.json`. |
 | `scripts/` | `build-migration-manifest.mjs` (runs as `prebuild`); `backfill.ts` (one-shot copy from an earlier SQLite store); `seed-sample-sqlite.mjs` (builds a synthetic SQLite fixture for it). |
 | `test/` | Leaf unit and integration tests. |
@@ -88,8 +88,8 @@ Disabling the module for a tenant exports the database with `pg_dump` (retention
 | `NEWSLETTER_SERVICE_URL` | kernel app | Base URL of the leaf. |
 | `INTERNAL_NEWSLETTER_SECRET` | both | Shared secret in `x-internal-auth`. |
 | `NEWSLETTER_PG_URL` | leaf | PostgreSQL server of the module; required, no default. |
-| `NATS_URL` | leaf | Enables the outbox relay. |
-| `KERNEL_BASE_URL` | leaf | Kernel base URL for the render, resolve-group, send-mail and link-base callbacks. |
+| `NATS_URL` | kernel app | Starts the app's audit consumer on the bus. The leaf does not read it. |
+| `KERNEL_BASE_URL` | leaf | Kernel base URL for the render, resolve-group, send-mail, link-base and audit-relay callbacks. |
 | `PUBLIC_BASE_URL`, `ORIGIN` | leaf, app | Public base URL. The leaf only logs it at boot: the origin of the links in a mail (the unsubscribe link) is the sending tenant's own host, which the leaf asks the kernel for on every send (`GET /api/internal/newsletter/link-base`). |
 | `NEWSLETTER_ALLOW_LOOPBACK_LINKS` | leaf | Permits a loopback link base in the kernel's answer (development). |
 | `NEWSLETTER_SCHEDULER_ENABLED`, `SCHEDULER_ENABLED` | leaf | Switch the send scheduler; the per-module variable wins when non-empty. |
@@ -102,7 +102,6 @@ The module's PostgreSQL server is `newsletter-postgres` under the compose profil
 ## External services
 
 - The module's PostgreSQL server.
-- NATS, for the outbox relay.
 - SMTP, reached through the kernel's send-mail callback; the module does not hold mail
   credentials. Kernel system mail (password reset, notifications) does not go through this
   module.
