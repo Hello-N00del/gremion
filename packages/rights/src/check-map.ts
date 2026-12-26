@@ -98,6 +98,7 @@ const DECLARATIONS: CheckSite[] = [
   nav(NAV_SCHEMA, '/messages', 'messaging', 'messages.use', MEMBER),
   nav(NAV_SCHEMA, '/committees', 'kernel', 'idt.public.read', GUEST),
   nav(NAV_SCHEMA, '/protokolle', 'kernel', 'idt.public.read', GUEST),
+  nav(NAV_SCHEMA, '/beschluesse', 'kernel', 'idt.public.read', GUEST),
   nav(NAV_SCHEMA, '/portal', 'kernel', 'idt.portal.manage', COUNCIL),
   nav(NAV_SCHEMA, '/content', 'content', 'content.news.manage', COUNCIL),
   nav(NAV_SCHEMA, '/members', 'kernel', 'idt.members.view', MEMBER),
