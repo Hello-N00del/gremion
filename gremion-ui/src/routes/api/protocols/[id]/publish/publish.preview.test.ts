@@ -27,6 +27,8 @@ vi.mock('$lib/server/db', () => ({
 }))
 vi.mock('$lib/auth', () => ({ hasRole: () => true, Role: { CouncilAdmin: 'council-admin' } }))
 
+import { comment, odt, odtOf, p } from '../../../../../../tests/helpers/odt'
+import { cleanOdt } from '$lib/server/documents/odt-clean'
 import { POST } from './+server'
 import { GET as PREVIEW } from '../public-preview/+server'
 import { GET as PREVIEW_PDF } from '../public-preview/pdf/+server'
@@ -35,6 +37,7 @@ import { registerProtocolDocumentPort, _resetRuntimeRegistryForTests } from '$li
 import type { ProtocolDocumentPort } from '$lib/server/modules/runtime-registry'
 
 const ID = '123e4567-e89b-12d3-a456-426614174001'
+const DRAFT = odtOf('LAMPEA')
 const submitted = {
   id: ID, committee_id: 'c1', title: 'Sitzung im April', meeting_date: '2026-04-16', status: 'submitted',
   nextcloud_draft_path: '/protocols/drafts/p1.odt' as string | null, body_html: null as string | null,
@@ -77,8 +80,8 @@ beforeEach(() => {
   h.assignGlobalNrs.mockResolvedValue([])
   h.recordAdoptions.mockResolvedValue(0)
   h.convert.mockResolvedValue(RAW)
-  h.convertPdf.mockImplementation(async (bytes: Buffer) => Buffer.from(`pdf of ${bytes.toString()}`))
-  h.port.downloadDraft.mockResolvedValue(Buffer.from('document bytes'))
+  h.convertPdf.mockImplementation(async (bytes: Buffer) => Buffer.from(`pdf of ${bytes.toString('base64')}`))
+  h.port.downloadDraft.mockResolvedValue(DRAFT)
   h.port.publishFile.mockResolvedValue('/protocols/published/p1')
   h.port.uploadPublishedPdf.mockResolvedValue('/protocols/published/p1/protocol.pdf')
   registerProtocolDocumentPort(h.port as unknown as ProtocolDocumentPort)
@@ -124,7 +127,7 @@ describe('publish after a preview', () => {
   })
 
   it.each([
-    ['the document', () => h.port.downloadDraft.mockResolvedValue(Buffer.from('other bytes'))],
+    ['the document', () => h.port.downloadDraft.mockResolvedValue(odtOf('TASSEB'))],
     ['the title', () => h.getProtocol.mockResolvedValue({ ...submitted, title: 'Anderer Titel' })],
     ['the meeting date', () => h.getProtocol.mockResolvedValue({ ...submitted, meeting_date: '2026-04-17' })],
     ['a resolution', () => h.listResolutions.mockResolvedValue([{ ...resolution, text: 'Anders.' }])],
@@ -173,5 +176,65 @@ describe('publish after a preview', () => {
     expect(h.setStatus).not.toHaveBeenCalled()
     expect(h.recordAdoptions).not.toHaveBeenCalled()
     expect(h.port.restoreDraftFile).toHaveBeenCalledWith('/protocols/drafts/p1.odt', '/protocols/published/p1')
+  })
+})
+
+describe('publish of the cleaned document', () => {
+  const withComment = (text: string, note: string) => odt({ body: p(`${text}${comment(note)}`) })
+
+  it('gives both converters the cleaned copy, and stores the text the preview showed', async () => {
+    const draft = withComment('LAMPEA', 'TASSEB')
+    h.port.downloadDraft.mockResolvedValue(draft)
+    const preview = await previewOf()
+
+    expect((await publishWith(preview.hash)).status).toBe(200)
+
+    const cleaned = cleanOdt(draft).bytes
+    expect(cleaned.equals(draft)).toBe(false)
+    for (const call of [...h.convert.mock.calls, ...h.convertPdf.mock.calls]) expect(call[0]).toEqual(cleaned)
+    expect(h.convert).toHaveBeenCalledTimes(2)
+    expect(h.convertPdf).toHaveBeenCalledTimes(1)
+    const stored = (h.updateProtocol.mock.calls[0][1] as { bodyHtml: string }).bodyHtml
+    expect(portalHtml(stored)).toBe(preview.html)
+  })
+
+  it('keeps the preview when only what is not published changed, and not when a word did', async () => {
+    h.port.downloadDraft.mockResolvedValue(withComment('LAMPEA', 'TASSEB'))
+    const { hash } = await previewOf()
+
+    h.port.downloadDraft.mockResolvedValue(withComment('LAMPEA', 'WOLKEC DRINOD'))
+    expect((await previewOf()).hash).toBe(hash)
+    h.port.downloadDraft.mockResolvedValue(withComment('LAMPEA PRAVEF', 'TASSEB'))
+    await expect(publishWith(hash)).rejects.toMatchObject({ status: 409, body: { code: 'preview_outdated' } })
+    expectNothingPublished()
+  })
+
+  it('refuses (409) after a save that follows the preview, also for a draft that was empty at first', async () => {
+    h.port.downloadDraft.mockResolvedValue(Buffer.alloc(0))
+    await expect(PREVIEW(getEv())).rejects.toMatchObject({ status: 422, body: { code: 'document_refused' } })
+    h.port.downloadDraft.mockResolvedValue(odtOf('LAMPEA'))
+    const { hash } = await previewOf()
+    h.port.downloadDraft.mockResolvedValue(odtOf('LAMPEA', 'TASSEB'))
+
+    await expect(publishWith(hash)).rejects.toMatchObject({ status: 409, body: { code: 'preview_outdated' } })
+    expectNothingPublished()
+  })
+
+  it('refuses a conversion that still holds struck words, and moves no file', async () => {
+    const { hash } = await previewOf()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    h.convert.mockResolvedValue('<p><strike>LAMPEA</strike></p>')
+
+    await expect(publishWith(hash)).rejects.toMatchObject({ status: 422, body: { code: 'document_refused' } })
+    expectNothingPublished()
+    vi.restoreAllMocks()
+  })
+
+  it('stores in-app text without its struck words', async () => {
+    h.getProtocol.mockResolvedValue({ ...submitted, nextcloud_draft_path: null, body_html: '<p>LAMPEA<s>TASSEB</s></p>' })
+    const { hash } = await previewOf()
+
+    expect((await publishWith(hash)).status).toBe(200)
+    expect((h.updateProtocol.mock.calls[0][1] as { bodyHtml: string }).bodyHtml).toBe('<p>LAMPEA</p>')
   })
 })

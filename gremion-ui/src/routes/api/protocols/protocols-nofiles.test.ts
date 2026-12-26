@@ -106,6 +106,14 @@ describe('F1 protocols without the files module', () => {
     expect(stored).not.toMatch(HOSTILE)
   })
 
+  it('PATCH bodyHtml stores struck and deleted words neither as words nor as the address of an emptied link', async () => {
+    h.getProtocol.mockResolvedValue({ id: ID, status: 'draft' })
+    h.updateProtocol.mockResolvedValue({ id: ID })
+    const bodyHtml = '<p>LAMPEA<del>TASSEB</del><a href="mailto:ADREMO@example.org"><s>WOLKEC</s></a></p>'
+    await PATCH({ locals: { user }, params: { id: ID }, request: { json: async () => ({ bodyHtml }) } } as never)
+    expect((h.updateProtocol.mock.calls[0][1] as { bodyHtml: string }).bodyHtml).toBe('<p>LAMPEA</p>')
+  })
+
   it('GET returns a sanitized body_html even when a legacy row stored hostile markup', async () => {
     h.getProtocol.mockResolvedValue({ id: ID, status: 'draft', committee_id: 'c', body_html: XSS, nextcloud_draft_path: null })
     h.lists.forEach((m) => m.mockResolvedValue([]))

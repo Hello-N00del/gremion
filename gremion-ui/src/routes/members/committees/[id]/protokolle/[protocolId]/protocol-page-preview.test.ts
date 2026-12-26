@@ -128,7 +128,7 @@ describe('protocol page: the preview before publishing', () => {
     )
     expect(panel.textContent).toContain('Der Haushalt wird angenommen.')
     expect(panel.textContent).toContain('Angenommen')
-    expect(panel.textContent).toContain('gelöschte und durchgestrichene Stellen')
+    expect(panel.textContent).toContain('Lies Text und PDF noch einmal durch.')
     expect(approveButton()).not.toBeNull()
   })
 
@@ -165,7 +165,56 @@ describe('protocol page: the preview before publishing', () => {
     const panel = await openPreview()
     expect(panel.textContent).toContain('Zu diesem Protokoll gibt es kein PDF.')
     expect(screen.queryByRole('link', { name: 'PDF öffnen' })).toBeNull()
-    expect(panel.textContent).not.toContain('gelöschte und durchgestrichene Stellen')
+    expect(panel.textContent).not.toContain('Lies Text und PDF')
+  })
+
+  const none = { comments: 0, deletions: 0, insertions: 0, struck: 0, hidden: 0, indexes: 0, references: 0 }
+
+  it('lists what of the document is not published, only the kinds that are there', async () => {
+    shown = { ...preview, leftOut: { ...none, comments: 2, struck: 1, insertions: 3 } }
+    show('submitted', true)
+    const panel = await openPreview()
+
+    expect(panel.textContent).toContain('Das steht im Dokument und wird nicht veröffentlicht:')
+    expect(panel.textContent).toContain('Kommentare: 2')
+    expect(panel.textContent).toContain('Durchgestrichene Stellen: 1')
+    expect(panel.textContent).toContain('Vorgeschlagene Einfügungen, die jetzt zum Text gehören: 3')
+    for (const absent of ['Gelöschte Stellen', 'Ausgeblendete Stellen', 'Verzeichnisse', 'Querverweise']) {
+      expect(panel.textContent).not.toContain(absent)
+    }
+  })
+
+  it('names each kind that is left out', async () => {
+    shown = { ...preview, leftOut: { ...none, deletions: 4, hidden: 5, indexes: 6, references: 7 } }
+    show('submitted', true)
+    const panel = await openPreview()
+
+    expect(panel.textContent).toContain('Gelöschte Stellen: 4')
+    expect(panel.textContent).toContain('Ausgeblendete Stellen: 5')
+    expect(panel.textContent).toContain('weil sie Weggelassenes enthalten können: 6')
+    expect(panel.textContent).toContain('Querverweise auf weggelassene Stellen: 7')
+  })
+
+  it('says nothing about left-out passages when there are none', async () => {
+    shown = { ...preview, leftOut: none }
+    show('submitted', true)
+    const panel = await openPreview()
+    expect(panel.textContent).not.toContain('wird nicht veröffentlicht')
+    expect(panel.textContent).not.toContain('Einfügungen')
+  })
+
+  it('drops the preview when the document is refused at publishing, without a hint to the attendance', async () => {
+    publishAnswer = { status: 422, body: { message: 'Das Dokument ist keine ODT-Datei.', code: 'document_refused' } }
+    show('submitted', true)
+    await openPreview()
+    await fireEvent.click(approveButton()!)
+
+    expect((await screen.findByRole('alert')).textContent).toContain('Das Dokument ist keine ODT-Datei.')
+    expect(screen.queryByRole('button', { name: 'Anwesenheit erfassen' })).toBeNull()
+    expect(screen.queryByTestId('public-preview')).toBeNull()
+
+    await openPreview()
+    expect(screen.queryByText('Das Dokument ist keine ODT-Datei.')).toBeNull()
   })
 
   it('sends the hash of the preview with the approval', async () => {
