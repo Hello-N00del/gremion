@@ -18,6 +18,7 @@ import { ProvisioningError } from './errors.ts'
 import { isPrintableText } from './printable-text.ts'
 import { isTermMonths, type TermMonths } from './term-months.ts'
 import type { ActorKind } from './ports.ts'
+import { checkStructure, normalizeStructureName, type Structure, type StructureContext } from './structure-rules.ts'
 
 /**
  * Whether a council may switch a module OFF through the request queue. Phase 1 shipped this
@@ -106,6 +107,11 @@ export interface CreateRequestArgs {
   brand: { product: string; orgShort: string; termMonths?: TermMonths }
   enable: string[]
   dpia: Record<string, DpiaDecision>
+  /**
+   * The units and offices the customer begins with, checked and in their normal form; bodyName is then the name of
+   * the first unit. The key is absent when the request carries none.
+   */
+  structure?: Structure
 }
 
 /**
@@ -215,6 +221,12 @@ export interface VerifyContext {
   councilDisableAllowed?: boolean
   /** True for a host that may never be a customer's (the platform's reserved names, the control panel's own host): a create naming it is refused. Absent: not checked. */
   isReservedHost?: (host: string) => boolean
+  /**
+   * What the structure of a create is checked against: the kinds of the starting point it names, and whether the
+   * modules in `enable` give the customer chat and files. Null: there is no starting point of that id. Without this
+   * function a create that carries a structure is refused.
+   */
+  structureContext?: (structure: unknown, enable: readonly string[]) => StructureContext | null
 }
 
 // the library's rule (assertDpiaDecisionInput): 1-20 codes, snake_case
@@ -229,7 +241,7 @@ const RECONCILE_FIELDS = new Set(['slug', 'apply'])
 const MODULE_ID = /^[a-z][a-z0-9-]{0,62}$/
 const VERTICAL_ID = /^[a-z][a-z0-9-]{0,62}$/
 const SHA256 = /^[0-9a-f]{64}$/
-const CREATE_FIELDS = new Set(['slug', 'host', 'itAdmin', 'councilAdmin', 'bodyName', 'brand', 'enable', 'dpia'])
+const CREATE_FIELDS = new Set(['slug', 'host', 'itAdmin', 'councilAdmin', 'bodyName', 'brand', 'enable', 'dpia', 'structure'])
 
 class Refused extends Error {}
 
@@ -376,6 +388,20 @@ function verifyReconcile(e: RequestEnvelope): ReconcileArgs {
   return { slug: e.customerSlug, apply: e.args.apply }
 }
 
+/** A refusal names the rule and the position in the request, never a name. */
+function structureOf(value: unknown, enable: readonly string[], ctx: VerifyContext): Structure {
+  if (!ctx.structureContext) throw new Refused('structure cannot be checked here')
+  const context = ctx.structureContext(value, enable)
+  if (!context) throw new Refused('structure refused: this build holds no starting point of that id')
+  const checked = checkStructure(value, context)
+  if (checked.ok) return checked.structure
+  const faults = checked.problems.map((p) => {
+    const at = p.unit === undefined ? (p.office === undefined ? '' : `office ${p.office} `) : `unit ${p.unit} `
+    return `${at}${p.code}`
+  })
+  throw new Refused(`structure refused (positions count from 0): ${faults.join('; ')}`)
+}
+
 function verifyCreate(e: RequestEnvelope, ctx: VerifyContext): CreateRequestArgs {
   if (!isObject(e.args)) throw new Refused('create args must be an object')
   const a = e.args
@@ -415,7 +441,7 @@ function verifyCreate(e: RequestEnvelope, ctx: VerifyContext): CreateRequestArgs
     if (ctx.disabledIds.includes(id) && !DEFAULT_DENY.has(id)) throw new Refused(`module ${id} is disabled in this build (modules/disabled.json)`)
   }
   const admin = (role: string) => v.admins.find((x) => x.role === role)!.email
-  return {
+  const args: CreateRequestArgs = {
     slug: v.slug,
     host: v.host,
     itAdmin: admin('it-admin'),
@@ -425,6 +451,13 @@ function verifyCreate(e: RequestEnvelope, ctx: VerifyContext): CreateRequestArgs
     enable: v.enable,
     dpia: dpiaOf(a.dpia, v.enable),
   }
+  // null is "none", as for bodyName and dpia
+  if (a.structure === undefined || a.structure === null) return args
+  const structure = structureOf(a.structure, v.enable, ctx)
+  const top = structure.units[0]!.name
+  // phase A creates the first body from bodyName, and the structure step then looks for it under the top unit's name
+  if (bodyName === null || normalizeStructureName(bodyName) !== top) throw new Refused('bodyName must be the name of the top unit of the structure')
+  return { ...args, bodyName: top, structure }
 }
 
 /**

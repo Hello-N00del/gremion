@@ -110,6 +110,7 @@ gremion-ui/src/routes/api/protocols/[id]/+server.ts#PATCH:PATCH:1 | if (!hasRole
 gremion-ui/src/routes/api/protocols/[id]/+server.ts#DELETE:DELETE:1 | const isAdmin = hasRole(user.roles, Role.CouncilAdmin)
 gremion-ui/src/routes/api/protocols/[id]/action-items/+server.ts#fn:requireAdmin:1 | if (!hasRole(user.roles, Role.CouncilAdmin)) throw error(403, m['api.adminsOnly']())
 gremion-ui/src/routes/api/protocols/[id]/action-items/[itemId]/+server.ts#fn:requireAdmin:1 | if (!hasRole(user.roles, Role.CouncilAdmin)) throw error(403, m['api.adminsOnly']())
+gremion-ui/src/lib/server/protocols/public-preview-access.ts#fn:requirePreviewableProtocol:1 | const isAdmin = hasRole(user.roles, Role.CouncilAdmin)
 gremion-ui/src/routes/api/protocols/[id]/publish/+server.ts#POST:POST:1 | const isAdmin = hasRole(user.roles, Role.CouncilAdmin)
 gremion-ui/src/routes/api/protocols/[id]/resolutions/+server.ts#fn:requireAdmin:1 | if (!hasRole(user.roles, Role.CouncilAdmin)) throw error(403, m['api.adminsOnly']())
 gremion-ui/src/routes/api/protocols/[id]/resolutions/[resId]/+server.ts#fn:requireAdmin:1 | if (!hasRole(user.roles, Role.CouncilAdmin)) throw error(403, m['api.adminsOnly']())

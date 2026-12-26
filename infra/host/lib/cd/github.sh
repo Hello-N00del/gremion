@@ -38,8 +38,9 @@
 #             first-parent commit of live..sha, with the branch rules still in force
 #   pending   a run that has not finished (younger than CD_PENDING_MAX_MIN), and no green commit
 #             in the walk that may be taken past it: sha is the newest such commit
-#   none      nothing to release: reason up_to_date, tip_unchanged, unknown_commit, not_on_main
-#             or no_green_commit (CD_WALKBACK commits looked at, none green)
+#   none      nothing to release: reason up_to_date, tip_unchanged, unknown_commit, not_on_main,
+#             no_green_commit (CD_WALKBACK commits looked at, none green) or rolled_back (the
+#             newest commit is one that was rolled back)
 #   unknown   no verdict (reason names the transport or shape problem; never cached)
 #   hold      a named hold: not_ancestor, batch_too_large, blocked, range_unverified (with
 #             "uncovered": the short SHAs) or ruleset_missing
@@ -57,9 +58,15 @@
 # it as it passes a red one, but remembers it. The newest green commit behind it is then the
 # candidate, under every proof and rule below, and "checking" names the newest commit that was
 # passed; with nothing green behind it the verdict is pending, never no_green_commit. An answer
-# that cannot be read ends the walk and is never passed over. A green commit that is, or contains,
-# a commit of the block list (open or cleared) that the live release does not already contain is
-# not taken past an unfinished one, whatever the flags: the verdict is pending then.
+# that cannot be read ends the walk and is never passed over.
+#
+# A rolled-back commit never comes back by itself. While live..tip holds a commit of the block
+# list (open or cleared) there is no walk back, whatever the flags: only the tip is judged, and a
+# red or unfinished tip releases nothing. A tip that is on the list itself is never the search's
+# candidate unless --force-blocked is given: an open entry holds it (hold, blocked), a cleared one
+# gives none, rolled_back. A named commit is judged alone, whatever else the range holds. The
+# list is the only memory: a release that went back without an entry (commit_stuck, proof_end, a
+# rollback by hand) is a commit like any other.
 #
 # The json line also carries "final" (true or false), and "tip", "walked", "checking",
 # "commits" or "uncovered" where they apply. final says whether the answer can change before the
@@ -766,12 +773,30 @@ _cd_gh_commit_verdict() {
 }
 
 # _cd_gh_has_blocked LIVE SHA -- 0 when LIVE..SHA holds a commit of the block list, open or
-# cleared. A range or a list that cannot be judged counts as holding one.
+# cleared. A range or a list that cannot be judged counts as holding one, and says so: the
+# answers that follow would otherwise look like an ordinary wait.
 _cd_gh_has_blocked() {
     local commits rc=0
-    commits="$(_cd_gh_mg rev-list "${1}..${2}" 2>/dev/null)" || return 0
+    if ! commits="$(_cd_gh_mg rev-list "${1}..${2}" 2>/dev/null)"; then
+        _cd_gh_err "could not check the range against the block list (git), taken as holding a rolled-back commit"
+        return 0
+    fi
     cd_blocks_load
     printf '%s' "$CD_BLOCKS_DOC" | jq -e --arg c "$commits" 'any(.[]; .sha as $s | $c | contains($s))' >/dev/null || rc=$?
+    if [[ "$rc" != 0 && "$rc" != 1 ]]; then
+        _cd_gh_err "could not check the range against the block list (jq), taken as holding a rolled-back commit"
+    fi
+    [[ "$rc" != 1 ]]
+}
+
+# _cd_gh_is_listed SHA -- 0 when the block list names SHA, open or cleared, or cannot be searched.
+_cd_gh_is_listed() {
+    local rc=0
+    cd_blocks_load
+    printf '%s' "$CD_BLOCKS_DOC" | jq -e --arg s "$1" 'any(.[]; .sha == $s)' >/dev/null || rc=$?
+    if [[ "$rc" != 0 && "$rc" != 1 ]]; then
+        _cd_gh_err "could not search the block list (jq), ${1:0:12} is taken as rolled back"
+    fi
     [[ "$rc" != 1 ]]
 }
 
@@ -915,7 +940,7 @@ _cd_gh_walk_budget_ok() {
 cd_gh_candidate() {
     local dry=0 accept_range="" allow_blocked=0 force_blocked=0 allow_batch=0 want="" live="" poll_tip="" poll_verdict="" poll_at="" poll_asked=""
     local tip="" tip12 slug max_batch walkback now line rc n limit i found="" found_i=0 c
-    local checking_why="" own_poll=0
+    local checking_why="" own_poll=0 newest_only=0
     local -a range=() slice=()
     # with no argument this is the program's own poll; release-now and the poll verb pass flags
     (( $# == 0 )) && own_poll=1
@@ -1046,12 +1071,26 @@ cd_gh_candidate() {
     limit="$n"
     (( limit > walkback )) && limit="$walkback"
     [[ -n "$want" ]] && limit=1
+    # A rolled-back commit never comes back by itself. The list does not say which later commit
+    # is its fix, so while the range holds one the search does not walk back: an older commit is
+    # the rolled-back one, one from before it, or one that carries it and perhaps not the fix.
+    if [[ -z "$want" ]] && _cd_gh_has_blocked "$live" "$tip"; then
+        limit=1
+        newest_only=1
+    fi
     for (( i = 0; i < limit; i++ )); do
         c="${range[i]}"
         # --allow-blocked lets a candidate CONTAIN a block (the fix); the blocked commit itself
         # is never selected without --force-blocked, whether it was named or the walk came to it
         if (( force_blocked == 0 )) && cd_is_blocked "$c"; then
             _cd_gh_out hold "$c" blocked
+            return 0
+        fi
+        # its block is cleared (resume --accept-descendants), and it is still the version that
+        # was rolled back
+        if (( newest_only && force_blocked == 0 )) && _cd_gh_is_listed "$c"; then
+            _cd_gh_err "${c:0:12} was rolled back: waiting for a newer commit"
+            _cd_gh_out none "$c" rolled_back "$(jq -cn --arg t "$tip" '{tip: $t}')"
             return 0
         fi
         _cd_gh_commit_verdict "$slug" "$c"
@@ -1072,17 +1111,14 @@ cd_gh_candidate() {
         esac
     done
     if [[ -z "$found" ]]; then
+        if (( newest_only )); then
+            _cd_gh_err "a rolled-back commit is in the range: only the newest commit counts, no older one is taken"
+        fi
         if [[ -n "$_CD_GH_CHECKING" ]]; then
             _cd_gh_out pending "$_CD_GH_CHECKING" "$checking_why" "$(jq -cn --arg t "$tip" '{tip: $t}')"
         else
             _cd_gh_out none "" no_green_commit "$(jq -cn --arg t "$tip" '{tip: $t}')"
         fi
-        return 0
-    fi
-
-    # a fix may be what is still being checked: nothing on the block list, open or cleared, is taken past it
-    if [[ -n "$_CD_GH_CHECKING" ]] && _cd_gh_has_blocked "$live" "$found"; then
-        _cd_gh_out pending "$_CD_GH_CHECKING" "$checking_why" "$(jq -cn --arg t "$tip" '{tip: $t}')"
         return 0
     fi
 

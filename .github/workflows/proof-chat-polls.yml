@@ -5,6 +5,9 @@ name: Proof of the chat polls
 # and files, against a real chat server built from modules/messaging/synapse,
 # with its database. A second server from the same image keeps the limits of a
 # deployment, a third has a small daily amount of uploads.
+# Then chat-poll-actions.proof.ts runs a date poll that enters its date into a
+# committee's calendar, against the first chat server and a Postgres with every
+# migration of the kernel, through the app's routes and its job.
 # Every secret is generated on the runner for this run.
 on:
   push:
@@ -27,10 +30,11 @@ jobs:
   chat-polls:
     name: "Proof: chat polls on a real chat server"
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 95
     env:
-      # The number of cases the spec must collect.
+      # The number of cases each spec must collect.
       PROOF_CASES: "57"
+      PROOF_ACTION_CASES: "12"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -81,6 +85,57 @@ jobs:
       - name: Every case was collected, ran and passed
         if: ${{ !cancelled() }}
         run: node gremion-ui/tests/proof/chat-polls-count.mjs "$RUNNER_TEMP/proof.json" "$PROOF_CASES"
+
+      # The database of the second spec, made the way ci.yml makes the one of its browser tests: the
+      # control database, the role a migration asks for, then the harness tenant with every migration.
+      - name: "App database: start and migrate"
+        id: appdb
+        if: ${{ !cancelled() }}
+        timeout-minutes: 7
+        run: |
+          password="$(openssl rand -hex 24)"
+          echo "::add-mask::$password"
+          docker run -d --name proof-appdb -e POSTGRES_USER=gremion_test -e POSTGRES_PASSWORD="$password" \
+            -e POSTGRES_DB=gremion -p 127.0.0.1:5440:5432 \
+            postgres:18-alpine@sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873 >/dev/null
+          export PGPASSWORD="$password" PGHOST=127.0.0.1 PGPORT=5440 PGUSER=gremion_test
+          # The image restarts its server once after the first start: three answers in a row.
+          ready=0
+          for _ in $(seq 1 90); do
+            if psql -d gremion -tAc 'SELECT 1' >/dev/null 2>&1; then ready=$((ready + 1)); else ready=0; fi
+            [ "$ready" -ge 3 ] && break
+            sleep 1
+          done
+          [ "$ready" -ge 3 ] || { echo "::error::the app database did not answer"; exit 1; }
+          psql -d postgres -c 'CREATE DATABASE control'
+          psql -d gremion -c "CREATE ROLE gremion_public_reader LOGIN PASSWORD '$(openssl rand -hex 16)'"
+          {
+            echo "DATABASE_URL=postgres://gremion_test:$password@127.0.0.1:5440/gremion"
+            echo "CONTROL_DATABASE_URL=postgres://gremion_test:$password@127.0.0.1:5440/control"
+            echo "GREMION_PRODUCTION_STACK=none"
+            echo "GREMION_DISABLE_SEEDS=true"
+            echo "TENANT_DATA_ROOT=$GITHUB_WORKSPACE/gremion-ui/tests/integration/fixtures/tenant-data"
+            echo "KEYCLOAK_ADMIN_CLIENT_SECRET=test-kc-admin-secret"
+            echo "AUTH_KEYCLOAK_SECRET=test-ui-client-secret"
+          } >> "$GITHUB_ENV"
+
+      - name: "App database: every migration"
+        if: ${{ !cancelled() && steps.appdb.outcome == 'success' }}
+        timeout-minutes: 7
+        working-directory: gremion-ui
+        run: pnpm migrate:test-fixture
+
+      - name: Run the proof of the poll actions
+        if: ${{ !cancelled() }}
+        timeout-minutes: 12
+        working-directory: gremion-ui
+        run: >-
+          pnpm exec vitest run --config vitest.proof-chat-poll-actions.config.ts
+          --reporter=default --reporter=json --outputFile="$RUNNER_TEMP/proof-actions.json"
+
+      - name: Every case of the poll actions was collected, ran and passed
+        if: ${{ !cancelled() }}
+        run: node gremion-ui/tests/proof/chat-polls-count.mjs "$RUNNER_TEMP/proof-actions.json" "$PROOF_ACTION_CASES"
 
       - name: Collect the logs of the containers
         if: ${{ failure() || cancelled() }}
