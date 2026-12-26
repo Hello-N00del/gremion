@@ -318,6 +318,22 @@ env_key_of() { sed -n "s/^$2=//p" "${POOLED_OUT}/env/$1.env" | tr -d '"'; }
     [ "$(env_key_of app-blue COMPOSE_PROFILES)" = production ]
 }
 
+@test "render-env: POOLED_AUDIT beside POOLED_CUSTOMER keeps the customer's module servers and passes the rendered database logins on" {
+    skip_if_mail_api_port_taken
+    # module_pg_keys stands in for the customer render (gremion-init-secrets takes minutes): it names users too
+    run bash -c 'set -euo pipefail; . "$1"
+        module_pg_keys() { local id; for id in BOARD CALENDAR CONTENT FINANCE HANDOVER NEWSLETTER VAULT; do
+            printf "%s_PG_USER=user-%s\n%s_PG_PASSWORD=pw-%s\n" "$id" "$id" "$id" "$id"; done; }
+        POOLED_CUSTOMER=1 POOLED_AUDIT=1 PROOF_HOST_GATEWAY_IP=127.0.0.1 phase_render_env' _ "$PROOF"
+    [ "$status" -eq 0 ] || { echo "$output" >&2; return 1; }
+    [ "$(env_key_of state COMPOSE_PROFILES)" = production,calendar,vault,content,newsletter ]
+    local id
+    for id in CALENDAR CONTENT NEWSLETTER; do
+        [ "$(env_key_of app-green "${id}_PG_USER")" = "user-${id}" ]
+        [ "$(env_key_of app-green "${id}_PG_PASSWORD")" = "pw-${id}" ]
+    done
+}
+
 @test "render-env: without POOLED_AUDIT no service secret, no module password in an app env and no further module server" {
     run bash "$PROOF" render-env
     [ "$status" -eq 0 ]
