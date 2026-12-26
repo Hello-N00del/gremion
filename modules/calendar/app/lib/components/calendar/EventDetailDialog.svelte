@@ -69,7 +69,8 @@
     deleteError = ''
     try {
       const res = await fetch(`/api/calendar/events/${event.id}`, { method: 'DELETE' })
-      if (!res.ok) {
+      // 404: the event is already gone, so the list is reloaded as after a delete.
+      if (!res.ok && res.status !== 404) {
         deleteError = $t('calendar.eventWasNotDeleted2')
         return
       }

@@ -55,14 +55,14 @@ beforeEach(async () => {
   customerId = (await resetRosterWorld()).customerId
   await grantAppRole()
   const sql = getDb()
-  await sql`TRUNCATE erasure_report, provisioning_member_ops, governance_membership_record, rights_shadow_log, member_invite CASCADE`
+  await sql`TRUNCATE erasure_report, provisioning_member_ops, governance_membership_record, rights_shadow_log, member_invite, poll_action CASCADE`
   vi.spyOn(console, 'error').mockImplementation(() => {})
 }, 120_000)
 
 afterAll(async () => {
   await clearLegacyRoster()
   const sql = getDb()
-  await sql`TRUNCATE erasure_report, provisioning_member_ops, governance_membership_record, rights_shadow_log, member_invite CASCADE`
+  await sql`TRUNCATE erasure_report, provisioning_member_ops, governance_membership_record, rights_shadow_log, member_invite, poll_action CASCADE`
   await sql.unsafe(`DROP OWNED BY ${ROLE}; DROP ROLE ${ROLE}`)
 })
 
@@ -212,6 +212,33 @@ describe('erasure with the roster in the kernel model', () => {
     expect(await sql`SELECT started_by FROM roster_cutover_run`).toEqual([{ started_by: 'erased' }])
     // the own invitation is gone with its basis; the one the person made keeps the kind of the basis and loses the free text
     expect(await sql`SELECT kc_user_id, invited_by, basis FROM member_invite`).toEqual([{ kc_user_id: w.other, invited_by: NIL, basis: { kind: 'decision' } }])
+  })
+
+  it('takes the creator and the typed text out of the chat polls that still wait to act, and out of no other', async () => {
+    const w = await world()
+    await flip(w.other)
+    const sql = getDb()
+    const plan = { kind: 'meeting', title: 'Haushaltsrunde', place: 'Raum 1', minutes: 60, starts: { '1': '2027-01-12T17:00:00Z' } }
+    for (const [event, creator] of [['$own', w.sub], ['$other', w.other]] as const) {
+      await sql`INSERT INTO poll_action (room_id, event_id, unit_id, created_by, kind, plan, run_at)
+                VALUES ('!erasure:matrix.test', ${event}, ${w.unit1}, ${creator}, 'meeting', ${sql.json(plan)}, now() + interval '1 day')`
+    }
+
+    expect(await erase(w.sub)).toMatchObject({ status: 'erased', counts: { poll_action: 1 } })
+
+    expect(await sql`SELECT event_id, created_by, plan FROM poll_action ORDER BY event_id`).toEqual([
+      { event_id: '$other', created_by: w.other, plan },
+      { event_id: '$own', created_by: null, plan: { ...plan, title: '', place: '' } },
+    ])
+  })
+
+  it('the tenant holds data of a person whose only trace is a waiting chat poll', async () => {
+    const stranger = randomUUID()
+    expect(await tenantHoldsSubjectData(hookDb(), customerId, stranger)).toBe(false)
+    await getDb()`INSERT INTO poll_action (room_id, event_id, unit_id, created_by, kind, run_at)
+                  VALUES ('!erasure:matrix.test', '$only', ${randomUUID()}, ${stranger}, 'meeting', now() + interval '1 day')`
+
+    expect(await tenantHoldsSubjectData(hookDb(), customerId, stranger)).toBe(true)
   })
 
   it('a second run changes nothing', async () => {

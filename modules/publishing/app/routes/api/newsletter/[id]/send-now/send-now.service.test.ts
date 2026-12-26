@@ -78,7 +78,7 @@ let server: Server
 let port: number
 // Maps "METHOD url-prefix" → response. Matched by longest prefix.
 let routes: Map<string, LeafRoute>
-const requests: Array<{ method: string; url: string }> = []
+const requests: Array<{ method: string; url: string; body: string }> = []
 
 function setRoute(method: string, urlPrefix: string, status: number, body: unknown) {
   routes.set(`${method} ${urlPrefix}`, { status, body })
@@ -99,12 +99,14 @@ function matchRoute(method: string, url: string): LeafRoute | undefined {
 
 beforeAll(async () => {
   server = createServer((req: IncomingMessage, res: ServerResponse) => {
-    // Drain the body (the route POSTs JSON).
-    req.on('data', () => {})
+    // Keep the body: the send names the person who asked for it.
+    let body = ''
+    req.setEncoding('utf8')
+    req.on('data', (chunk: string) => (body += chunk))
     req.on('end', () => {
       const method = req.method ?? 'GET'
       const url = req.url ?? '/'
-      requests.push({ method, url })
+      requests.push({ method, url, body })
       const route = matchRoute(method, url) ?? { status: 404, body: { success: false, error: 'no stub route' } }
       res.writeHead(route.status, { 'content-type': 'application/json' })
       res.end(JSON.stringify(route.body))
@@ -163,6 +165,15 @@ describe('POST /api/newsletter/[id]/send-now — NEWSLETTER_BACKEND=service (F-C
     // Audit recorded on the accepted send (leaf audit endpoint + postgres dual-write).
     expect(requests.some((r) => r.method === 'POST' && r.url === '/api/v1/newsletters/5/audit')).toBe(true)
     expect(writeAuditEntryMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('the send request to the leaf names the signed-in person', async () => {
+    setRoute('POST', '/api/v1/newsletters/5/send', 202, { success: true, data: {} })
+
+    await callPost('5', { ...ADMIN_USER, id: 'the-person-signed-in' })
+
+    const send = requests.find((r) => r.method === 'POST' && r.url === '/api/v1/newsletters/5/send')
+    expect(JSON.parse(send?.body || 'null')).toEqual({ actor: 'the-person-signed-in' })
   })
 
   it('already-sending: leaf POST /send → 409 → route returns 409 (same body as sqlite), NO 500/throw', async () => {

@@ -51,12 +51,19 @@
     apexNote?: string | null;
   } = $props();
 
-  // On the public portal every nav link is an in-page anchor on the portal
-  // root, so "active" simply means we are on the landing page. `currentPath` is
-  // `$page.url.pathname`, which INCLUDES the base path, so compare against the
-  // base itself rather than a bare '/' (under BASE_PATH=/portal the portal root
-  // is `/portal`, and a proxy may or may not append the trailing slash).
-  const onLanding = $derived(currentPath === base || currentPath === `${base}/`);
+  // A link is current when it leads to the open page. Its href is relative to
+  // that page when rendered on the server, and so is `base`, so the href is
+  // resolved against the current path before the two are compared. A link with
+  // an anchor points into the start page; "Übersicht" alone stands for it.
+  // `currentPath` is `$page.url.pathname`, which includes the base path.
+  const trim = (path: string) => path.replace(/\/$/, '');
+  function isCurrent(href: string): boolean {
+    if (href.includes('#') && !href.endsWith('#übersicht')) return false;
+    // Appended to the origin, not resolved against it: a path that starts with
+    // two slashes would otherwise be read as a host name.
+    const { pathname } = new URL(href, `http://localhost${currentPath}`);
+    return trim(pathname) === trim(currentPath);
+  }
 </script>
 
 <!-- ── Apex strip (v12) ──────────────────────────────────────────────────────
@@ -99,14 +106,17 @@
        ~330px). So there the row becomes a one-cell grid: the pill sits at the
        top right, on the mark's row, and the name wraps beneath the mark at the
        full row width, in 15px type with tight leading and balanced lines, so
-       it fits two lines untruncated. -->
-  <div class="mx-auto flex max-w-7xl items-center gap-3 px-5 py-4 max-sm:grid sm:gap-4 md:gap-8 lg:py-5">
+       it fits two lines untruncated.
+       Below `md` the menu takes a row of its own under the brand and the pill
+       and wraps there; it needs no script. It stays between them in the source,
+       which is its place from `md` up. -->
+  <div class="mx-auto flex max-w-7xl items-center gap-3 px-5 py-4 max-md:flex-wrap max-sm:grid sm:gap-4 md:gap-8 lg:py-5">
 
     <!-- Brand mark + institution -->
     <a
       href="{base}/"
       class="flex min-w-0 shrink items-center gap-3 max-sm:col-start-1 max-sm:row-start-1 max-sm:flex-wrap
-             max-sm:content-start max-sm:gap-y-2 md:shrink-0"
+             max-sm:content-start max-sm:gap-y-2 sm:max-md:flex-1 md:shrink-0"
       aria-label="Startseite"
     >
       <span
@@ -144,14 +154,17 @@
 
     <!-- Primary nav -->
     {#if navLinks.length > 0}
-      <nav aria-label="Hauptnavigation" class="ml-auto hidden md:block">
-        <ul class="flex items-center gap-6 text-[14px]">
+      <nav
+        aria-label="Hauptnavigation"
+        class="max-md:order-last max-md:basis-full max-sm:col-start-1 max-sm:row-start-2 md:ml-auto"
+      >
+        <ul class="flex flex-wrap items-center gap-x-6 gap-y-1 text-[14px]">
           {#each navLinks as link (link.href)}
-            {@const active = onLanding && link.href.endsWith('#übersicht')}
+            {@const active = isCurrent(link.href)}
             <li>
               <a
                 href={link.href}
-                class="relative py-1.5 text-ink-2 transition-colors hover:text-ink
+                class="relative py-1.5 text-ink-2 transition-colors hover:text-ink max-md:inline-block
                        {active ? 'font-medium text-ink' : ''}"
                 aria-current={active ? 'page' : undefined}
               >

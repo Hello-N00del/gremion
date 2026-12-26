@@ -361,13 +361,15 @@ export class ServiceNewsletterClient implements NewsletterBackendPort {
 
   async dispatchNow(
     newsletterId: number,
-    _actorSub: string,
+    actorSub: string,
     _groupMemberFetcher: GroupMemberFetcher
   ): Promise<void> {
-    // The leaf service owns dispatch internally. We trigger it via POST .../send.
-    // actorSub and groupMemberFetcher are managed by the leaf; the kernel only
-    // signals intent.
-    await this.leafFetch('POST', `/api/v1/newsletters/${newsletterId}/send`, {})
+    // The leaf service owns dispatch internally. We trigger it via POST .../send,
+    // naming who asked for it; the leaf records that on the send's outcome event.
+    // The leaf resolves group members itself, so the fetcher is not used here.
+    await this.leafFetch('POST', `/api/v1/newsletters/${newsletterId}/send`, {
+      actor: actorSub,
+    })
   }
 
   // ── Delivery ledger — NOT exposed by service ──────────────────────────────

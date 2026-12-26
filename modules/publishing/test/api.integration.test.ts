@@ -501,6 +501,22 @@ describe('POST /api/v1/newsletters/:id/schedule', () => {
     expect((r.body as { data: { status: string } }).data.status).toBe('scheduled')
   })
 
+  it('returns 409 for a newsletter that is being sent, and leaves it as it is', async () => {
+    const c = await callServer(server, 'POST', '/api/v1/newsletters', guardHeaders(T1), NL_BODY)
+    const id = (c.body as { data: { id: number } }).data.id
+    await claimNewsletterForSending(sql1, id)
+    const r = await callServer(
+      server,
+      'POST',
+      `/api/v1/newsletters/${id}/schedule`,
+      guardHeaders(T1),
+      { scheduled_at: new Date(Date.now() + 3600_000).toISOString() },
+    )
+    expect(r.status).toBe(409)
+    const after = await callServer(server, 'GET', `/api/v1/newsletters/${id}`, guardHeaders(T1))
+    expect((after.body as { data: { status: string } }).data.status).toBe('sending')
+  })
+
   it('returns 400 on invalid datetime', async () => {
     const c = await callServer(server, 'POST', '/api/v1/newsletters', guardHeaders(T1), NL_BODY)
     const id = (c.body as { data: { id: number } }).data.id

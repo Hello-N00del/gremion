@@ -24,6 +24,7 @@ export {
   getNewsletterRecipients,
   getScheduledDueNewsletters,
   claimNewsletterForSending,
+  scheduleNewsletter,
   resetStuckSending,
   countNewsletterRecipients,
 } from './newsletters.js'
