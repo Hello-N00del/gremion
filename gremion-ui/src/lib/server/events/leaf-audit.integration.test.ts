@@ -146,6 +146,23 @@ describe('takeLeafAuditRow against the database', () => {
     expect(await stored()).toHaveLength(1)
   }, 20_000)
 
+  it('a write that waits for a lock goes through when the lock is released before the limit', async () => {
+    const r = row('event.created', { eventDbId: EVENT })
+    const unlock = await lockAuditLog()
+    let write: Promise<number>
+    try {
+      write = takeLeafAuditRow('calendar', CUSTOMER, r)
+      await expect
+        .poll(async () => (await getDb()<{ n: number }[]>`SELECT count(*)::int AS n FROM pg_locks WHERE NOT granted`)[0]!.n, { interval: 20 })
+        .toBeGreaterThan(0)
+    } finally {
+      await unlock()
+    }
+    expect(await write).toBe(200)
+    expect(await consumed()).toBe(1)
+    expect(await stored()).toHaveLength(1)
+  }, 20_000)
+
   it('the statement limit ends a write that stays in one statement and keeps nothing', async () => {
     await getDb().unsafe(`CREATE OR REPLACE FUNCTION leaf_audit_test_fault() RETURNS trigger LANGUAGE plpgsql
       AS $$ BEGIN PERFORM pg_sleep(8); RETURN NEW; END $$`)

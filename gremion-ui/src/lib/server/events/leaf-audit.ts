@@ -67,16 +67,19 @@ const ORIGINS = new Map<unknown, string>([['scheduler', 'by_schedule'], ['system
 
 /** The duplicate guard (event_consumption) is purged after 7 days; an older row is also looked up in audit_log. */
 const LOOK_BACK_AFTER_MS = 6 * 24 * 60 * 60 * 1000
+/** An entry is made after its row, but by another database's clock: the look-up starts this long before the row. */
+const CLOCK_MARGIN_MS = 24 * 60 * 60 * 1000
 
 /**
- * The time limits of each statement of the write. The sender waits 5 seconds for an answer, and the write has at most
- * three statements that can wait (guard, look-up of an old row, entry). A statement over a limit fails, the
- * transaction keeps nothing and the answer is 503. They do not end the read of the scope before the write (a
- * transaction of its own), the wait for a connection, or a connection that is dead. The report of takeLeafAuditRow
- * covers those.
+ * The time limits of each statement of the write, and of the read of the scope before it (a transaction of its
+ * own). The sender waits 5 seconds for an answer: the read has one statement that can wait, the write at most
+ * three (guard, look-up of an old row, entry). A statement over a limit fails, the transaction keeps nothing and
+ * the answer is 503. The limits do not end the wait for a connection, or a connection that is dead; the report of
+ * takeLeafAuditRow covers those.
  */
 const LOCK_LIMIT = '1000ms'
 const STATEMENT_LIMIT = '1250ms'
+const SCOPE_LIMITS = { lock: '500ms', statement: '1000ms' }
 
 function idOf(value: unknown): string | null {
   if (typeof value !== 'string' && typeof value !== 'number') return null
@@ -102,7 +105,7 @@ async function write(leaf: Leaf, row: Row, { field, result, idKeys }: Kind): Pro
   const person = typeof actor === 'string' && UUID.test(actor) ? actor : null
   const [objectKey, ...otherKeys] = idKeys
 
-  const scopeId = (leaf === 'calendar' ? oneCommittee(payload.committeeIds) : null) ?? (await customerScopeId())
+  const scopeId = (leaf === 'calendar' ? oneCommittee(payload.committeeIds) : null) ?? (await customerScopeId(SCOPE_LIMITS))
   const newValue = auditValue({
     scopeId,
     parts: [
@@ -122,7 +125,11 @@ async function write(leaf: Leaf, row: Row, { field, result, idKeys }: Kind): Pro
       ON CONFLICT (consumer, event_id) DO NOTHING RETURNING event_id`
     if (fresh.length === 0) return
     if (Date.now() - changedAt > LOOK_BACK_AFTER_MS) {
-      const written = await tx`SELECT 1 AS one FROM audit_log WHERE field = ${field} AND correlation_id = ${rowId} LIMIT 1`
+      // Bounded by the time the entry can have been made: the index (field, created_at) of migration 0024.
+      const written = await tx`
+        SELECT 1 AS one FROM audit_log
+         WHERE field = ${field} AND created_at >= ${new Date(changedAt - CLOCK_MARGIN_MS)} AND correlation_id = ${rowId}
+         LIMIT 1`
       if (written.length > 0) return
     }
     await tx`
