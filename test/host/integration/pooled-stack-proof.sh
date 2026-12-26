@@ -69,6 +69,11 @@
 # mail server carries a self-signed certificate for mail.<PLATFORM_DOMAIN>
 # instead of the [acme] block, and Keycloak's truststore names it.
 #
+# POOLED_AUDIT=1 (audit-delivery-proof.sh): render-env adds the calendar, content
+# and newsletter module servers to the state profiles, and to both app env files
+# those services' database passwords and one internal secret each. The services
+# themselves stay out of app-up: the audit proof starts them.
+#
 # RUN AS ROOT ON LINUX (like production: gremion-tenant's require_root). The
 # containers write their secrets into the bind-mounted scratch root as their
 # own uid; a non-root invoker then cannot read, replace or remove them. Run it
@@ -433,6 +438,17 @@ phase_render_env() {
     [[ "${POOLED_CUSTOMER:-0}" == 1 ]] && profiles="production,calendar,vault"
     local mod_keys
     mod_keys="$(module_pg_keys)" || exit $?
+    # POOLED_AUDIT: the servers of the three modules whose services deliver audit entries, and for the app
+    # colours what those services need. One secret per service for both colours; the passwords are the ones
+    # their database servers get above.
+    local leaf_keys=""
+    if [[ "${POOLED_AUDIT:-0}" == 1 ]]; then
+        [[ "$profiles" == *calendar* ]] || profiles+=",calendar"
+        profiles+=",content,newsletter"
+        leaf_keys="$(grep -E '^(CALENDAR|CONTENT|NEWSLETTER)_PG_(USER|PASSWORD)=' <<< "$mod_keys")"
+        local id
+        for id in CALENDAR CONTENT NEWSLETTER; do leaf_keys+=$'\n'"INTERNAL_${id}_SECRET=$(gen)"; done
+    fi
     local head; head="$(head_now)"
     # #50: an unpinned scratch run is the drift the pin exists to stop, so an
     # unreadable HEAD is fatal; POOLED_NO_HEAD_PIN=1 is the explicit opt-out
@@ -527,6 +543,7 @@ UI_ENABLEMENT_DB_USER=gremion_ui_enablement
 UI_ENABLEMENT_DB_PASSWORD=${pw_enable}
 GREMION_MIGRATION_DUMP_DIR=${SROOT_H}/migration-dumps
 EOF
+        [[ -z "$leaf_keys" ]] || printf '%s\n' "$leaf_keys" >> "$ENV_DIR/app-${c}.env"
     done
     cat > "$ENV_DIR/ops.env" <<EOF
 STACK=${STACK}

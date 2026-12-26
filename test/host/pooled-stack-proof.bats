@@ -295,6 +295,38 @@ assert_env_files_resolve() {
     [[ "$output" == ";|docker-compose.yml;"*";Z:${POOLED_OUT}/state.proof.yml" ]]
 }
 
+# ── render-env: what the audit delivery proof needs (POOLED_AUDIT) ───────────
+# One value of each service secret for both colours (the app of a colour checks the secret its own service sends),
+# and the database passwords the three services connect with, the same as their servers get from state.env.
+env_key_of() { sed -n "s/^$2=//p" "${POOLED_OUT}/env/$1.env" | tr -d '"'; }
+
+@test "render-env: POOLED_AUDIT=1 gives both colours the three service secrets and database passwords, and starts the two other module servers" {
+    POOLED_AUDIT=1 run bash "$PROOF" render-env
+    [ "$status" -eq 0 ]
+    local id blue
+    for id in CALENDAR CONTENT NEWSLETTER; do
+        blue="$(env_key_of app-blue "INTERNAL_${id}_SECRET")"
+        [[ "$blue" =~ ^[0-9a-f]{32}$ ]]
+        [ "$(env_key_of app-green "INTERNAL_${id}_SECRET")" = "$blue" ]
+        [ -n "$(env_key_of state "${id}_PG_PASSWORD")" ]
+        [ "$(env_key_of app-blue "${id}_PG_PASSWORD")" = "$(env_key_of state "${id}_PG_PASSWORD")" ]
+        [ "$(env_key_of app-green "${id}_PG_PASSWORD")" = "$(env_key_of state "${id}_PG_PASSWORD")" ]
+    done
+    [ "$(env_key_of app-blue INTERNAL_CALENDAR_SECRET)" != "$(env_key_of app-blue INTERNAL_CONTENT_SECRET)" ]
+    [ "$(env_key_of state COMPOSE_PROFILES)" = production,calendar,content,newsletter ]
+    # the services stay out of app-up: the proof starts them itself, when their customers are there
+    [ "$(env_key_of app-blue COMPOSE_PROFILES)" = production ]
+}
+
+@test "render-env: without POOLED_AUDIT no service secret, no module password in an app env and no further module server" {
+    run bash "$PROOF" render-env
+    [ "$status" -eq 0 ]
+    [ "$(env_key_of state COMPOSE_PROFILES)" = production ]
+    run grep -nE '^(INTERNAL_(CALENDAR|CONTENT|NEWSLETTER)_SECRET|(CALENDAR|CONTENT|NEWSLETTER)_PG_PASSWORD)=' \
+        "${POOLED_OUT}/env/app-blue.env" "${POOLED_OUT}/env/app-green.env"
+    [ "$status" -eq 1 ]
+}
+
 # ── a failing `compose config` is never silent (TASK-040-FU 2) ────────────────
 # names and counts ran `compose config 2>/dev/null` inside $(...) under
 # pipefail: a render error either exited the proof with status 1 and no word
