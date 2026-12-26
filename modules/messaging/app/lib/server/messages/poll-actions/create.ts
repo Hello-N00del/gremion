@@ -87,7 +87,15 @@ export async function planMeeting(user: SessionUser, roomId: string, choice: Mee
           return undefined
         })
         if (row) return null
-        if (row === null) await takeBack().catch((again: unknown) => console.error('[messages] taking the poll back failed', reason(again)))
+        if (row === null) {
+          try {
+            await takeBack()
+            // The poll is gone: a repeat of this send finds it deleted, so this answer promises none.
+            return refuse(503, 'poll_taken_back')
+          } catch (again) {
+            console.error('[messages] taking the poll back failed', reason(again))
+          }
+        }
         return refuse(503, 'action_failed')
       }
     },

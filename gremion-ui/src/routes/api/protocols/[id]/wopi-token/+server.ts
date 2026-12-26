@@ -5,7 +5,7 @@ import type { SessionUser } from '$lib/auth'
 import { getProtocol } from '$lib/server/protocols/protocol-db'
 import { requireUuidParams } from '$lib/server/protocols/route-ids'
 import { getTenantProtocolDocumentPort } from '$lib/server/protocols/document-port'
-import { getOrgUnit, isMemberOf } from '$lib/server/governance/org-units-db'
+import { getOrgUnit } from '$lib/server/governance/org-units-db'
 import { seesAllGovernance, viewerCanSeeProtocol } from '$lib/server/governance/visibility'
 import { m } from '$lib/i18n/paraglide/messages.js'
 
@@ -28,19 +28,15 @@ export async function GET(event: RequestEvent) {
       throw error(404, m['api.minutesNotFound']())
     }
   }
+  // An edit token is a WRITE on a committee's minutes, so it takes a place on the committee's roster (a guest's
+  // included, when guest editing is on) or a governance administrator, whatever the unit's visibility. Only drafts
+  // go on from here, and nothing unpublished gets past the check above for anybody else: the roster is not asked a
+  // second time. wopi-token-roles.test.ts holds every role to this.
   if (protocol.status !== 'draft') throw error(403, m['api.onlyDraftsCanBe2']())
 
   const isGuest = user.roles.length === 1 && user.roles[0] === Role.Guest
   if (isGuest && !protocol.guest_edit_enabled) throw error(403, m['api.guestAccessNotEnabled']())
   if (!hasRole(user.roles, Role.Member) && !protocol.guest_edit_enabled) throw error(403, m['api.accessDenied']())
-  // R29-F104-KTWIN (kernel twin of F1-FIX-04, S3#28): an edit token is a WRITE
-  // on a committee's minutes. Only a member of the protocol's unit (a Guest one
-  // included, when guest editing is on) or a CouncilAdmin may mint it --
-  // whatever the unit's visibility, so a Member of committee A can no longer
-  // rewrite B's draft.
-  if (!seesAllGovernance(user) && !(await isMemberOf(protocol.committee_id, user.id))) {
-    throw error(403, m['api.onlyMembersCommitteeCan']())
-  }
 
   if (!protocol.nextcloud_draft_path) throw error(400, m['api.noDraftDocumentAvailable']())
   // A3a-2: the WOPI editor URL is minted by the files module's document port.

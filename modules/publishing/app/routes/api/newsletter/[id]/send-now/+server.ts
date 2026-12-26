@@ -2,7 +2,8 @@ import { json } from '@sveltejs/kit'
 import type { RequestHandler } from './$types'
 import { hasRole, Role } from '$lib/auth'
 import { resolveNewsletterBackendOr503 } from '$lib/server/newsletter/backend/resolve'
-import { NewsletterServiceError } from '$lib/server/newsletter/backend/service-client'
+import { NewsletterNoAnswerError, NewsletterServiceError } from '$lib/server/newsletter/backend/service-client'
+import { outcomeUnknown, statusAfterRefusal } from '$lib/server/newsletter/service-answers'
 import { getKeycloakAdminClient } from '$lib/server/keycloak-admin'
 import { requireNewsletterSendNowRateLimit } from '$lib/server/rate-limit'
 import { writeAuditEntry } from '$lib/server/audit-db'
@@ -94,7 +95,7 @@ export const POST: RequestHandler = async ({ params, locals }) => {
       if (err instanceof NewsletterServiceError) {
         if (err.status === 409) {
           // Sent, taken back or moved since it was read above: name the status it has now.
-          const status = (await backend.getNewsletter(id))?.status ?? newsletter.status
+          const status = await statusAfterRefusal(backend, id, newsletter.status)
           return json(
             { success: false, error: `Cannot send newsletter with status '${status}'`, newsletter_status: status },
             { status: 409 }
@@ -104,9 +105,11 @@ export const POST: RequestHandler = async ({ params, locals }) => {
           return json({ success: false, error: 'Not found' }, { status: 404 })
         }
       }
+      // Too late is not refused: the leaf may still be sending, so the person looks before trying again.
+      if (err instanceof NewsletterNoAnswerError) return outcomeUnknown('send now', id, err)
+      console.error('[newsletter:send-now] service dispatch failed', { id, err })
       // Any other failure is a genuine error reaching the leaf — surface 503 so
       // the client can retry, rather than an uncaught 500.
-      console.error('[newsletter:send-now] service dispatch failed', { id, err })
       return json({ success: false, error: 'Newsletter backend unavailable' }, { status: 503 })
     }
 

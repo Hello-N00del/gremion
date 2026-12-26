@@ -68,6 +68,10 @@ sends only what is still scheduled and due at the moment it starts. In the app b
 `POST /api/newsletter/[id]/schedule`, where `scheduled_at: null` takes the newsletter back, with
 the same rights as scheduling.
 
+The app waits 5 seconds for the service. Where a send, a new time or a take-back is not answered in
+that time, it may still happen: the app answers 503 with `outcome_unknown: true`, and the page says
+that the outcome is not known and to reload it and check status and time before repeating.
+
 ## Migrations
 
 One database per tenant (`newsletter_<slug>`, with a control database `newsletter_control`
