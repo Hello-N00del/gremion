@@ -254,6 +254,23 @@ judge() { sourced 'judge_entries "'"$T"'/expected" "'"$T"'/actual" "${KNOWN_FILE
     [ "$(grep -c 'INSERT INTO outbox' "$T/docker.log")" -eq 3 ]
 }
 
+@test "a read of the app counts only when the answer is the route's own, which comes after its database query" {
+    echo 'PLATFORM_DOMAIN=proof.test' > "$T/state.env"
+    local stub='req() { REQ_STATUS=404; REQ_BODY="$BODY"; }; app_read blue x; echo "status=$REQ_STATUS"'
+    local body
+    for body in '{"message":"PDF not available"}' '{"message":"PDF nicht verfügbar","errId":"e"}'; do
+        BODY="$body" POOLED_ENV_DIR="$T" sourced "$stub"
+        [ "$status" -eq 0 ]
+        [[ "$output" == *"status=404" ]] || { echo "$body: $output"; return 1; }
+    done
+    # the same status from somewhere before the route: an unknown host, an unknown path, a module gate
+    for body in 'Not Found' '{"message":"Not found"}' ''; do
+        BODY="$body" POOLED_ENV_DIR="$T" sourced "$stub"
+        [ "$status" -eq 0 ]
+        [[ "$output" != *"status=404" ]] || { echo "counted: $body"; return 1; }
+    done
+}
+
 @test "the request helper does what the proof relies on (node --test)" {
     command -v node >/dev/null || skip "node not on PATH"
     run node --test "$REPO_ROOT/test/host/fixtures/audit-delivery/request.test.mjs"

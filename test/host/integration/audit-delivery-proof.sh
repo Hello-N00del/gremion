@@ -201,11 +201,15 @@ leaf_call() { # <colour> <service> <x|y> <method> <path> [actor] [body]
     req "$c" "$method" "http://${leaf}-service-${c}:8080${path}" "${parts[@]}"
 }
 # A read of the app that needs no sign-in and looks into the customer's database: the public download of minutes
-# that do not exist (404).
+# that do not exist. The route says so only after its query found none; a 404 with any other words came from before
+# the route (an unknown host or path, a module switched off) and is not counted.
 app_read() { # <colour> <x|y>
     local host; host="$(host_of "$(slug_of "$2")")"
-    req "$1" GET "http://127.0.0.1:3000/api/public/protocols/$(uuid_new)/pdf" \
+    req "$1" GET "http://127.0.0.1:3000/api/public/protocols/$(uuid_new)/pdf" "H:accept=application/json" \
         "H:host=${host}" "H:x-forwarded-host=${host}" "S:x-proxy-trust=TENANT_PROXY_SHARED_SECRET"
+    if [[ "$REQ_STATUS" == 404 && "$REQ_BODY" != *"PDF not available"* && "$REQ_BODY" != *"PDF nicht verfügbar"* ]]; then
+        REQ_STATUS=404-not-the-route
+    fi
 }
 until_status() { # <wanted> <seconds> <what> <command...> -- the command sets REQ_STATUS
     local want="$1" max="$2" what="$3" t0=$SECONDS; shift 3
