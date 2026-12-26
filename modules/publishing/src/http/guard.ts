@@ -102,6 +102,8 @@ export function checkGuard(input: GuardInput): GuardResult {
   // headers are the whole tenant contract.
   // x-actor-sub: whom the app says the request is for, to record with a change. It grants nothing, and a missing or
   // unreadable value means nobody is known, never a refusal. A person's id: it goes into no log line and no answer.
+  // Nothing in this service reads `actor` yet: what it queues for the audit log is about a send, and that takes its
+  // actor from the send itself (dispatch.ts). The guard reads the header as the calendar and content guards do.
   const sub = headers['x-actor-sub']
   const actor = sub && ACTOR_PATTERN.test(sub) ? sub : null
 
