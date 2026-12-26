@@ -375,7 +375,7 @@ ACTIVE_NOTE='the customer was already active, so its user management was not cha
 # router. A request without one runs no such step (the order test at the head of this file pins that).
 
 TREE='{"start":null,"units":[{"name":"Stadtrat","kind":"council","parent":null}],"offices":[]}'
-SKIPPED_NOTE='the customer has been live, so the units and offices of this request were not checked or written; compare them in the app.'
+SKIPPED_NOTE='the customer has been live, so this run did not check or write the units and offices of the request; compare them in the app.'
 KEPT_EXTRA='the units and offices of this request were not written: the customer already holds others that do not match it (unit_extra). Set up the structure in the app.'
 
 # queue_with_structure -- a create whose verified args carry a tree, as request-verify prints it

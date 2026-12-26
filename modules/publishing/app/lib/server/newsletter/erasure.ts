@@ -21,8 +21,9 @@
 //            scheduler's weekly purge; those of a newsletter never marked sent stay).
 //            Nothing removes the other rows yet. Named residual until the leaf offers
 //            an erase endpoint.
-//   kept     (d) outbox.payload: a send's outcome event names the account id of whoever started it
-//            (`actor`). The row stays after it was delivered; nothing removes delivered rows yet.
+//   kept     (d) the leaf's outbox: as `actor`, the id of the person a send was made
+//            for (for the audit log). A delivered row is removed 7 days after the
+//            send, one still waiting stays until it is delivered.
 //
 // If the subject's Keycloak account is gone the address cannot be derived and the
 // module reports `skipped` with that reason rather than guess.
@@ -53,7 +54,13 @@ export const PUBLISHING_RESIDUALS: readonly ErasureResidual[] = [
   { table: 'deliveries', column: 'email', rows: null, reason: `${KEPT}; delivery evidence (RC-NWS-ISSUE, RC-MAIL-EVID)` },
   { table: 'newsletter_audit', column: 'actor_sub', rows: null, reason: `${KEPT}; delivery evidence (RC-MAIL-EVID)` },
   { table: 'newsletters', column: 'created_by', rows: null, reason: `${KEPT}; authorship of newsletters the subject wrote` },
-  { table: 'outbox', column: 'payload', rows: null, reason: 'newsletter leaf database: not reachable through the leaf HTTP surface (no erase endpoint); the account id of whoever started a send, kept in that send\'s outbox row until delivered rows are removed, which nothing does yet' },
+  {
+    table: 'outbox',
+    column: 'payload',
+    rows: null,
+    reason:
+      'newsletter leaf database: the id of the person a send was made for, kept for the audit log; a delivered row is removed 7 days after the send, a waiting one once it is delivered and that old',
+  },
 ]
 
 export function createPublishingErasureHook(deps: PublishingErasureDeps): ModuleErasureHook {

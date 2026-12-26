@@ -44,13 +44,13 @@ describe('index.ts store wiring', () => {
   })
 
   it('every scheduler callback takes the existing-only accessor', () => {
-    const scheduler = between('startScheduler({', 'const natsUrl')
+    const scheduler = between('startScheduler({', 'const send = httpAuditPublisher(')
     expect(scheduler).not.toMatch(/\bstoreFor\s*\(/)
     expect(scheduler.match(/await storeForExisting\(tenant\)/g) ?? []).toHaveLength(3)
   })
 
   it("the scheduler's send claims only what is still scheduled and due", () => {
-    const scheduler = between('startScheduler({', 'const natsUrl')
+    const scheduler = between('startScheduler({', 'const relay = startRelayLoop')
     expect(scheduler).toMatch(/await dispatch\([^)]*\{[^}]*onlyIfDue: true/)
   })
 

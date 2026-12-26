@@ -27,13 +27,16 @@ export const SLUG_PATTERN = /^[a-z0-9]([a-z0-9-]{0,28}[a-z0-9])?$/
  */
 export const TENANT_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 
+/** A person's id as the app records it (audit_log.user_id): a lowercase uuid. */
+const ACTOR_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+
 export interface TenantHeaders {
   id: string
   slug: string
 }
 
 export type GuardResult =
-  | { ok: true; tenant: TenantHeaders }
+  | { ok: true; tenant: TenantHeaders; actor: string | null }
   | { ok: false; status: 400 | 403; message: string }
 
 export interface GuardInput {
@@ -91,5 +94,10 @@ export function checkGuard(input: GuardInput): GuardResult {
     return { ok: false, status: 400, message: 'x-tenant-slug must be 1-30 lowercase alphanumerics or hyphens, not starting or ending with a hyphen' }
   }
 
-  return { ok: true, tenant: { id, slug } }
+  // x-actor-sub: whom the app says the request is for, to record with a change. It grants nothing, and a missing or
+  // unreadable value means nobody is known, never a refusal. A person's id: it goes into no log line and no answer.
+  const sub = headers['x-actor-sub']
+  const actor = sub && ACTOR_PATTERN.test(sub) ? sub : null
+
+  return { ok: true, tenant: { id, slug }, actor }
 }

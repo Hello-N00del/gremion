@@ -104,7 +104,7 @@ describe('request-verify of a create with a structure', () => {
     const older: RequestVerbContext = { ...ctx, optEnv: () => undefined }
     expect(await verify({ ...createArgs, structure: nested(null) }, older)).toEqual({
       verdict: 'refused',
-      reason: 'structure refused: the program on the host cannot apply one yet; restart gremion-executor there, then send the request again',
+      reason: 'structure refused: the program on the host cannot apply one yet; update the installed copy of gremion-executor there and restart it, then send the request again',
     })
     expect((await verify(createArgs, older)).verdict).toBe('ok')
   })

@@ -5,7 +5,8 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it, vi } from 'vitest'
 import { moduleUnavailability } from '../module-availability'
-import { CREATE_TIME_CLOSED, createArgs, DENY_REASONS, listModuleChoices, PRINTABLE, PROVEN_MODULES, RESERVED_PLATFORM_LABELS, RESERVED_SLUGS, reservedHostCheck, submitCreate, submitRefusal, SubmitRefused, validateNewCustomer, type Evidence, type NewCustomerInput } from './requests'
+import { DEFAULT_STRUCTURE_KINDS } from '../structure-rules'
+import { CREATE_TIME_CLOSED, createArgs, DENY_REASONS, jsonbTextBytes, MAX_ARGS_BYTES, listModuleChoices, PRINTABLE, PROVEN_MODULES, RESERVED_PLATFORM_LABELS, RESERVED_SLUGS, reservedHostCheck, submitCreate, submitRefusal, SubmitRefused, validateNewCustomer, type Evidence, type NewCustomerInput } from './requests'
 
 const OP = '8d6b9c7e-1f2a-4b3c-9d4e-5f6a7b8c9d0e'
 const KEY = '0192f0c4-0000-7000-8000-00000000000a'
@@ -310,5 +311,59 @@ describe('submitCreate (A3/A4 at unit level): ONE call of plt.submit_provisionin
     } finally {
       spy.mockRestore()
     }
+  })
+})
+
+// The host's own verifier, loaded at run time from the package source: the panel image has no such dependency and its
+// type check must not follow the package's .ts import specifiers.
+const PKG_REQUESTS = join(dirname(fileURLToPath(import.meta.url)), '../../../../../packages/provisioning/src/requests.ts')
+const { verifyRequestArgs } = (await import(/* @vite-ignore */ PKG_REQUESTS)) as {
+  verifyRequestArgs: (
+    e: { kind: string; customerSlug: string; args: unknown; operatorId: string },
+    ctx: { catalogueIds: string[]; disabledIds: string[]; structureContext: () => unknown },
+  ) => { verdict: string; reason?: string; args?: unknown }
+}
+
+describe('createArgs: the committees of a new customer', () => {
+  const structure = {
+    start: null,
+    units: [
+      { name: 'Stadtrat', kind: 'council', parent: null, room: true },
+      { name: 'Bau', kind: 'committee', parent: 0, visibility: 'committee_only' },
+    ],
+    offices: [{ unit: 1, title: 'Leitung', by: 'election' }],
+  }
+
+  it('without them the args are, byte for byte, those of a create without the field', () => {
+    expect(JSON.stringify(createArgs(GOOD))).toBe(
+      '{"slug":"proof-z","host":"rat.proof.example","itAdmin":"it@proof.example","councilAdmin":"rat@proof.example",' +
+        '"brand":{"product":"Rat","orgShort":"MS"},"enable":["calendar","votes"],' +
+        '"dpia":{"calendar":{"requires_dpia":true,"reason_codes":["operator_decision"],"document_ref":"TOM-1"},' +
+        '"votes":{"requires_dpia":false,"reason_codes":["operator_decision"],"document_ref":"TOM-2"}},"bodyName":"Stadtrat"}',
+    )
+  })
+
+  it('with them they travel as the field structure, which the host verifier accepts', () => {
+    const args = createArgs({ ...GOOD, enable: ['messaging'], dpia: {}, structure })
+    expect(args.structure).toEqual(structure)
+    const verdict = verifyRequestArgs(
+      { kind: 'create', customerSlug: GOOD.slug, args, operatorId: OP },
+      { catalogueIds: ['messaging'], disabledIds: [], structureContext: () => ({ kinds: DEFAULT_STRUCTURE_KINDS, messaging: true, files: false }) },
+    )
+    expect(verdict).toMatchObject({ verdict: 'ok', args: { bodyName: 'Stadtrat', structure: { start: null, offices: structure.offices } } })
+  })
+})
+
+describe('jsonbTextBytes: the size as the database counts it', () => {
+  it('counts the space PostgreSQL prints after every colon and comma, and bytes, not characters', () => {
+    const value = { a: 1, b: [true, null, 'ü "x"'], c: {}, d: [] }
+    expect(jsonbTextBytes(value)).toBe(Buffer.byteLength('{"a": 1, "b": [true, null, "ü \\"x\\""], "c": {}, "d": []}', 'utf8'))
+  })
+  it('is held against the cap of the database migration', () => {
+    const sql = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../../../../../packages/tenant-store/src/lifecycle/platform-migrations/0010_plt_request_payload.sql'), 'utf8')
+    expect(sql).toContain(`ELSE ${MAX_ARGS_BYTES} END)`)
+  })
+  it('leaves out what JSON leaves out', () => {
+    expect(jsonbTextBytes({ a: undefined, b: 2 })).toBe('{"b": 2}'.length)
   })
 })
