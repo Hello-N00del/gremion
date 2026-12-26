@@ -106,6 +106,15 @@ describe('takeLeafAuditRow against the database', () => {
     expect(await stored()).toHaveLength(1)
   })
 
+  /** How many sessions wait for a lock on audit_log of this database: pg_locks lists those of the whole server. */
+  const waitingForAuditLog = async () =>
+    (
+      await getDb()<{ n: number }[]>`
+        SELECT count(*)::int AS n FROM pg_locks
+         WHERE NOT granted AND relation = 'audit_log'::regclass
+           AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`
+    )[0]!.n
+
   /** Holds a lock that every insert into audit_log waits for, until the returned function is called. */
   async function lockAuditLog(): Promise<() => Promise<unknown>> {
     let unlock!: () => void
@@ -130,7 +139,7 @@ describe('takeLeafAuditRow against the database', () => {
     try {
       const first = takeLeafAuditRow('calendar', CUSTOMER, r)
       await expect
-        .poll(async () => (await getDb()<{ n: number }[]>`SELECT count(*)::int AS n FROM pg_locks WHERE NOT granted`)[0]!.n, { interval: 20 })
+        .poll(waitingForAuditLog, { interval: 20 })
         .toBeGreaterThan(0)
       expect(await takeLeafAuditRow('content', CUSTOMER, row('publish.succeeded', { postId: EVENT }))).toBe(503)
       // the lock is still held: the write ends by itself
@@ -143,6 +152,23 @@ describe('takeLeafAuditRow against the database', () => {
     // sent again, it is written once
     expect(await takeLeafAuditRow('calendar', CUSTOMER, r)).toBe(200)
     expect(await takeLeafAuditRow('calendar', CUSTOMER, r)).toBe(200)
+    expect(await stored()).toHaveLength(1)
+  }, 20_000)
+
+  it('a write that waits for a lock goes through when the lock is released before the limit', async () => {
+    const r = row('event.created', { eventDbId: EVENT })
+    const unlock = await lockAuditLog()
+    let write: Promise<number>
+    try {
+      write = takeLeafAuditRow('calendar', CUSTOMER, r)
+      await expect
+        .poll(waitingForAuditLog, { interval: 20 })
+        .toBeGreaterThan(0)
+    } finally {
+      await unlock()
+    }
+    expect(await write).toBe(200)
+    expect(await consumed()).toBe(1)
     expect(await stored()).toHaveLength(1)
   }, 20_000)
 

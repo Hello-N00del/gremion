@@ -156,3 +156,26 @@ describe('checkGuard — evaluation order', () => {
     expect(r.status).toBe(403)
   })
 })
+
+describe('checkGuard — x-actor-sub (whom a change is recorded for)', () => {
+  const SUB = '22222222-3333-4444-8555-666666666666'
+  const actorOf = (value: string | undefined) => {
+    const r = checkGuard({ path: '/api/v1/events', headers: headers({ 'x-actor-sub': value }), secret: SECRET })
+    if (!r.ok) throw new Error('refused')
+    return r.actor
+  }
+
+  it('gives the id of the person', () => {
+    expect(actorOf(SUB)).toBe(SUB)
+  })
+
+  it.each([
+    ['missing', undefined],
+    ['empty', ''],
+    ['a name', 'anna'],
+    ['upper case', 'ABCDEF00-2222-4333-8444-555555555555'],
+    ['sent twice', `${SUB}, ${SUB}`],
+  ])('is unknown, not an error, when %s', (_what, value) => {
+    expect(actorOf(value)).toBeNull()
+  })
+})

@@ -28,6 +28,9 @@
     },
     "./content-portal-contract": {
       "import": "./src/content-portal-contract.ts"
+    },
+    "./http-audit-publisher": {
+      "import": "./src/http-audit-publisher.ts"
     }
   },
   "publishConfig": {
@@ -52,6 +55,10 @@
       "./content-portal-contract": {
         "types": "./dist/content-portal-contract.d.ts",
         "import": "./dist/content-portal-contract.js"
+      },
+      "./http-audit-publisher": {
+        "types": "./dist/http-audit-publisher.d.ts",
+        "import": "./dist/http-audit-publisher.js"
       }
     }
   },

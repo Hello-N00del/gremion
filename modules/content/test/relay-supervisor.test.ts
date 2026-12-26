@@ -18,24 +18,21 @@
 //   3. a connect that RESOLVES after stop() is torn down, not left behind;
 //   4. the ladder still backs off along the table and still gives up once;
 //   5. the repoint refusal is still not laddered at all.
+//
+// No index.ts starts it now: the audit relay runs over HTTP. The module is kept until the
+// unused NATS files of the leaves are removed together.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import fs from 'node:fs'
-import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 import {
   createRelaySupervisor,
   BROKER_RETRY_DELAYS_MS,
   MAX_BROKER_START_ATTEMPTS,
 } from '../src/relay-supervisor.ts'
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url))
-const INDEX_TS = path.join(__dirname, '..', 'src', 'index.ts')
-
 /**
  * A broker double plus the leaf's own start/teardown shape: `start` "connects"
  * (opening a broker) and arms the relay interval; `teardown` closes whatever is
- * open. Exactly the two callbacks index.ts passes in.
+ * open.
  */
 function harness(opts: { connectRejects?: () => unknown; connectDelayMs?: number } = {}) {
   const opened: number[] = []
@@ -183,23 +180,5 @@ describe('createRelaySupervisor — the bounded ladder', () => {
     expect(h.supervisor.retryPending()).toBe(false)
     await vi.advanceTimersByTimeAsync(BROKER_RETRY_DELAYS_MS.at(-1)! * 2)
     expect(h.supervisor.attempts()).toBe(1)
-  })
-})
-
-describe('wiring — this leaf actually runs on the supervisor', () => {
-  const source = fs.readFileSync(INDEX_TS, 'utf8')
-
-  it('builds the relay ladder with createRelaySupervisor rather than an inline closure', () => {
-    expect(source).toMatch(/createRelaySupervisor\(/)
-  })
-
-  it('stops it from the shutdown seam, and keeps no retry timer of its own', () => {
-    const at = source.indexOf('createShutdown(')
-    expect(at).toBeGreaterThan(-1)
-    expect(source.slice(at)).toMatch(/relaySupervisor\?\.stop\(\)/)
-    expect(
-      source,
-      'a retry timer main() owns is one the tested seam cannot cancel',
-    ).not.toMatch(/relayRetryTimer/)
   })
 })

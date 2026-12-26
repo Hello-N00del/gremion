@@ -3,11 +3,11 @@
  *
  * Covers:
  *  - enqueueOutbox: tx-co-committed (row visible after commit, not before rollback)
- *  - fetchDueRows: pending + failed-with-due-retry appear; ok + terminal-failed do not
+ *  - fetchDueRows: pending + failed-with-due-retry appear, however old the first failure; ok does not
  *  - markOutboxOk: reset-on-recovery (clears first_failed_at, attempts)
  *  - markOutboxFailed: backoff expression, first_failed_at set on first failure
- *  - drainOutbox: end-to-end publish callback + ok/failed counts
- *  - terminal: row past GIVE_UP_AFTER_SECONDS is NOT returned by fetchDueRows
+ *  - drainOutbox: the three answers of the app, a late failure, the backoff cap
+ *  - the sweep: delivered rows older than 7 days go, every other row stays
  *
  * Fail-closed guard: mirrors store.integration.test.ts pattern (localhost + content_test_ prefix).
  */
@@ -20,7 +20,6 @@ import {
   markOutboxOk,
   markOutboxFailed,
   drainOutbox,
-  GIVE_UP_AFTER_SECONDS,
 } from '../src/outbox.ts'
 import { requireEphemeralTestPgUrl, assertSafeTestEnv } from './support/pg-test-guard.ts'
 
@@ -162,7 +161,7 @@ describe('fetchDueRows', () => {
     })
   })
 
-  it('does NOT return terminal rows (first_failed_at older than GIVE_UP_AFTER_SECONDS)', async () => {
+  it('returns a failed row however long ago it first failed', async () => {
     let id!: string
     await sql.begin(async (tx) => {
       id = await enqueueOutbox(tx as never, 'publish.failed', { n: 4 })
@@ -171,12 +170,12 @@ describe('fetchDueRows', () => {
       UPDATE outbox SET
         status = 'failed',
         next_attempt_at = now() - interval '1 second',
-        first_failed_at = now() - make_interval(secs => ${GIVE_UP_AFTER_SECONDS + 1})
+        first_failed_at = now() - interval '30 days'
       WHERE id = ${id}
     `
     await sql.begin(async (tx) => {
       const rows = await fetchDueRows(tx as never)
-      expect(rows.some((r) => r.id === id)).toBe(false)
+      expect(rows.some((r) => r.id === id)).toBe(true)
     })
   })
 
@@ -271,43 +270,90 @@ describe('markOutboxFailed', () => {
 })
 
 // ── drainOutbox ───────────────────────────────────────────────────────────────
+const TAKEN = { delivery: 'delivered', status: '200' } as const
+const REFUSED = { delivery: 'refused', status: '422' } as const
+const NOT_NOW = { delivery: 'unavailable', status: '503' } as const
+
+const enqueue = (type: Parameters<typeof enqueueOutbox>[1]) =>
+  sql.begin(async (tx) => enqueueOutbox(tx as never, type, { n: 1 }))
+
+const stored = () => sql<{ id: string; status: string; last_error: string | null; attempts: number }[]>`
+  SELECT id, status, last_error, attempts FROM outbox ORDER BY created_at
+`
+
 describe('drainOutbox', () => {
-  it('calls publishFn for each due row and returns ok count', async () => {
-    await sql.begin(async (tx) => {
-      await enqueueOutbox(tx as never, 'publish.succeeded', { a: 1 })
-      await enqueueOutbox(tx as never, 'publish.failed', { b: 2 })
-    })
-    const published: string[] = []
+  it('sends each due row with its own id and marks what was taken', async () => {
+    const first = await enqueue('publish.succeeded')
+    const second = await enqueue('publish.failed')
+    const sent: string[] = []
+
     const result = await drainOutbox(sql, async (row) => {
-      published.push(row.event_type)
+      sent.push(row.id)
+      return TAKEN
     })
-    expect(result.ok).toBe(2)
-    expect(result.failed).toBe(0)
-    expect(published.sort()).toEqual(['publish.failed', 'publish.succeeded'])
-    // Rows must now be marked ok.
-    const rows = await sql<{ status: string }[]>`SELECT status FROM outbox`
-    expect(rows.every((r) => r.status === 'ok')).toBe(true)
+
+    expect(result).toEqual({ ok: 2, failed: 0 })
+    expect(sent).toEqual([first, second])
+    expect((await stored()).map((r) => r.status)).toEqual(['ok', 'ok'])
   })
 
-  it('marks rows failed when publishFn throws, backoff applied', async () => {
-    await sql.begin(async (tx) => {
-      await enqueueOutbox(tx as never, 'publish.succeeded', {})
-    })
-    const result = await drainOutbox(sql, async () => {
-      throw new Error('broker down')
-    })
-    expect(result.ok).toBe(0)
-    expect(result.failed).toBe(1)
-    const rows = await sql<{ status: string; last_error: string; attempts: number }[]>`
-      SELECT status, last_error, attempts FROM outbox
+  it('marks a refused row by the status alone, 5 minutes apart at most, and goes on', async () => {
+    const first = await enqueue('publish.succeeded')
+    await enqueue('publish.failed')
+    await sql`UPDATE outbox SET attempts = 20 WHERE id = ${first}`
+
+    const result = await drainOutbox(sql, async (row) => (row.id === first ? REFUSED : TAKEN))
+
+    expect(result).toEqual({ ok: 1, failed: 1 })
+    const [refused, taken] = await stored()
+    expect(refused).toMatchObject({ status: 'failed', last_error: 'HTTP 422', attempts: 21 })
+    expect(taken!.status).toBe('ok')
+    const [next] = await sql<{ seconds: number }[]>`
+      SELECT extract(epoch FROM next_attempt_at - now())::int AS seconds FROM outbox WHERE id = ${first}
     `
-    expect(rows[0]!.status).toBe('failed')
-    expect(rows[0]!.last_error).toContain('broker down')
-    expect(rows[0]!.attempts).toBe(1)
+    expect(next!.seconds).toBeGreaterThan(240)
+    expect(next!.seconds).toBeLessThanOrEqual(300)
+  })
+
+  it('leaves a row as it is when the app cannot take it, and holds no lock on it during the call', async () => {
+    const id = await enqueue('publish.succeeded')
+
+    const result = await drainOutbox(sql, async () => {
+      // A statement that would wait for a row lock of the pass.
+      await sql`UPDATE outbox SET correlation_id = 'during-the-call' WHERE id = ${id}`
+      return NOT_NOW
+    })
+
+    expect(result).toEqual({ ok: 0, failed: 0 })
+    expect(await stored()).toEqual([{ id, status: 'pending', last_error: null, attempts: 0 }])
+  })
+
+  it('does not reset a row that was delivered while its call ran', async () => {
+    const id = await enqueue('publish.succeeded')
+
+    await drainOutbox(sql, async () => {
+      await markOutboxOk(sql, id)
+      return REFUSED
+    })
+
+    expect(await stored()).toEqual([{ id, status: 'ok', last_error: null, attempts: 0 }])
+  })
+
+  it('removes delivered rows older than 7 days and keeps every row that is not delivered', async () => {
+    const old = await enqueue('publish.succeeded')
+    const young = await enqueue('publish.succeeded')
+    const waiting = await enqueue('publish.failed')
+    const failed = await enqueue('channel.email.sent')
+    await sql`UPDATE outbox SET status = 'ok' WHERE id IN (${old}, ${young})`
+    await sql`UPDATE outbox SET status = 'failed', next_attempt_at = now() + interval '1 hour' WHERE id = ${failed}`
+    await sql`UPDATE outbox SET created_at = now() - interval '8 days' WHERE id <> ${young}`
+
+    await drainOutbox(sql, async () => NOT_NOW)
+
+    expect((await stored()).map((r) => r.id).sort()).toEqual([young, waiting, failed].sort())
   })
 
   it('returns {ok:0, failed:0} when no due rows', async () => {
-    const result = await drainOutbox(sql, async () => {})
-    expect(result).toEqual({ ok: 0, failed: 0 })
+    await expect(drainOutbox(sql, async () => TAKEN)).resolves.toEqual({ ok: 0, failed: 0 })
   })
 })
