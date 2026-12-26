@@ -128,7 +128,8 @@
 #                    stack built at that base (TDD 9).
 #   The five customer-structure phases create a customer WITH committees: the create request carries
 #   `structure` (fixtures/customer-provision/structure-tree.json). Run them in this order, after
-#   customer-create-check (it counts the databases proof-x alone gained); scratch stacks only.
+#   customer-create-check and customer-governance-db (they count the databases of proof-x and proof-y
+#   alone); scratch stacks only.
 #   customer-structure-refuse  a tree with a second top unit (slug proof-t): refused by position, no name
 #                    quoted, and nothing exists
 #   customer-structure-stop    proof-z is requested with the tree (start stura, modules messaging and files)
