@@ -13,6 +13,12 @@ const { leafCallbackClaim, LEAF_CALLBACK_ROUTES } = await import('./leaf-trust')
 
 const NL_SECRET = 'newsletter-secret-32-bytes-of-padxx'
 const CONTENT_SECRET = 'content-secret-32-bytes-of-padxxxx'
+const CALENDAR_SECRET = 'calendar-secret-32-bytes-of-padxxx'
+const SECRETS: Record<string, string> = {
+  INTERNAL_NEWSLETTER_SECRET: NL_SECRET,
+  INTERNAL_CONTENT_SECRET: CONTENT_SECRET,
+  INTERNAL_CALENDAR_SECRET: CALENDAR_SECRET,
+}
 const TENANT = '11111111-2222-4333-8444-555555555555'
 
 function headers(h: Record<string, string>): Headers {
@@ -29,17 +35,16 @@ function leafHeaders(over: Record<string, string> = {}): Headers {
   })
 }
 
-const saved = { nl: process.env.INTERNAL_NEWSLETTER_SECRET, ct: process.env.INTERNAL_CONTENT_SECRET }
+const saved = Object.keys(SECRETS).map((name) => [name, process.env[name]] as const)
 
 beforeEach(() => {
-  process.env.INTERNAL_NEWSLETTER_SECRET = NL_SECRET
-  process.env.INTERNAL_CONTENT_SECRET = CONTENT_SECRET
+  Object.assign(process.env, SECRETS)
 })
 afterEach(() => {
-  if (saved.nl === undefined) delete process.env.INTERNAL_NEWSLETTER_SECRET
-  else process.env.INTERNAL_NEWSLETTER_SECRET = saved.nl
-  if (saved.ct === undefined) delete process.env.INTERNAL_CONTENT_SECRET
-  else process.env.INTERNAL_CONTENT_SECRET = saved.ct
+  for (const [name, value] of saved) {
+    if (value === undefined) delete process.env[name]
+    else process.env[name] = value
+  }
 })
 
 describe('leafCallbackClaim — accepts a proven leaf callback', () => {
@@ -53,8 +58,8 @@ describe('leafCallbackClaim — accepts a proven leaf callback', () => {
 
   it('covers every route in the table, each with ITS OWN secret', () => {
     for (const [route, secretName] of Object.entries(LEAF_CALLBACK_ROUTES)) {
-      const secret = secretName === 'INTERNAL_CONTENT_SECRET' ? CONTENT_SECRET : NL_SECRET
-      expect(leafCallbackClaim(route, leafHeaders({ 'x-internal-auth': secret }))).not.toBeNull()
+      const own = SECRETS[secretName]!
+      expect(leafCallbackClaim(route, leafHeaders({ 'x-internal-auth': own }))).not.toBeNull()
     }
   })
 
@@ -90,6 +95,20 @@ describe('leafCallbackClaim — accepts a proven leaf callback', () => {
     expect(claim?.tenantId).toBe(TENANT)
     expect(claim?.secretName).toBe('INTERNAL_CONTENT_SECRET')
     expect(leafCallbackClaim('/api/internal/content/link-base', leafHeaders())).toBeNull()
+  })
+
+  it('each audit intake path selects its tenant under its own service secret, and under no other', () => {
+    for (const [leaf, secretName] of [
+      ['calendar', 'INTERNAL_CALENDAR_SECRET'],
+      ['content', 'INTERNAL_CONTENT_SECRET'],
+      ['newsletter', 'INTERNAL_NEWSLETTER_SECRET'],
+    ] as const) {
+      const route = `/api/internal/leaf-audit/${leaf}`
+      for (const [name, secret] of Object.entries(SECRETS)) {
+        const claim = leafCallbackClaim(route, leafHeaders({ 'x-internal-auth': secret }))
+        expect(claim?.tenantId, `${leaf} with ${name}`).toBe(name === secretName ? TENANT : undefined)
+      }
+    }
   })
 
   it('tolerates exactly one trailing slash (same route, not a new one)', () => {

@@ -60,7 +60,7 @@ function startTimer(run: () => void, ms: number): ReturnType<typeof setTimeout> 
  * Calls `report` with the seconds passed while something is still running. The returned function ends it.
  * A report that throws is ignored: it runs in a timer, where nothing could catch it.
  */
-function reportWhileRunning(report: (seconds: number) => void): () => void {
+export function reportWhileRunning(report: (seconds: number) => void): () => void {
   let passed = FIRST_TRY_WAIT_MS
   const tick = (): void => {
     timer = startTimer(tick, STILL_RUNNING_EVERY_MS)

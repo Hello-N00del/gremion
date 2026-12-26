@@ -2,6 +2,7 @@ import { json } from '@sveltejs/kit'
 import type { RequestHandler } from './$types'
 import { hasRole, Role } from '$lib/auth'
 import { resolveNewsletterBackendOr503 } from '$lib/server/newsletter/backend/resolve'
+import { NewsletterServiceError } from '$lib/server/newsletter/backend/service-client'
 import { writeAuditEntry } from '$lib/server/audit-db'
 import { z } from 'zod'
 import { parseRouteId } from '$lib/server/newsletter/route-ids'
@@ -34,8 +35,17 @@ export const POST: RequestHandler = async ({ request, params, locals }) => {
   if (!['draft'].includes(newsletter.status)) {
     return json({ success: false, error: `Cannot schedule newsletter with status '${newsletter.status}'` }, { status: 409 })
   }
-  const utc = new Date(parsed.data.scheduled_at).toISOString().replace('T', ' ').replace('Z', '')
-  await backend.updateNewsletter(id, { status: 'scheduled', scheduled_at: utc })
+  const scheduledAt = new Date(parsed.data.scheduled_at).toISOString()
+  // The service takes ISO 8601. The audit entry below keeps its space-separated UTC form.
+  const utc = scheduledAt.replace('T', ' ').replace('Z', '')
+  try {
+    await backend.updateNewsletter(id, { status: 'scheduled', scheduled_at: scheduledAt })
+  } catch (err) {
+    // The service refuses a newsletter that was sent, or is being sent, since it was read above.
+    if (!(err instanceof NewsletterServiceError) || err.status !== 409) throw err
+    const status = (await backend.getNewsletter(id))?.status ?? newsletter.status
+    return json({ success: false, error: `Cannot schedule newsletter with status '${status}'` }, { status: 409 })
+  }
   try {
     await writeAuditEntry({
       userId: locals.user.id,

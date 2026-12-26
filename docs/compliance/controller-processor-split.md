@@ -304,8 +304,8 @@ Gremion project. Concretely it must:
 - This repository holds the kernel (`gremion-ui`), the feature modules under `modules/`
   and the host tooling under `infra/`. The hosted service is operated separately; what
   the operator runs on the host is described in `docs/ops/`.
-- The repository does not contain the full product schema: 46 data-plane migrations ship
-  here, the newest numbered 0073, and 27 of the reference product's 58 are absent
+- The repository does not contain the full product schema: 47 data-plane migrations ship
+  here, the newest numbered 0074, and 27 of the reference product's 58 are absent
   (`README.md`, "What the kernel does not contain yet"). The reference web shells shipped
   here are non-normative.
 - The erasure guarantee described in §7 is **not currently met**; the defect is named, not

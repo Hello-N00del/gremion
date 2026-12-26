@@ -54,6 +54,13 @@ let shown: Record<string, unknown>
 let previewAnswer: { status: number; body: unknown }
 let publishAnswer: { status: number; body: unknown }
 let sent: { request: string; body: unknown }[]
+/** What happens to the publish request: it is held, or its answer never arrives. */
+let publishHeld: Promise<void> | null
+let publishLost: 'request' | 'body' | null
+/** A publish answer as it stands, where it is not the route's own JSON. */
+let publishRaw: { status: number; body: string } | null
+const reload = vi.fn()
+const realLocation = window.location
 
 beforeEach(() => {
   viewer.roles = ['council-admin']
@@ -61,11 +68,22 @@ beforeEach(() => {
   previewAnswer = { status: 200, body: null }
   publishAnswer = { status: 409, body: { message: 'Der Inhalt hat sich geändert.', code: 'preview_outdated' } }
   sent = []
+  publishHeld = null
+  publishLost = null
+  publishRaw = null
+  reload.mockReset()
+  Object.defineProperty(window, 'location', { configurable: true, value: { reload } })
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, init?: RequestInit) => {
       const request = `${init?.method ?? 'GET'} ${String(url)}`
       sent.push({ request, body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined })
+      if (request.endsWith('/publish')) {
+        await publishHeld
+        if (publishLost === 'request') throw new TypeError('Failed to fetch')
+        if (publishLost === 'body') return { ok: false, status: 409, text: () => Promise.reject(new TypeError('terminated')) }
+        if (publishRaw) return new Response(publishRaw.body, { status: publishRaw.status })
+      }
       const answer = request.endsWith('/public-preview')
         ? { status: previewAnswer.status, body: previewAnswer.body ?? shown }
         : publishAnswer
@@ -73,7 +91,10 @@ beforeEach(() => {
     }),
   )
 })
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  Object.defineProperty(window, 'location', { configurable: true, value: realLocation })
+})
 
 const show = (status: 'draft' | 'submitted' | 'published', canApprove: boolean) =>
   render(Page, { props: { data: data(status, canApprove) as never } })
@@ -122,7 +143,10 @@ describe('protocol page: the preview before publishing', () => {
     }
     show('submitted', true)
     const panel = await openPreview()
-    expect(panel.textContent).not.toContain('beschlossen')
+    const listed = (text: string) => screen.getAllByRole('listitem').find((li) => li.textContent?.includes(text))?.textContent
+    expect(listed('Der Antrag A.')).toContain('Abgelehnt')
+    expect(listed('Der Antrag B.')).toContain('Zurückgezogen')
+    expect(panel.textContent).not.toContain('Angenommen')
     expect(panel.textContent).toContain('Nach der Freigabe lassen sich Wortlaut und Ergebnis nicht mehr ändern.')
   })
 
@@ -200,6 +224,126 @@ describe('protocol page: the preview before publishing', () => {
 
     await screen.findByRole('alert')
     expect(screen.queryByTestId('public-preview')).not.toBeNull()
+  })
+
+  const lostSentence =
+    'Auf die Freigabe kam keine eindeutige Antwort. Das Protokoll kann trotzdem schon veröffentlicht sein. Lade die Seite neu, dann siehst du den Stand.'
+
+  it.each(['request', 'body'] as const)('says that the answer was lost (%s), keeps the preview and offers to load the page again', async (lost) => {
+    publishLost = lost
+    show('submitted', true)
+    await openPreview()
+    await fireEvent.click(approveButton()!)
+
+    expect((await screen.findByRole('alert')).textContent).toContain(lostSentence)
+    expect(screen.queryByTestId('public-preview')).not.toBeNull()
+    expect(screen.queryByText('Veröffentlichung blockiert')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Anwesenheit erfassen' })).toBeNull()
+    await waitFor(() => expect((approveButton() as HTMLButtonElement | null)?.disabled).toBe(true))
+    expect(reload).not.toHaveBeenCalled()
+    await fireEvent.click(screen.getByRole('button', { name: 'Seite neu laden' }))
+    expect(reload).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    [500, '{"message":"Internal Error"}'],
+    [502, 'Bad Gateway'],
+    [503, '{"message":"Der Dokumentendienst ist nicht verfügbar."}'],
+    [504, ''],
+  ])('does not call publishing blocked after a server error answer (%i)', async (status, body) => {
+    publishRaw = { status, body }
+    show('submitted', true)
+    await openPreview()
+    await fireEvent.click(approveButton()!)
+
+    expect((await screen.findByRole('alert')).textContent).toContain(lostSentence)
+    expect(screen.queryByTestId('public-preview')).not.toBeNull()
+    expect(screen.queryByText('Veröffentlichung blockiert')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Anwesenheit erfassen' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Seite neu laden' })).not.toBeNull()
+  })
+
+  it('does not say or lock anything on other minutes after a lost answer', async () => {
+    publishLost = 'request'
+    const { rerender } = show('submitted', true)
+    await openPreview()
+    await fireEvent.click(approveButton()!)
+    await screen.findByText(lostSentence)
+
+    const other = data('submitted', true)
+    await rerender({ data: { ...other, protocol: { ...other.protocol, id: 'p2' } } as never })
+
+    await waitFor(() => expect(screen.queryByText(lostSentence)).toBeNull())
+    await openPreview()
+    expect((approveButton() as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it.each(['request', 'server error'] as const)('cannot be approved a second time after no clear answer (%s), also from a new preview', async (kind) => {
+    if (kind === 'request') publishLost = 'request'
+    else publishRaw = { status: 502, body: 'Bad Gateway' }
+    // what the route would say to a second try if the first one did publish
+    publishAnswer = { status: 400, body: { message: 'Nur eingereichte Protokolle können veröffentlicht werden' } }
+    show('submitted', true)
+    await openPreview()
+    await fireEvent.click(approveButton()!)
+    await screen.findByText(lostSentence)
+
+    await waitFor(() => expect(approveButton()).not.toBeNull())
+    publishLost = null
+    publishRaw = null
+    await fireEvent.click(approveButton()!)
+    await fireEvent.click(screen.getByRole('button', { name: 'Vorschau neu laden' }))
+    await screen.findByTestId('public-preview')
+    await fireEvent.click(approveButton()!)
+
+    expect(sent.filter((r) => r.request.endsWith('/publish'))).toHaveLength(1)
+    expect((approveButton() as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.queryByText(lostSentence)).not.toBeNull()
+    expect(screen.queryByText('Veröffentlichung blockiert')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Seite neu laden' })).not.toBeNull()
+  })
+
+  it('asks to sign in again when the sign-in ran out before approving', async () => {
+    publishAnswer = { status: 401, body: { error: 'Unauthenticated', reason: 'no_session' } }
+    show('submitted', true)
+    await openPreview()
+    await fireEvent.click(approveButton()!)
+
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain('Deine Anmeldung ist abgelaufen. Melde dich neu an.')
+    expect(alert.textContent).not.toContain('Unauthenticated')
+    expect(screen.queryByRole('button', { name: 'Anwesenheit erfassen' })).toBeNull()
+  })
+
+  it('shows that it is publishing and cannot be pressed meanwhile', async () => {
+    let answer = () => {}
+    publishHeld = new Promise<void>((resolve) => (answer = resolve))
+    publishAnswer = { status: 422, body: { message: 'Nicht beschlussfähig: 1/3' } }
+    show('submitted', true)
+    await openPreview()
+    await fireEvent.click(approveButton()!)
+
+    const working = screen.getByRole('button', { name: 'Wird veröffentlicht …' }) as HTMLButtonElement
+    expect(working.disabled).toBe(true)
+    expect((screen.getByRole('button', { name: 'Vorschau neu laden' }) as HTMLButtonElement).disabled).toBe(true)
+    await fireEvent.click(working)
+    expect(sent).toHaveLength(2)
+
+    answer()
+    await waitFor(() => expect((approveButton() as HTMLButtonElement | null)?.disabled).toBe(false))
+    expect((screen.getByRole('button', { name: 'Vorschau neu laden' }) as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('stays unavailable while the page loads again after publishing', async () => {
+    publishAnswer = { status: 200, body: { protocol: {} } }
+    show('submitted', true)
+    await openPreview()
+    await fireEvent.click(approveButton()!)
+
+    await waitFor(() => expect(reload).toHaveBeenCalledTimes(1))
+    // what follows the answer has run by now
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect((screen.getByRole('button', { name: 'Wird veröffentlicht …' }) as HTMLButtonElement).disabled).toBe(true)
   })
 
   it('does not keep the preview when the page goes on to other minutes', async () => {

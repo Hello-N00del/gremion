@@ -7,6 +7,12 @@ export const PREVIEW_REQUIRED_CODE = 'preview_required'
 /** A publish whose preview no longer matches the content. */
 export const PREVIEW_OUTDATED_CODE = 'preview_outdated'
 
+/**
+ * What became of a publish from the preview: published and the page is loading again, the preview no
+ * longer valid, or the preview still to be decided (refused for something else, or no answer).
+ */
+export type PublishOutcome = 'published' | 'outdated' | 'kept'
+
 export interface PreviewedResolution {
   readonly id: string
   readonly sequence_nr: number

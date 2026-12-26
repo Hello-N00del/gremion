@@ -3,20 +3,23 @@
   import { t } from '$lib/i18n'
   import { Button } from '$lib/components/ui/button'
   import { isUntalliedResolution } from '$lib/governance/resolution-vote-state'
-  import type { PublicPreview, PreviewedResolution } from '$lib/governance/public-preview'
+  import type { PublicPreview, PreviewedResolution, PublishOutcome } from '$lib/governance/public-preview'
 
   // What publishing these minutes makes public, loaded on request; the approval is offered below it,
   // so nobody approves what they have not been shown.
   let {
     protocolId,
     canApprove,
+    unanswered,
     onApprove,
     onPreview,
   }: {
     protocolId: string
     canApprove: boolean
-    /** Publishes with the hash of the preview; resolves to false when the preview is no longer valid. */
-    onApprove: (previewHash: string) => Promise<boolean>
+    /** An approval got no clear answer: no second one until the page is loaded again. */
+    unanswered: boolean
+    /** Publishes with the hash of the preview. */
+    onApprove: (previewHash: string) => Promise<PublishOutcome>
     /** A new preview is on the screen. */
     onPreview: () => void
   } = $props()
@@ -24,7 +27,7 @@
   let preview = $state<PublicPreview | null>(null)
   let loading = $state(false)
   let failure = $state<string | null>(null)
-  let approving = false
+  let approving = $state(false)
 
   async function load() {
     loading = true
@@ -48,12 +51,15 @@
   }
 
   async function approve(hash: string) {
-    if (approving) return
+    if (approving || unanswered) return
     approving = true
+    let outcome: PublishOutcome = 'kept'
     try {
-      if (!(await onApprove(hash))) preview = null
+      outcome = await onApprove(hash)
+      if (outcome === 'outdated') preview = null
     } finally {
-      approving = false
+      // published: the page is loading again, and the button stays as it is until then
+      approving = outcome === 'published'
     }
   }
 
@@ -138,9 +144,11 @@
 
       <div class="flex flex-wrap gap-2 pt-2">
         {#if canApprove}
-          <Button onclick={() => approve(preview!.hash)}>{$t('members.approvePublish')}</Button>
+          <Button onclick={() => approve(preview!.hash)} disabled={approving || unanswered}>
+            {approving ? $t('members.publishing') : $t('members.approvePublish')}
+          </Button>
         {/if}
-        <Button variant="outline" onclick={load}>{$t('members.previewReload')}</Button>
+        <Button variant="outline" onclick={load} disabled={approving}>{$t('members.previewReload')}</Button>
       </div>
     </div>
   {/if}

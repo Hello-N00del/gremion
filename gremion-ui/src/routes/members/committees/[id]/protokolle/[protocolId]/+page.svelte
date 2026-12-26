@@ -32,7 +32,7 @@
   import ProtokollgenehmigungPanel from '$lib/components/protocols/ProtokollgenehmigungPanel.svelte'
   import MinutesDatesPanel from '$lib/components/protocols/MinutesDatesPanel.svelte'
   import PublicPreviewPanel from '$lib/components/protocols/PublicPreviewPanel.svelte'
-  import { PREVIEW_OUTDATED_CODE, PREVIEW_REQUIRED_CODE } from '$lib/governance/public-preview'
+  import { PREVIEW_OUTDATED_CODE, PREVIEW_REQUIRED_CODE, type PublishOutcome } from '$lib/governance/public-preview'
 
   let { data }: { data: PageData } = $props()
 
@@ -384,8 +384,12 @@
   const rolesOf = (roles: readonly string[]) => roles.map((r) => ROLE_WORDS[r] ?? r).join(', ')
 
   const PREVIEW_CODES = [PREVIEW_OUTDATED_CODE, PREVIEW_REQUIRED_CODE]
-  // Recording attendance helps neither a resolution without a vote nor a preview that is out of date.
-  const attendanceHelps = $derived(![UNTALLIED_RESOLUTION_CODE, ...PREVIEW_CODES].includes(publishErrorCode ?? ''))
+  const SIGNED_OUT_CODE = 'signed_out'
+  // Recording attendance helps neither a resolution without a vote, a preview that is out of date
+  // nor a sign-in that ran out.
+  const attendanceHelps = $derived(
+    ![UNTALLIED_RESOLUTION_CODE, SIGNED_OUT_CODE, ...PREVIEW_CODES].includes(publishErrorCode ?? ''),
+  )
 
   // A new preview answers a refusal about the preview, and no other one.
   function clearPreviewRefusal() {
@@ -394,25 +398,45 @@
     publishErrorCode = null
   }
 
-  // Called by the preview panel with the hash of what it showed. False: that preview is no longer valid.
-  async function publish(previewHash: string): Promise<boolean> {
+  // The minutes whose approval got no clear answer: whether they are published is not known here.
+  let unansweredPublish = $state<string | null>(null)
+
+  // Called by the preview panel with the hash of what it showed.
+  async function publish(previewHash: string): Promise<PublishOutcome> {
+    const protocolId = data.protocol.id
     publishError = null
     publishErrorCode = null
-    const res = await fetch(`/api/protocols/${data.protocol.id}/publish`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ previewHash }),
-    })
-    if (res.ok) {
-      location.reload()
-      return true
+    try {
+      const res = await fetch(`/api/protocols/${protocolId}/publish`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ previewHash }),
+      })
+      if (res.ok) {
+        location.reload()
+        return 'published'
+      }
+      // a server error does not say whether it happened before or after publishing
+      if (res.status >= 500) {
+        unansweredPublish = protocolId
+        return 'kept'
+      }
+      if (res.status === 401) {
+        publishError = $t('api.rights.unauthorized')
+        publishErrorCode = SIGNED_OUT_CODE
+        return 'kept'
+      }
+      // (4) surface the REAL server body inline (e.g. the 422 "Nicht beschlussfähig:
+      // X/Y …" quorum message) as an actionable banner, not a modal alert().
+      const refusal = await refusalOf(res)
+      publishError = refusal.message || $t('members.publishingFailed')
+      publishErrorCode = refusal.code
+      return PREVIEW_CODES.includes(refusal.code ?? '') ? 'outdated' : 'kept'
+    } catch {
+      // the connection broke: the server may have published all the same
+      unansweredPublish = protocolId
+      return 'kept'
     }
-    // (4) surface the REAL server body inline (e.g. the 422 "Nicht beschlussfähig:
-    // X/Y …" quorum message) as an actionable banner, not a modal alert().
-    const refusal = await refusalOf(res)
-    publishError = refusal.message || $t('members.publishingFailed')
-    publishErrorCode = refusal.code
-    return !PREVIEW_CODES.includes(refusal.code ?? '')
   }
 
   function scrollToAttendance() {
@@ -624,6 +648,7 @@
       <PublicPreviewPanel
         protocolId={data.protocol.id}
         canApprove={approval.canApprove}
+        unanswered={unansweredPublish === data.protocol.id}
         onApprove={publish}
         onPreview={clearPreviewRefusal}
       />
@@ -631,6 +656,15 @@
   {/if}
 
   {#if isAdmin || approval.canApprove || approval.canWithdraw || approval.canDelete}
+    {#if unansweredPublish === data.protocol.id}
+      <div class="rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-800" role="alert">
+        <div class="font-medium">{$t('members.publishOutcomeUnknown')}</div>
+        <p class="mt-1">{$t('members.publishAnswerLost')}</p>
+        <div class="mt-2">
+          <Button size="sm" variant="outline" onclick={() => location.reload()}>{$t('members.loadPageAgain')}</Button>
+        </div>
+      </div>
+    {/if}
     {#if publishError}
       <!-- (4) inline, actionable 422 banner — the real server quorum body, with a
            scroll affordance to where the admin fixes it, instead of an alert(). -->
