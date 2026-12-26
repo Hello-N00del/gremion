@@ -79,10 +79,11 @@ describe('runPurge (TRD-144/145)', () => {
           recipient_keycloak_id text NOT NULL DEFAULT 'u', scheduled_for timestamptz NOT NULL, sent_at timestamptz, failed_at timestamptz, failure_reason text);
         CREATE TABLE public.term_reminder_sent (tenure_id uuid NOT NULL DEFAULT gen_random_uuid(), ends_on date NOT NULL);
         CREATE TABLE public.audit_log (id bigserial PRIMARY KEY, created_at timestamptz NOT NULL);
-        CREATE TABLE public.rights_shadow_log (id bigserial PRIMARY KEY, at timestamptz NOT NULL DEFAULT now(), site text NOT NULL);`)
+        CREATE TABLE public.rights_shadow_log (id bigserial PRIMARY KEY, at timestamptz NOT NULL DEFAULT now(), site text NOT NULL);
+        CREATE TABLE public.poll_action (event_id text NOT NULL, run_at timestamptz, give_up_at timestamptz);`)
     })
     // the tenant init path, after the kernel chain (customer-adapters migrate)
-    expect(await ensureKernelPurgeGrants(server, tenant)).toEqual({ granted: ['event_consumption', 'scheduled_notifications', 'term_reminder_sent', 'rights_shadow_log'], absent: [] })
+    expect(await ensureKernelPurgeGrants(server, tenant)).toEqual({ granted: ['event_consumption', 'scheduled_notifications', 'term_reminder_sent', 'rights_shadow_log', 'poll_action'], absent: [] })
     const d = db(tenant)
     // category 1: aged (8 d, 30 d) and young (6 d)
     for (const [c, age] of [['old-1', 8], ['old-2', 30], ['young', 6]] as const) {
@@ -97,6 +98,11 @@ describe('runPurge (TRD-144/145)', () => {
     for (const age of [8, 30, 6, -20]) await d`INSERT INTO term_reminder_sent (ends_on) VALUES (${daysAgo(age).toISOString().slice(0, 10)})`
     // the shadow log of the rights check: rows past 90 days go, an 89 day old one stays
     for (const [site, age] of [['old-1', 91], ['old-2', 400], ['young', 89]] as const) await d`INSERT INTO rights_shadow_log (site, at) VALUES (${site}, ${daysAgo(age)})`
+    // a chat poll action goes by the day its row closed: closed 91 and 400 days ago go, closed 89 days ago stays, and
+    // so do a row still open and one no run has taken yet
+    for (const [id, age] of [['old-1', 91], ['old-2', 400], ['young', 89]] as const) await d`INSERT INTO poll_action (event_id, give_up_at) VALUES (${id}, ${daysAgo(age)})`
+    await d`INSERT INTO poll_action (event_id, run_at, give_up_at) VALUES ('open', ${daysAgo(400)}, ${daysAgo(400)})`
+    await d`INSERT INTO poll_action (event_id, run_at) VALUES ('waiting', ${daysAgo(-30)})`
     // another class, far past any window here: no rule, never touched
     await d`INSERT INTO audit_log (created_at) VALUES (${daysAgo(400)})`
   }
@@ -138,8 +144,10 @@ describe('runPurge (TRD-144/145)', () => {
       expect(await count(t, `SELECT count(*)::int AS n FROM audit_log`)).toBe(1)
       expect(await count(t, `SELECT count(*)::int AS n FROM term_reminder_sent`)).toBe(2)
       expect((await db(t)<{ site: string }[]>`SELECT site FROM rights_shadow_log`).map((x) => x.site)).toEqual(['young'])
+      expect((await db(t)<{ event_id: string }[]>`SELECT event_id FROM poll_action ORDER BY event_id`).map((x) => x.event_id)).toEqual(['open', 'waiting', 'young'])
     }
     expect(r.categories['RC-K1-SHADOW/rights_shadow_log']).toBe(4)
+    expect(r.categories['RC-MSG-ACTION/poll_action']).toBe(4)
     expect(r.categories['RC-K1-PLUMB/event_consumption']).toBe(4)
     expect(r.categories['RC-K1-PLUMB/scheduled_notifications']).toBe(4)
     expect(r.categories['RC-K1-PLUMB/term_reminder_sent']).toBe(4)
@@ -165,7 +173,7 @@ describe('runPurge (TRD-144/145)', () => {
   it('a second run deletes 0 everywhere and still logs its own row', async () => {
     const r = await run()
     expect(r.status).toBe('succeeded')
-    expect(Object.keys(r.categories).sort()).toEqual(['RC-K1-PLUMB/event_consumption', 'RC-K1-PLUMB/scheduled_notifications', 'RC-K1-PLUMB/term_reminder_sent', 'RC-K1-SHADOW/rights_shadow_log', 'RC-OPS-RUN/plt.job_run'])
+    expect(Object.keys(r.categories).sort()).toEqual(['RC-K1-PLUMB/event_consumption', 'RC-K1-PLUMB/scheduled_notifications', 'RC-K1-PLUMB/term_reminder_sent', 'RC-K1-SHADOW/rights_shadow_log', 'RC-MSG-ACTION/poll_action', 'RC-OPS-RUN/plt.job_run'])
     expect(Object.values(r.categories).every((n) => n === 0)).toBe(true)
     const [n] = await platform<{ n: number }[]>`SELECT count(*)::int AS n FROM plt.job_run r JOIN plt.scheduled_job j USING (scheduled_job_id) WHERE j.job_kind = 'purge_run'`
     expect(n!.n).toBe(2)
@@ -189,7 +197,7 @@ describe('runPurge (TRD-144/145)', () => {
     try {
       const r = await run()
       expect(r.status).toBe('succeeded')
-      expect(r.skipped.filter((s) => s.tenant === hex(V)).map((s) => s.rule).sort()).toEqual(['RC-K1-PLUMB/event_consumption', 'RC-K1-PLUMB/scheduled_notifications', 'RC-K1-PLUMB/term_reminder_sent', 'RC-K1-SHADOW/rights_shadow_log'])
+      expect(r.skipped.filter((s) => s.tenant === hex(V)).map((s) => s.rule).sort()).toEqual(['RC-K1-PLUMB/event_consumption', 'RC-K1-PLUMB/scheduled_notifications', 'RC-K1-PLUMB/term_reminder_sent', 'RC-K1-SHADOW/rights_shadow_log', 'RC-MSG-ACTION/poll_action'])
     } finally {
       await dropKernelDatabase(server, V)
     }
@@ -269,7 +277,7 @@ describe('runPurge (TRD-144/145)', () => {
       for (const [label, s] of [['startup search_path', server], ['bare server', bare]] as const) {
         await ensureKernelDatabase(s, Z, pw)
         expect(await isSuper(), `${label}: ensureKernelDatabase`).toBe(false)
-        expect(await ensureKernelPurgeGrants(s, Z)).toEqual({ granted: ['event_consumption', 'scheduled_notifications', 'term_reminder_sent', 'rights_shadow_log'], absent: [] })
+        expect(await ensureKernelPurgeGrants(s, Z)).toEqual({ granted: ['event_consumption', 'scheduled_notifications', 'term_reminder_sent', 'rights_shadow_log', 'poll_action'], absent: [] })
         expect(await isSuper(), `${label}: ensureKernelPurgeGrants`).toBe(false)
       }
     } finally {

@@ -163,6 +163,18 @@
       ]
     },
     {
+      "site": "gremion-ui/src/lib/server/protocols/public-preview-access.ts#fn:requirePreviewableProtocol:1",
+      "module": "kernel",
+      "right": "idt.protocol.publish",
+      "scope": "unit",
+      "oldGate": "hasRole council-admin",
+      "differingSubjects": 128,
+      "differingSetSha256": "dab2eed94f60c924b4960fc1c290687bbcc0691c974884b00e8c197f04aaf883",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false }
+      ]
+    },
+    {
       "site": "gremion-ui/src/lib/server/search/palette-search.ts#fn:searchForPalette:1",
       "module": "kernel",
       "right": "idt.search.admin",
@@ -1341,6 +1353,19 @@
       "site": "modules/messaging/app/lib/server/messages/auto-join.ts#fn:autoJoinOwnUnitRooms:1",
       "module": "messaging",
       "right": "messages.use",
+      "scope": "customer",
+      "oldGate": "hasRole member",
+      "differingSubjects": 4,
+      "differingSetSha256": "d082de5d3cfbac082e6b5d0b9a06b4aeed6d2a01ce0a9d03d7638e1da7d91e9d",
+      "differences": [
+        { "subject": "participation: non_voting_helper in any unit", "old": true, "new": false },
+        { "subject": "unplaced: realm role member, no placement", "old": true, "new": false }
+      ]
+    },
+    {
+      "site": "modules/messaging/app/lib/server/messages/poll-actions/target.ts#fn:meetingTarget:1",
+      "module": "messaging",
+      "right": "cal.event.create",
       "scope": "customer",
       "oldGate": "hasRole member",
       "differingSubjects": 4,

@@ -114,14 +114,24 @@ export function createNextcloudSubsystem(
     }
   }
 
-  /** Brings every one of these people into the group. One who cannot be added does not keep the others out: the first failure is thrown after the last. */
-  async function letIn(groupId: string, userIds: readonly string[]): Promise<void> {
+  /** errorLogDescriptor of a failure that concerns one account: another service's text may quote the account's id, which does not go into the log. */
+  function accountFailure(err: unknown, userId: string): ReturnType<typeof errorLogDescriptor> {
+    const found = errorLogDescriptor(err)
+    return found.message === undefined ? found : { ...found, message: found.message.split(userId).join('<account>') }
+  }
+
+  /**
+   * Brings every one of these people into the group. One who cannot be added does not keep the others out: each failure is logged under `where`
+   * (no account id), and the first is thrown after the last.
+   */
+  async function letIn(groupId: string, userIds: readonly string[], where: string): Promise<void> {
     let failure: { err: unknown } | undefined
     for (const id of userIds) {
       try {
         await provisionMember(id)
         await nc.addUserToGroup(id, groupId)
       } catch (err) {
+        console.error(`[nextcloud] ${where}: adding an account to its group failed`, accountFailure(err, id))
         failure ??= { err }
       }
     }
@@ -131,8 +141,8 @@ export function createNextcloudSubsystem(
   /**
    * Run before a folder is made or taken up without a recorded id: its group can still hold accounts from earlier (a lost ledger row, a group left
    * behind), and the member sync of a pass only adds. Only those who have no place in the unit are taken out. The members are let in first; between
-   * that and the removals a former member still has the access they had. Read back, because Nextcloud can answer a refusal with HTTP 200: an account
-   * that stays fails the pass, nothing is recorded, and the repeat comes here again.
+   * that and the removals a former member still has the access they had. Read back, so that a removal Nextcloud accepted and did not carry out counts
+   * too: an account that stays fails the pass, nothing is recorded, and the repeat comes here again.
    */
   async function takeOutStrangers(unit: OrgUnit, groupId: string, ctx: ProvisionContext): Promise<void> {
     const inGroup = await nc.listGroupMembers(groupId)
@@ -144,9 +154,7 @@ export function createNextcloudSubsystem(
     const strangers = inGroup.filter((id) => !belongs.has(id))
     if (strangers.length === 0) return
     // whoever cannot be let in now is tried again by the member sync of the pass, which reports it
-    await letIn(groupId, add).catch((err: unknown) => {
-      console.error(`[nextcloud] unit ${unit.id}: letting a member into the group of its folder failed`, errorLogDescriptor(err))
-    })
+    await letIn(groupId, add, `unit ${unit.id}`).catch(() => undefined) // logged by letIn
     for (const userId of strangers) {
       try {
         await nc.removeUserFromGroup(userId, groupId)
@@ -272,7 +280,13 @@ export function createNextcloudSubsystem(
     },
 
     async reconcileMembers(externalId: string, desiredUserIds: readonly string[]) {
-      await letIn(decodeRef(externalId).groupId, desiredUserIds)
+      const { folderId, groupId } = decodeRef(externalId)
+      await letIn(groupId, desiredUserIds, `group folder ${folderId}`)
+    },
+
+    async listMembers(externalId: string) {
+      // throws on an answer it cannot read, so that it is never taken for an empty group
+      return nc.listGroupMembers(decodeRef(externalId).groupId)
     }
   }
 }
