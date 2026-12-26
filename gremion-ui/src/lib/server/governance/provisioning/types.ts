@@ -78,6 +78,9 @@ export interface ProvisioningSubsystem {
   removeMember(externalId: string, userKeycloakId: string): Promise<void>
   /** Ensure every id in `desiredUserIds` is a member (additive — does not remove extras). */
   reconcileMembers(externalId: string, desiredUserIds: readonly string[]): Promise<void>
+  /** Who is in the resource now. Only for a system whose members the removal pass looks at (the files folder). A list
+   *  that cannot be read THROWS: it is never answered as empty. */
+  listMembers?(externalId: string): Promise<readonly string[]>
 }
 
 export interface SubsystemResult {

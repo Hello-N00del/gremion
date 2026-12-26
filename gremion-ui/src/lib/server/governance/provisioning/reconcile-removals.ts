@@ -7,6 +7,11 @@
 // places there. The worker's own sync is additive (reconcileMembers never removes). This pass takes such a person out.
 // A membership that ends by its date ends the same way: nothing is called when the day passes.
 //
+// THE FOLDER IS LOOKED AT TOO. The unit's folder has a group of its own, filled by adds of its own: a person can be in it
+// without being in the sign-in group (one of the two adds failed). So the pass also lists the folder's group, under the same
+// conditions as below, and writes the removal rows for whom it finds there alone; nothing is called for them here. A folder
+// whose group another unit's row holds too is not listed.
+//
 // CHAT ROOM AND FOLDER FOLLOW. The unit's chat room and folder are not reached through the group, so for each person it takes
 // out the pass writes their removal to the outbox (member-remove-guard.ts, drained by the worker). The rows are written
 // dormant BEFORE the group is touched: the group membership is what makes the person a candidate again, so a person whose
@@ -23,7 +28,8 @@
 //     source the flag names is not used);
 //   * the unit is known to the app (anchor) AND to the kernel model (an unknown unit has empty roster facts, which would
 //     read as "everyone in the group is extra");
-//   * the group is the Keycloak group THE LEDGER NAMES for this unit (external_id of its keycloak row), listed from Keycloak;
+//   * the group is the one THE LEDGER NAMES for this unit (external_id of its keycloak row, listed from Keycloak; of its
+//     nextcloud row, listed from Nextcloud);
 //   * the roster could be read;
 //   * the person is placed in NONE of the ways the roster records (a live membership, a membership still to start, a live
 //     office of this unit), AND the roster holds POSITIVE evidence of the removal: a membership of theirs in this unit that
@@ -40,12 +46,13 @@ import { requireTenant } from '$lib/server/tenant/context'
 import { getKeycloakAdminClientForCurrentTenant, type KeycloakAdminClient } from '$lib/server/keycloak-admin'
 import type { SqlRunner } from '$lib/server/db/tx'
 import { getRolloutFresh } from '../../rollout'
+import { errorToken } from '../../roster/error-token'
 import { unitIdFor } from '../../roster/ids'
 import { kernelRosterFacts } from '../../roster/read'
 import { kernelRead } from '../../roster/kernel-read'
 import type { RosterFacts } from '../../roster/types'
 import { getOrgUnit } from '../org-units-db'
-import { getResource, getResources, GIVE_UP_AFTER_SECONDS, markResourceFailed } from './ledger'
+import { getResource, getResources, GIVE_UP_AFTER_SECONDS, markResourceFailed, resourceHeldByAnotherUnit } from './ledger'
 import { getMemberOps, reviveGivenUpRemoveOps } from './member-ops'
 import { activateRemoveOps, dropRemoveOps, enqueueDormantRemoveOps } from './member-remove-guard'
 import { withUnitLock } from './mutex'
@@ -68,9 +75,11 @@ export interface ReconcileRemovalsReport {
   skipped: ReconcileSkip | null
   /** the subjects taken out of the group */
   removed: string[]
+  /** the subjects found in the folder alone, whose removal is now queued */
+  queued: string[]
   /** the subjects taken out and put back because they were placed meanwhile */
   readded: string[]
-  /** removals that failed (the next pass tries them again), people whose placement could not be read, and put-backs that failed (the group row is marked, the additive sync adds the person) */
+  /** removals that failed (the next pass tries them again), people whose placement could not be read, put-backs that failed (the group row is marked, the additive sync adds the person), and a folder that could not be listed */
   failed: number
   /** the error behind `skipped` (for the unreadable cases) or behind the last failed removal, as a short message without subject ids; null when there is none */
   reason: string | null
@@ -100,7 +109,7 @@ function reasonOf(err: unknown, subjects: readonly string[] = []): string {
 const ANY_ID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi
 
 const skip = (unitId: string, skipped: ReconcileSkip, err?: unknown): ReconcileRemovalsReport =>
-  ({ unitId, skipped, removed: [], readded: [], failed: 0, truncated: false, reason: err === undefined ? null : reasonOf(err) })
+  ({ unitId, skipped, removed: [], queued: [], readded: [], failed: 0, truncated: false, reason: err === undefined ? null : reasonOf(err) })
 
 /**
  * Subjects among `subjects` with a membership in the unit that HAS ended (ended at once, or its end date has passed): the
@@ -171,6 +180,16 @@ async function makeDue(rows: readonly string[]): Promise<void> {
   }
 }
 
+/**
+ * Who is in the unit's folder now. Nobody where the ledger records no folder, the adapter cannot list one, or another unit's
+ * row holds the same folder group: its people are that unit's too, and only this unit's roster is asked.
+ */
+async function inFolder(unitId: string, externalId: string | null, adapters: Adapters): Promise<readonly string[]> {
+  if (externalId === null || !adapters.nextcloud?.listMembers) return []
+  if (await resourceHeldByAnotherUnit(unitId, 'nextcloud', externalId)) return []
+  return adapters.nextcloud.listMembers(externalId)
+}
+
 export async function reconcileRemovals(unitId: string, deps: ReconcileRemovalsDeps = {}): Promise<ReconcileRemovalsReport> {
   return withUnitLock(unitId, async () => {
     let flagError: unknown
@@ -195,16 +214,27 @@ export async function reconcileRemovals(unitId: string, deps: ReconcileRemovalsD
     if (!known) return skip(unitId, 'unit_unknown')
 
     const group = (await getResource(unitId, 'keycloak'))?.external_id ?? null
-    if (!group) return skip(unitId, 'no_group')
+    const folder = (await getResource(unitId, 'nextcloud'))?.external_id ?? null
+    if (!group && !folder) return skip(unitId, 'no_group')
     const adapters = deps.adapters ?? defaultAdapters()
-    const kc = deps.kc ?? getKeycloakAdminClientForCurrentTenant()
 
-    // the group first, the roster after: whoever is placed by the time the roster is read is in it
-    let inGroup: string[]
+    // the groups first, the roster after: whoever is placed by the time the roster is read is in it
+    let inGroup: string[] = []
+    if (group) {
+      const kc = deps.kc ?? getKeycloakAdminClientForCurrentTenant()
+      try {
+        inGroup = (await kc.getGroupMembers(group)).map((m) => m.id)
+      } catch (err) {
+        return skip(unitId, 'group_unreadable', err)
+      }
+    }
+    // a folder that cannot be listed takes nobody out of it and does not hold up the sign-in group
+    let folderMembers: readonly string[] = []
+    let folderError: unknown
     try {
-      inGroup = (await kc.getGroupMembers(group)).map((m) => m.id)
+      folderMembers = await inFolder(unitId, folder, adapters)
     } catch (err) {
-      return skip(unitId, 'group_unreadable', err)
+      folderError = err
     }
     let facts: RosterFacts
     try {
@@ -216,17 +246,24 @@ export async function reconcileRemovals(unitId: string, deps: ReconcileRemovalsD
 
     const placed = new Set([...facts.members.map((m) => m.userId), ...facts.holders.map((h) => h.userId)])
     const extras = inGroup.filter((id) => !placed.has(id))
+    const signsIn = new Set(inGroup)
+    const folderOnly = folderMembers.filter((id) => !placed.has(id) && !signsIn.has(id))
     let evidence: Set<string>
     try {
-      const scheduled = await withOpenMembership(unitId, extras)
-      evidence = new Set([...(await withEndedMembership(unitId, extras))].filter((id) => !scheduled.has(id)))
+      const unplaced = [...extras, ...folderOnly]
+      const scheduled = await withOpenMembership(unitId, unplaced)
+      evidence = new Set([...(await withEndedMembership(unitId, unplaced))].filter((id) => !scheduled.has(id)))
     } catch (err) {
       return skip(unitId, 'roster_unreadable', err)
     }
     const candidates = extras.filter((id) => evidence.has(id)).sort()
     const limit = deps.limit ?? RECONCILE_MAX_REMOVALS
 
-    const report: ReconcileRemovalsReport = { unitId, skipped: null, removed: [], readded: [], failed: 0, truncated: candidates.length > limit, reason: null }
+    const report: ReconcileRemovalsReport = { unitId, skipped: null, removed: [], queued: [], readded: [], failed: 0, truncated: candidates.length > limit, reason: null }
+    if (folderError !== undefined) {
+      report.failed++
+      report.reason = `the folder could not be read (${errorToken(folderError)})`
+    }
     for (const subject of candidates.slice(0, limit)) {
       const before = await placedNow(unitId, subject)
       if (before === true) continue // added since the roster was read
@@ -278,6 +315,36 @@ export async function reconcileRemovals(unitId: string, deps: ReconcileRemovalsD
       report.removed.push(subject)
       await audit(unitId, subject)
     }
+
+    // in the folder and not in the sign-in group: the rows are all there is to do, and the drain asks the roster again
+    let room = limit - Math.min(candidates.length, limit)
+    for (const subject of folderOnly.filter((id) => evidence.has(id)).sort()) {
+      const now = await placedNow(unitId, subject)
+      if (now === true) continue
+      if (now !== false) {
+        report.failed++
+        report.reason = reasonOf(now, [subject])
+        continue
+      }
+      if (room <= 0) {
+        report.truncated = true
+        break
+      }
+      let rows: string[]
+      try {
+        rows = await queueOutsideRemovals(unitId, subject)
+      } catch (err) {
+        report.failed++
+        report.reason = reasonOf(err, [subject])
+        continue
+      }
+      // a row is on its way, or one has run since the membership ended (whoever is there again was put back by hand)
+      if (rows.length === 0) continue
+      room--
+      await makeDue(rows)
+      report.queued.push(subject)
+      await audit(unitId, subject)
+    }
     return report
   })
 }
@@ -305,7 +372,7 @@ function logReport(r: ReconcileRemovalsReport): void {
 }
 
 /**
- * One worker tick of the pass: at most `unitsPerTick` units that have a recorded Keycloak group, in turn (ordered by id, the
+ * One worker tick of the pass: at most `unitsPerTick` units that have a recorded sign-in group or folder, in turn (ordered by id, the
  * round goes on after the last unit of the previous tick), only when the flag names the kernel model. One unit's failure
  * never stops the others.
  */
@@ -323,7 +390,8 @@ export async function reconcileRemovalsTick(deps: ReconcileTickDeps = {}): Promi
   }
   const tenantId = requireTenant().id
   const ids = (await getDb()<{ org_unit_id: string }[]>`
-    SELECT org_unit_id FROM provisioning_resources WHERE subsystem = 'keycloak' AND external_id IS NOT NULL ORDER BY org_unit_id`).map((r) => r.org_unit_id)
+    SELECT DISTINCT org_unit_id FROM provisioning_resources
+    WHERE subsystem IN ('keycloak', 'nextcloud') AND external_id IS NOT NULL ORDER BY org_unit_id`).map((r) => r.org_unit_id)
   if (ids.length === 0) return []
   const after = cursors.get(tenantId)
   const start = after === undefined ? 0 : Math.max(0, ids.findIndex((id) => id > after))
