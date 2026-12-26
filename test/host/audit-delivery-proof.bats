@@ -109,6 +109,26 @@ judge() { sourced 'judge_entries "'"$T"'/expected" "'"$T"'/actual" "${KNOWN_FILE
     [[ "$output" == *"nothing was judged"* ]]
 }
 
+@test "entries: what the databases hold reaches the judge whole: an entry under an unknown id, or without one, is RED" {
+    # q() stands in for the state postgres: it answers per customer from a file and keeps the SQL it was asked
+    expected_rows
+    local stubs='mkdir -p "$AUDIT_LEDGER"; : > "$KNOWN"; EXPECTED="'"$T"'/expected"; kernel_db() { echo "kernel-$1"; }
+        q() { printf "%s\n" "$2" >> "'"$T"'/sql"; grep "^${1#kernel-}|" "'"$T"'/actual"; }'
+    good_entries
+    PROOF_SETTLE=0 sourced "$stubs"'; settle_and_judge; echo "RED=$RED"'
+    [[ "$output" == *"RED=0" ]] || { echo "$output"; return 1; }
+    local extra
+    for extra in 'x|row-9|person-1|calendar.event.create|committee-1:event-9:t1700000009:ok' \
+                 'x||person-1|calendar.event.create|committee-1:event-9:t1700000009:ok'; do
+        good_entries; echo "$extra" >> "$T/actual"
+        PROOF_SETTLE=0 sourced "$stubs"'; settle_and_judge; echo "RED=$RED"'
+        [[ "$output" == *"1 finding(s)"*"no change accounts for"*"RED=1" ]] || { echo "$extra: $output"; return 1; }
+    done
+    # the query narrows by the kind of act alone, never by the ids the proof knows
+    grep -q 'WHERE field LIKE' "$T/sql"
+    [ "$(grep -c 'WHERE.*correlation_id' "$T/sql")" -eq 0 ]
+}
+
 @test "entries: a row that was expected is remembered for the later phases" {
     sourced 'mkdir -p "$AUDIT_LEDGER"; EXPECTED="'"$T"'/e"; expect x row-7 calendar.event.create p s o -; cat "$EXPECTED" "$KNOWN"'
     [ "$status" -eq 0 ]
@@ -173,6 +193,14 @@ judge() { sourced 'judge_entries "'"$T"'/expected" "'"$T"'/actual" "${KNOWN_FILE
     while IFS= read -r ph; do grep -qE "^#   ${ph} " "$PROOF" || { echo "not in the header: $ph"; return 1; }; done <<< "$listed"
 }
 
+@test "the header says of a refused row what audit-logs checks, in the same words" {
+    local header
+    header="$(sed -n '/^#   audit-logs /,/^#$/p' "$PROOF" | sed 's/^# *//' | tr '\n' ' ')"
+    [[ "$header" == *"is marked failed and stays in the outbox"* ]] || { echo "$header"; return 1; }
+    [[ "$header" != *"tried again"* ]] || { echo "$header"; return 1; }
+    grep -qF 'ok "the refused row is marked failed and stays in the outbox"' "$PROOF"
+}
+
 @test "an unknown phase ends the run, and no verdict is printed" {
     run bash "$PROOF" audit-nothing
     [ "$status" -eq 2 ]
@@ -224,6 +252,35 @@ judge() { sourced 'judge_entries "'"$T"'/expected" "'"$T"'/actual" "${KNOWN_FILE
     [ "$status" -eq 0 ]
     [ "${#lines[@]}" -eq 3 ]
     [[ "$output" == *"/t040-shim-state "* && "$output" == *"/t040-shim-app-blue "* && "$output" == *"/t040-shim-app-green "* ]]
+}
+
+@test "containers: a restart that comes after the thaw, while the waiting rows go out, turns audit-freeze RED" {
+    # the phase with stand-ins: the restart count of one container is what it is once the entries are judged
+    local stubs='mkdir -p "$AUDIT_LEDGER"; EXPECTED="'"$T"'/e"
+        phase_begin() { :; }; svc() { echo container; }; docker() { echo true; }; freeze() { :; }; thaw() { :; }
+        three_changes() { EVENT_ID=event; }; record_three() { :; }; leaf_call() { :; }; waiting() { echo 3; }
+        judge_reads() { :; }; await_entries() { :; }; settle_and_judge() { restarts="$RESTARTS_LATER"; }
+        snapshot_containers() { echo "/app-ui 2027-01-01T10:00:00Z ${restarts:-0}"; }'
+    RESTARTS_LATER=0 PROOF_FREEZE=0 sourced "$stubs"'; phase_audit_freeze; echo "RED=$RED"'
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"RED=0" ]] || { echo "$output"; return 1; }
+    RESTARTS_LATER=1 PROOF_FREEZE=0 sourced "$stubs"'; phase_audit_freeze; echo "RED=$RED"'
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"a container restarted"*"RED=1" ]] || { echo "$output"; return 1; }
+}
+
+@test "backlog: the clock runs from the start of the services, and the start-up time stands beside it" {
+    # stand-ins: each service takes 20 s to become healthy (bash lets SECONDS be set), and then no row waits
+    local stubs='mkdir -p "$AUDIT_LEDGER"; EXPECTED="'"$T"'/e"; started="'"$T"'/started"
+        phase_begin() { : > "$EXPECTED"; }; calendar_stop() { :; }; judge_reads() { :; }; settle_and_judge() { :; }
+        calendar_start() { SECONDS=$(( SECONDS + 20 )); : > "$started"; }
+        waiting() { if [[ -e "$started" ]]; then echo 0; else echo 2; fi; }
+        outbox_q() { printf "%s\n" "row-1|event-1" "row-2|event-2"; }
+        app_read() { REQ_STATUS=404 REQ_MS=5; }'
+    PROOF_BACKLOG=2 sourced "$stubs"'; phase_audit_backlog'
+    [ "$status" -eq 0 ]
+    [[ "$output" =~ delivered\ 4[0-9]\ s\ after\ the\ first\ service\ was\ started ]] || { echo "$output"; return 1; }
+    [[ "$output" =~ both\ healthy\ after\ 4[0-9]\ s ]] || { echo "$output"; return 1; }
 }
 
 @test "the services start with the module role's password from the scratch root, handed over by environment only" {
