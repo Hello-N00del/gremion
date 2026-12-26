@@ -215,7 +215,7 @@
     {:else}
       <h3>Vertikale einspielen</h3>
       {#if ms.structured === true}
-        <p class="muted">Dieser Mandant wurde mit eigenen Gremien angelegt. Eine Vertikale wird hier nicht eingespielt, sie würde ihre Beispielgremien dazuschreiben; Gremien und Ämter werden in der App geändert.</p>
+        <p class="muted">Für diesen Mandanten liegt eine Anfrage mit eigenen Gremien vor. Eine Vertikale wird deshalb nicht eingespielt, sie würde ihre Beispielgremien dazuschreiben. Gremien und Ämter werden in der App geändert; was von der Anfrage dort fehlt, legt die Gremienverwaltung im Menübereich „Gremien“ mit „Gremium anlegen“ an.</p>
       {:else if ms.structured === null}
         <p class="error" role="alert">Ob der Mandant mit eigenen Gremien angelegt wurde, ist nicht lesbar (Plattform-Datenbank; Details im Panel-Log). Das Einspielen wird erst wieder angeboten, wenn es gelesen werden kann.</p>
       {:else}

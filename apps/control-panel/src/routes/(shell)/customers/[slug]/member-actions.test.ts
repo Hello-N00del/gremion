@@ -554,7 +554,8 @@ describe('a customer created with committees of its own', () => {
     createdWithOwn = true
     const res = await act('seedVertical', { vertical: 'stura' })
     expect(res.status).toBe(409)
-    expect(res.data.memberError).toContain('eigenen Gremien')
+    expect(res.data.memberError).toContain('liegt eine Anfrage mit eigenen Gremien vor')
+    expect(res.data.memberError).toContain('„Gremium anlegen“')
     expect(submits).toHaveLength(0)
   })
   it('where that cannot be read, nothing is offered and nothing written', async () => {

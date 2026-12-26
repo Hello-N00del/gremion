@@ -42,6 +42,9 @@ export interface Prior {
   structure: unknown
 }
 
+/** The trees of earlier creation requests; null: they could not be read just now. */
+export type Priors = readonly Prior[] | null
+
 interface Row {
   name: string
   parent: number | null
@@ -63,8 +66,8 @@ export interface StructureForm {
   list: string
   /** the list as a starting point last filled it in: only such a list, unchanged, is replaced by another one */
   template: string
-  /** what the rows were taken with; null: nothing was taken over */
-  taken: { start: string; chat: boolean; files: boolean } | null
+  /** what the rows were taken with; null: nothing was taken over. `vertical`: whose kinds they were drawn with */
+  taken: { start: string; chat: boolean; files: boolean; vertical?: string | null } | null
   rows: Row[]
 }
 
@@ -99,10 +102,10 @@ function priorSource(prior: Prior): Source | null {
 /** The customers whose tree can be a starting point. */
 export const usablePriors = (priors: readonly Prior[]): string[] => priors.filter((p) => priorSource(p) !== null).map((p) => p.slug)
 
-function sourceOf(start: string, priors: readonly Prior[]): Source | null {
+function sourceOf(start: string, priors: Priors): Source | null {
   if (start === SINGLE || start === EMPTY) return { vertical: null, kinds: DEFAULT_STRUCTURE_KINDS, units: [], offices: [] }
   if (start.startsWith(LIKE)) {
-    const prior = priors.find((p) => p.slug === start.slice(LIKE.length))
+    const prior = priors?.find((p) => p.slug === start.slice(LIKE.length))
     return prior ? priorSource(prior) : null
   }
   const point = STARTING_POINTS.find((p) => p.id === start)
@@ -113,6 +116,16 @@ function sourceOf(start: string, priors: readonly Prior[]): Source | null {
 }
 
 const UNKNOWN_START: Issue = { field: 'structure-start', text: 'Diesen Ausgangspunkt gibt es nicht (mehr): bitte einen anderen wählen.' }
+const UNREAD_START: Issue = {
+  field: 'structure-start',
+  text: 'Die früheren Anfragen können gerade nicht gelesen werden: bitte noch einmal versuchen (Details im Panel-Log). Die Eingaben stehen noch da.',
+}
+
+/** Whether what `start` brings cannot be told just now: an earlier customer's tree while those are unread. */
+export const startUnread = (start: string, priors: Priors): boolean => priors === null && start.startsWith(LIKE)
+
+/** Why `start` has no source. */
+const startFault = (start: string, priors: Priors): Issue => (startUnread(start, priors) ? UNREAD_START : UNKNOWN_START)
 
 // ── the posted form ───────────────────────────────────────────────────────
 
@@ -123,18 +136,19 @@ const str = (form: FormData, key: string): string => {
 
 /** The hidden field with the tree the rows were drawn from: names and places, not settings. */
 function readTaken(json: string): { taken: NonNullable<StructureForm['taken']>; units: [string, number | null][] } | null {
-  let v: { start?: unknown; chat?: unknown; files?: unknown; units?: unknown } | null
+  let v: { start?: unknown; chat?: unknown; files?: unknown; vertical?: unknown; units?: unknown } | null
   try {
     v = JSON.parse(json)
   } catch {
     return null
   }
   if (!v || typeof v.start !== 'string' || typeof v.chat !== 'boolean' || typeof v.files !== 'boolean') return null
+  const vertical = typeof v.vertical === 'string' ? v.vertical : null
   if (!Array.isArray(v.units) || v.units.length > MAX_STRUCTURE_UNITS) return null
   const fits = v.units.every(
     (u, i) => Array.isArray(u) && typeof u[0] === 'string' && (i === 0 ? u[1] === null : Number.isInteger(u[1]) && u[1] >= 0 && u[1] < i),
   )
-  return fits ? { taken: { start: v.start, chat: v.chat, files: v.files }, units: v.units as [string, number | null][] } : null
+  return fits ? { taken: { start: v.start, chat: v.chat, files: v.files, vertical }, units: v.units as [string, number | null][] } : null
 }
 
 function takenField(form: StructureForm): string {
@@ -180,8 +194,9 @@ function kindFor(kinds: ReadonlyArray<StructureKind>, parentKind: string, had: s
 }
 
 /** The choices of the type field of row `i`. */
-export function kindOptions(form: StructureForm, i: number, priors: readonly Prior[]): { key: string; label: string }[] {
-  const kinds = sourceOf(form.start, priors)?.kinds ?? DEFAULT_STRUCTURE_KINDS
+export function kindOptions(form: StructureForm, i: number, priors: Priors): { key: string; label: string }[] {
+  // without its source (gone, or unread) the rows keep the kinds they were drawn with
+  const kinds = sourceOf(form.start, priors)?.kinds ?? kindsOf(form.taken?.vertical ?? null) ?? DEFAULT_STRUCTURE_KINDS
   const row = form.rows[i]!
   if (row.parent === null) return [{ key: 'council', label: kinds.find((k) => k.key === 'council')?.label ?? 'council' }]
   const options = below(kinds, form.rows[row.parent]!.kind).map((k) => ({ key: k.key, label: k.label }))
@@ -404,10 +419,10 @@ export interface Taken {
  * "Liste übernehmen": the list as rows. A starting point fills an empty list, and replaces a list that an earlier one
  * filled and nobody changed; a typed list is never replaced. Where the list cannot be read, the rows stay as they were.
  */
-export function takeOver(form: StructureForm, modules: Modules, priors: readonly Prior[]): Taken {
+export function takeOver(form: StructureForm, modules: Modules, priors: Priors): Taken {
   let start = form.start
   let source = sourceOf(start, priors)
-  if (!source) return { form, issues: [UNKNOWN_START], note: NOTHING }
+  if (!source) return { form, issues: [startFault(start, priors)], note: NOTHING }
   const blank = form.list.trim() === ''
   const untouched = blank || (form.template !== '' && sameText(form.list, form.template))
   const another = form.taken?.start !== start
@@ -430,7 +445,7 @@ export function takeOver(form: StructureForm, modules: Modules, priors: readonly
   const parsed = read(list)
   if (parsed.issues.length > 0) return { form: { ...form, start, list, template }, issues: parsed.issues, note: NOTHING }
   const { rows, fresh } = rowsFor(parsed.units, old, source.kinds)
-  const next: StructureForm = { start, list, template, taken: { start, ...modules }, rows }
+  const next: StructureForm = { start, list, template, taken: { start, ...modules, vertical: source.vertical }, rows }
   if (rows.length === 0) return { form: next, issues: [], note: `Die Liste ist leer: ein Gremium je Zeile eintragen und noch einmal übernehmen. ${NOTHING}` }
   const { issues } = check(rows, modules, source, parsed.units.map((u) => u.line))
   const afresh = fresh.length === 0 ? '' : ` Mit den Voreinstellungen beginnen (neu, umbenannt oder verschoben): ${fresh.map((n) => `„${n}“`).join(', ')}.`
@@ -461,13 +476,13 @@ export type Wanted =
 const sameName = (a: string, b: string): boolean => normalizeStructureName(a) === normalizeStructureName(b)
 
 /** The `structure` of the create request (null: none), or why the form cannot be sent. */
-export function structureForCreate(form: StructureForm, modules: Modules, priors: readonly Prior[]): Wanted {
+export function structureForCreate(form: StructureForm, modules: Modules, priors: Priors): Wanted {
   if (form.start === SINGLE) {
     if (form.list.trim() === '') return { ok: true, structure: null, top: null }
     return { ok: false, issues: [listIssue('Oben ist „Nur ein Gremium“ gewählt, die Liste darunter würde nicht angelegt: einen anderen Ausgangspunkt wählen oder die Liste leeren.')] }
   }
   const source = sourceOf(form.start, priors)
-  if (!source) return { ok: false, issues: [UNKNOWN_START] }
+  if (!source) return { ok: false, issues: [startFault(form.start, priors)] }
   const parsed = read(form.list)
   if (parsed.issues.length > 0) return { ok: false, issues: parsed.issues }
   const { taken, rows } = form
@@ -492,7 +507,7 @@ export function structureForCreate(form: StructureForm, modules: Modules, priors
 // ── what the page draws ───────────────────────────────────────────────────
 
 /** Everything the section "Struktur" shows. `chat` and `files`: which of the two boxes each row offers. */
-export function structureView(form: StructureForm, modules: Modules, priors: readonly Prior[]) {
+export function structureView(form: StructureForm, modules: Modules, priors: Priors) {
   const depths: number[] = []
   const rows = form.rows.map((r, i) => {
     depths.push(r.parent === null ? 0 : depths[r.parent]! + 1)
