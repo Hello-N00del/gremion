@@ -304,7 +304,7 @@ judge() { sourced 'judge_entries "'"$T"'/expected" "'"$T"'/actual" "${KNOWN_FILE
     [ ! -e "$T/docker.log" ]
 }
 
-@test "compose takes stack and project from the checked env file, not from the caller's environment or directory" {
+@test "compose gets the checked stack and project, nothing of that kind from the caller's environment or directory" {
     mkdir -p "$T/bin" "$T/env" "$T/root/etc/secrets/tenant-create"
     # docker stand-in: logs its arguments and every variable compose would prefer to the env file
     printf '#!/usr/bin/env bash\necho "argv: $*" >> "%s"\nenv | grep -E "^(STACK|COMPOSE_[A-Z_]+)=" >> "%s"\ntrue\n' \
@@ -313,14 +313,14 @@ judge() { sourced 'judge_entries "'"$T"'/expected" "'"$T"'/actual" "${KNOWN_FILE
     echo 'role-password-of-the-file' > "$T/root/etc/secrets/tenant-create/module_app_password_calendar"
     echo "GREMION_ROOT=$T/root" > "$T/env/state.env"
     cd "$T"
-    PATH="$T/bin:$PATH" POOLED_ENV_DIR=env STACK=example-stack COMPOSE_PROJECT_NAME=example-stack-app-blue \
+    PATH="$T/bin:$PATH" POOLED_STACK=t040-aaaaaaaa POOLED_ENV_DIR=env STACK=example-stack COMPOSE_PROJECT_NAME=example-stack-app-blue \
         COMPOSE_FILE=docker-compose.yml COMPOSE_PROFILES=example COMPOSE_PATH_SEPARATOR=';' COMPOSE_ENV_FILES=example.env \
         sourced 'mkdir -p "$AUDIT_LEDGER"; leaf_compose blue stop calendar-service'
     [ "$status" -eq 0 ]
     # the file that was read is the one of the caller's directory, although compose runs from the repository
     grep -q '^argv: compose --env-file [^ ]*/env/app-blue\.env ' "$T/docker.log" || { cat "$T/docker.log"; return 1; }
-    run grep -v '^argv:' "$T/docker.log"
-    [ -z "$output" ] || { echo "$output"; return 1; }
+    run bash -c 'grep -v "^argv:" "$1" | sort' _ "$T/docker.log"
+    [ "$output" = $'COMPOSE_PROJECT_NAME=t040-aaaaaaaa-app-blue\nSTACK=t040-aaaaaaaa' ] || { echo "$output"; return 1; }
 }
 
 @test "the old-style row goes into the outbox of all three services" {
@@ -370,7 +370,7 @@ judge() { sourced 'judge_entries "'"$T"'/expected" "'"$T"'/actual" "${KNOWN_FILE
 # the env files of a pooled stack in $T/env, as far as the proof reads them
 env_files() { # <stack>
     local p
-    mkdir -p "$T/env"
+    mkdir -p "$T/env" "$T/root"
     for p in state app-blue app-green; do
         printf 'STACK=%s\nCOMPOSE_PROJECT_NAME=%s-%s\n' "$1" "$1" "$p" > "$T/env/$p.env"
     done
@@ -445,6 +445,27 @@ every_phase_refuses() { # <POOLED_STACK> <pattern of the output>
     done
 }
 
+@test "the root has to be the one beside the env files: every phase ends before the engine is called" {
+    local case
+    mkdir -p "$T/other/root"
+    for case in "s|^GREMION_ROOT=.*|GREMION_ROOT=$T/other/root|" '/^GREMION_ROOT=/d' 's|^GREMION_ROOT=.*|GREMION_ROOT=|' "s|^GREMION_ROOT=.*|GREMION_ROOT=$T/nowhere|"; do
+        ready_for t040-aaaaaaaa
+        sed -i "$case" "$T/env/state.env"
+        every_phase_refuses t040-aaaaaaaa '*scratch pooled stacks only*root folder beside*POOLED_STACK=t040-aaaaaaaa*' || { echo "case: $case"; return 1; }
+    done
+}
+
+@test "compose is given the stack and the project that were checked, whatever else the env file holds" {
+    ready_for t040-aaaaaaaa
+    mkdir -p "$T/root/etc/secrets/tenant-create"
+    echo 'role-password-of-the-file' > "$T/root/etc/secrets/tenant-create/module_app_password_calendar"
+    printf 'export STACK=example-stack\nexport COMPOSE_PROJECT_NAME=example-stack-app-blue\n' >> "$T/env/app-blue.env"
+    printf '#!/usr/bin/env bash\necho "$STACK $COMPOSE_PROJECT_NAME" >> "%s"\n' "$T/docker.log" > "$T/bin/docker"
+    PATH="$T/bin:$PATH" POOLED_STACK=t040-aaaaaaaa POOLED_ENV_DIR="$T/env" sourced 'require_scratch_stack; leaf_compose blue stop calendar-service'
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    [ "$(cat "$T/docker.log")" = 't040-aaaaaaaa t040-aaaaaaaa-app-blue' ] || { cat "$T/docker.log"; return 1; }
+}
+
 @test "the env files render-env writes are the ones a phase accepts" {
     mkdir -p "$T/bin"
     printf '#!/usr/bin/env bash\ntrue\n' > "$T/bin/docker"
@@ -452,6 +473,7 @@ every_phase_refuses() { # <POOLED_STACK> <pattern of the output>
     PATH="$T/bin:$PATH" POOLED_STACK=t040-aaaaaaaa POOLED_OUT="$T/pooled" POOLED_NO_HEAD_PIN=1 POOLED_AUDIT=1 \
         run bash "$REPO_ROOT/test/host/integration/pooled-stack-proof.sh" render-env
     [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    mkdir -p "$T/pooled/root"  # `prepare` makes it before any phase
     PATH="$T/bin:$PATH" POOLED_STACK=t040-aaaaaaaa POOLED_ENV_DIR="$T/pooled/env" sourced 'require_scratch_stack; echo accepted'
     [[ "$status" -eq 0 && "$output" == *accepted ]] || { echo "status $status: $output"; return 1; }
 }

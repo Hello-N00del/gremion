@@ -176,8 +176,9 @@ leaf_compose() { # <colour> <compose args...>
     file="$(croot)/etc/secrets/tenant-create/module_app_password_calendar"
     password="$(tr -d '\r\n' 2>/dev/null < "$file")" || password=""
     [[ -n "$password" ]] || die "no module role password in ${file}: run audit-customers first"
-    ( unset STACK COMPOSE_PROJECT_NAME COMPOSE_PROFILES COMPOSE_FILE COMPOSE_PATH_SEPARATOR COMPOSE_ENV_FILES
-        cd "$ROOT" && export CALENDAR_APP_PASSWORD="$password" \
+    # compose prefers these two to the env file, so what was checked is what it uses
+    ( unset COMPOSE_PROFILES COMPOSE_FILE COMPOSE_PATH_SEPARATOR COMPOSE_ENV_FILES
+        cd "$ROOT" && export CALENDAR_APP_PASSWORD="$password" STACK="$PSTACK" COMPOSE_PROJECT_NAME="${PSTACK}-app-${c}" \
         && docker compose --env-file "$(host_path "$env")" --profile calendar --profile content --profile newsletter "$@" \
             >> "$AUDIT_LEDGER/compose.log" 2>&1 )
 }
@@ -327,7 +328,7 @@ env_value() { # <project> <key>
 # Scratch pooled stacks only, on that stack's own env files, and a ledger belongs to the stack it was made for.
 # The first thing a phase does.
 require_scratch_stack() {
-    local of="" project
+    local of="" project root
     [[ -n "$(scratch_stack)" ]] \
         || die "this proof runs on scratch pooled stacks only (a tNNN-<sha8> name and no PROOF_GREMION_ROOT): POOLED_STACK=${PSTACK}"
     # compose takes its project from the app files, and the root of the host tools comes from state.env
@@ -335,6 +336,10 @@ require_scratch_stack() {
         [[ "$(env_value "$project" STACK)" == "$PSTACK" && "$(env_value "$project" COMPOSE_PROJECT_NAME)" == "${PSTACK}-${project}" ]] \
             || die "this proof runs on scratch pooled stacks only, each on its own env files: ${PENV:-(no POOLED_ENV_DIR)}/${project}.env does not name it in STACK and COMPOSE_PROJECT_NAME$(perm_hint "$PENV/${project}.env"): POOLED_STACK=${PSTACK}"
     done
+    # render-env puts the scratch root beside the env folder; an installation keeps its env files inside its root
+    root="$(env_value state GREMION_ROOT)"
+    [[ -n "$root" && "$(cd "$root" 2>/dev/null && pwd -P)" == "$(cd "$PENV/../root" 2>/dev/null && pwd -P || echo none)" ]] \
+        || die "this proof runs on scratch pooled stacks only: GREMION_ROOT of ${PENV}/state.env (${root:-empty}) is not the root folder beside its env files: POOLED_STACK=${PSTACK}"
     [[ ! -s "$AUDIT_LEDGER/stack" ]] || of="$(tr -d '\r\n' < "$AUDIT_LEDGER/stack")"
     [[ -z "$of" || "$of" == "$PSTACK" ]] \
         || die "the ledger ${AUDIT_LEDGER} was made for the stack ${of}; this proof runs on scratch pooled stacks only, each with its own ledger: POOLED_STACK=${PSTACK}"
