@@ -1,23 +1,16 @@
 /**
- * Unit tests for services/content/src/relay.ts
+ * Unit tests for services/content/src/relay.ts against a real outbox table.
  *
- * Uses InMemoryBroker (the reference BrokerPort double) — no real NATS needed.
- * Uses a real PG via CONTENT_TEST_PG_URL (same fail-closed guard as the other
- * integration tests) to exercise the full outbox → relay pipeline.
- *
- * Covers:
- *  - runRelayPass: publishes envelopes with the correct subject (= contentSubject())
- *  - subject is NEVER hand-concatenated; relay uses contentSubject() exclusively
- *  - envelope.tenantId matches the relay tenantId
- *  - envelope.correlationId propagated from outbox row
- *  - wildcard-parity via InMemoryBroker: gremion.*.content.> receives the relay subject
+ * Covers what the sender is given for each row (the tenant id, the row's own id, type, time and payload) and
+ * that a delivered row is not sent again. The delivery rules are in outbox-delivery.test.ts, the HTTP call in
+ * packages/ports/src/http-audit-publisher.test.ts.
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 import postgres from 'postgres'
 import { storeFor, _resetTenantStoreForTests, type TenantRef } from '../src/tenant-store.ts'
 import { enqueueOutbox } from '../src/outbox.ts'
 import { runRelayPass } from '../src/relay.ts'
-import { InMemoryBroker, contentSubject, STREAMS } from '@gremion/ports/broker'
+import type { AuditRow } from '@gremion/ports/http-audit-publisher'
 import { requireEphemeralTestPgUrl, assertSafeTestEnv } from './support/pg-test-guard.ts'
 
 // ── fail-closed guard ─────────────────────────────────────────────────────────
@@ -65,160 +58,42 @@ beforeEach(async () => {
   await sql`DELETE FROM outbox`
 })
 
-// ── relay: subject construction (D-P1-7) ──────────────────────────────────────
-describe('runRelayPass — subject construction', () => {
-  it('publishes to the exact subject produced by contentSubject()', async () => {
-    const broker = new InMemoryBroker()
-    await sql.begin(async (tx) => {
-      await enqueueOutbox(tx as never, 'publish.succeeded', { postId: 99 }, 'corr-sub-test')
-    })
+// ── relay ─────────────────────────────────────────────────────────────────────
+/** A sender that keeps what it was given and answers each call with `delivery`. */
+function app(delivery: 'delivered' | 'unavailable' = 'delivered') {
+  const given: { tenant: string; row: AuditRow }[] = []
+  return {
+    given,
+    send: async (tenant: string, row: AuditRow) => {
+      given.push({ tenant, row })
+      return { delivery, status: delivery === 'delivered' ? '200' : '503' }
+    },
+  }
+}
 
-    await runRelayPass(sql, TENANT_ID, broker)
+describe('runRelayPass', () => {
+  it('gives the sender the tenant id and the row: its own id, type, time and payload object', async () => {
+    const id = await sql.begin(async (tx) => enqueueOutbox(tx as never, 'publish.succeeded', { n: 99, list: ['a'] }))
+    const { given, send } = app()
 
-    expect(broker.published).toHaveLength(1)
-    const { subject } = broker.published[0]!
-    const expected = contentSubject(TENANT_ID, 'publish.succeeded')
-    expect(subject).toBe(expected)
-    // Must be the 5-token form: gremion.<tenant>.content.publish.succeeded = 5 tokens
-    expect(subject.split('.').length).toBeGreaterThanOrEqual(5)
-    // Must contain gremion.<tenant>.content.<event>
-    expect(subject).toContain(contentSubject(TENANT_ID, 'publish.succeeded'))
-    // Must NOT double-prefix (no gremion.*.content.content.*)
-    expect(subject).not.toContain('content.content')
+    await expect(runRelayPass(sql, TENANT_ID, send)).resolves.toEqual({ ok: 1, failed: 0 })
+
+    expect(given).toHaveLength(1)
+    expect(given[0]!.tenant).toBe(TENANT_ID)
+    expect(given[0]!.row).toMatchObject({ id, event_type: 'publish.succeeded', payload: { n: 99, list: ['a'] } })
+    expect(given[0]!.row.created_at).toBeInstanceOf(Date)
   })
 
-  it('publishes to the correct subject for publish.failed event type', async () => {
-    const broker = new InMemoryBroker()
-    await sql.begin(async (tx) => {
-      await enqueueOutbox(tx as never, 'publish.failed', { reason: 'smtp' })
-    })
+  it('sends a delivered row once, and one that was not taken again', async () => {
+    await sql.begin(async (tx) => enqueueOutbox(tx as never, 'publish.failed', {}))
+    const down = app('unavailable')
+    const up = app()
 
-    await runRelayPass(sql, TENANT_ID, broker)
+    await runRelayPass(sql, TENANT_ID, down.send)
+    await runRelayPass(sql, TENANT_ID, up.send)
+    await runRelayPass(sql, TENANT_ID, up.send)
 
-    expect(broker.published).toHaveLength(1)
-    const expected = contentSubject(TENANT_ID, 'publish.failed')
-    expect(broker.published[0]!.subject).toBe(expected)
-  })
-
-  it('publishes to the correct subject for channel.email.sent event type', async () => {
-    const broker = new InMemoryBroker()
-    await sql.begin(async (tx) => {
-      await enqueueOutbox(tx as never, 'channel.email.sent', { recipientCount: 5 })
-    })
-
-    await runRelayPass(sql, TENANT_ID, broker)
-
-    expect(broker.published).toHaveLength(1)
-    const expected = contentSubject(TENANT_ID, 'channel.email.sent')
-    expect(broker.published[0]!.subject).toBe(expected)
-    // channel.email.sent → 6 tokens: gremion.<uuid>.content.channel.email.sent
-    expect(broker.published[0]!.subject.split('.').length).toBeGreaterThanOrEqual(6)
-  })
-})
-
-// ── relay: envelope fields ────────────────────────────────────────────────────
-describe('runRelayPass — envelope fields', () => {
-  it('envelope.tenantId equals the relay tenantId', async () => {
-    const broker = new InMemoryBroker()
-    await sql.begin(async (tx) => {
-      await enqueueOutbox(tx as never, 'publish.succeeded', {})
-    })
-
-    await runRelayPass(sql, TENANT_ID, broker)
-
-    expect(broker.published[0]!.event.tenantId).toBe(TENANT_ID)
-  })
-
-  it('envelope.correlationId propagated from outbox row', async () => {
-    const broker = new InMemoryBroker()
-    await sql.begin(async (tx) => {
-      await enqueueOutbox(tx as never, 'publish.succeeded', {}, 'my-correlation-id')
-    })
-
-    await runRelayPass(sql, TENANT_ID, broker)
-
-    expect(broker.published[0]!.event.correlationId).toBe('my-correlation-id')
-  })
-
-  it('envelope.correlationId is null when not set in outbox row', async () => {
-    const broker = new InMemoryBroker()
-    await sql.begin(async (tx) => {
-      await enqueueOutbox(tx as never, 'publish.succeeded', {})
-    })
-
-    await runRelayPass(sql, TENANT_ID, broker)
-
-    expect(broker.published[0]!.event.correlationId).toBeNull()
-  })
-
-  it('envelope.eventType matches the outbox row event_type', async () => {
-    const broker = new InMemoryBroker()
-    await sql.begin(async (tx) => {
-      await enqueueOutbox(tx as never, 'publish.failed', { reason: 'test' })
-    })
-
-    await runRelayPass(sql, TENANT_ID, broker)
-
-    expect(broker.published[0]!.event.eventType).toBe('publish.failed')
-  })
-
-  it('envelope has a valid eventId (uuid format)', async () => {
-    const broker = new InMemoryBroker()
-    await sql.begin(async (tx) => {
-      await enqueueOutbox(tx as never, 'publish.succeeded', {})
-    })
-
-    await runRelayPass(sql, TENANT_ID, broker)
-
-    expect(broker.published[0]!.event.eventId).toMatch(
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
-    )
-  })
-})
-
-// ── relay: multiple rows ──────────────────────────────────────────────────────
-describe('runRelayPass — multiple rows', () => {
-  it('drains all due rows in one pass', async () => {
-    const broker = new InMemoryBroker()
-    await sql.begin(async (tx) => {
-      await enqueueOutbox(tx as never, 'publish.succeeded', { a: 1 })
-      await enqueueOutbox(tx as never, 'publish.failed', { b: 2 })
-    })
-
-    const result = await runRelayPass(sql, TENANT_ID, broker)
-
-    expect(result.ok).toBe(2)
-    expect(result.failed).toBe(0)
-    expect(broker.published).toHaveLength(2)
-  })
-
-  it('returns {ok:0, failed:0} when no rows are due', async () => {
-    const broker = new InMemoryBroker()
-    const result = await runRelayPass(sql, TENANT_ID, broker)
-    expect(result).toEqual({ ok: 0, failed: 0 })
-    expect(broker.published).toHaveLength(0)
-  })
-})
-
-// ── wildcard-parity via InMemoryBroker ────────────────────────────────────────
-describe('wildcard-parity: relay subject received by gremion.*.content.> subscriber', () => {
-  it('subscriber with gremion.*.content.> receives the relay-published subject', async () => {
-    const broker = new InMemoryBroker()
-    const received: string[] = []
-
-    broker.subscribe(STREAMS.CONTENT.subjects[0]!, async (_, subj) => {
-      received.push(subj)
-    })
-
-    await sql.begin(async (tx) => {
-      await enqueueOutbox(tx as never, 'publish.succeeded', {})
-      await enqueueOutbox(tx as never, 'publish.failed', {})
-    })
-
-    await runRelayPass(sql, TENANT_ID, broker)
-
-    expect(received).toHaveLength(2)
-    expect(received).toContain(contentSubject(TENANT_ID, 'publish.succeeded'))
-    expect(received).toContain(contentSubject(TENANT_ID, 'publish.failed'))
+    expect(up.given.map((g) => g.row.id)).toEqual(down.given.map((g) => g.row.id))
+    expect(up.given).toHaveLength(1)
   })
 })

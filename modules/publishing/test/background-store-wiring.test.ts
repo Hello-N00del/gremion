@@ -44,7 +44,7 @@ describe('index.ts store wiring', () => {
   })
 
   it('every scheduler callback takes the existing-only accessor', () => {
-    const scheduler = between('startScheduler({', 'const natsUrl')
+    const scheduler = between('startScheduler({', 'const send = httpAuditPublisher(')
     expect(scheduler).not.toMatch(/\bstoreFor\s*\(/)
     expect(scheduler.match(/await storeForExisting\(tenant\)/g) ?? []).toHaveLength(3)
   })

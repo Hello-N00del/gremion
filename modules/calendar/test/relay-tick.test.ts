@@ -74,10 +74,10 @@ describe('runRelayTick - per-tenant isolation', () => {
 })
 
 describe('index.ts wiring', () => {
-  it('drives the relay interval through runRelayTick, not an inline per-tenant loop', () => {
+  it('drives the relay loop through runRelayTick, not an inline per-tenant loop', () => {
     const src = fs.readFileSync(INDEX_TS, 'utf8')
-    const interval = src.slice(src.indexOf('relayTimer = setInterval('))
-    const body = interval.slice(0, interval.indexOf('}, RELAY_INTERVAL_MS)'))
+    const loop = src.slice(src.indexOf('startRelayLoop('))
+    const body = loop.slice(0, loop.indexOf('Graceful shutdown'))
     expect(body).toContain('runRelayTick(')
     expect(body).not.toMatch(/for \(const tenant of/)
   })

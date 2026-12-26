@@ -2,29 +2,28 @@
 // Process entrypoint for the newsletter leaf service. Boots:
 //   1. HTTP server (with all T9 API routes + /healthz/tenants).
 //   2. Per-tenant scheduler tick (gated on SCHEDULER_ENABLED, default true).
-//   3. NATS relay loop (gated on NATS_URL being set; absent → off + one boot log).
+//   3. Audit relay: every 30 s the outbox rows are delivered to the app over HTTP.
 // Graceful shutdown (SIGTERM/SIGINT) stops all loops and the HTTP server.
 
+import { randomUUID } from 'node:crypto'
 import { createServer } from './http/server.js'
 import { buildApiRoutes } from './http/routes.js'
 import { storeFor, storeForExisting, listTenants, closeAllPools } from './tenant-store.js'
 import { startScheduler } from './scheduler.js'
 import { dispatch, resolveLinkBase, logLinkBaseResolution, loopbackLinksAllowed } from './dispatch.js'
 import { createShutdown, resolveShutdownTimeoutMs } from './shutdown.js'
-import { createRelaySupervisor, type RelaySupervisor } from './relay-supervisor.js'
 import {
   resetStuckSending,
   getScheduledDueNewsletters,
   purgeSendTokensOlderThan90Days,
 } from './store/index.js'
 import { createKernelClient, type KernelClient } from './kernel-client.js'
-import { NatsBroker } from './nats-broker.js'
 import { runRelayPass } from './relay.js'
 import { runRelayTick } from './relay-tick.js'
 import type { MailTransport } from './dispatch.js'
 import type { TenantRef, Sql } from './tenant-store.js'
 import { makeLogTracer, noopTracer, type TracerPort } from '@gremion/ports/tracer'
-import { STREAMS } from '@gremion/ports/broker'
+import { httpAuditPublisher, startRelayLoop } from '@gremion/ports/http-audit-publisher'
 import { runMigrateOnlyCli } from './migrate-only.js'
 
 // CD leaf step (`node dist/index.js --migrate-only`): migrate every catalogued customer database and
@@ -53,59 +52,6 @@ const PORT = Number.parseInt(process.env.PORT ?? '8080', 10)
 // SIGKILL and the forced-exit log line lost). SHUTDOWN_TIMEOUT_MS overrides it —
 // k8s gives this container 30s, compose gives it 10, and one constant cannot suit both.
 const SHUTDOWN_TIMEOUT_MS = resolveShutdownTimeoutMs(process.env)
-
-/**
- * End the process, naming the way out.
- *
- * Reached ONLY through `isRepointRefusal` — see below for why that is the one
- * class that may kill the leaf.
- *
- * This used to be caught, logged as "NATS connect failed — relay is OFF" and
- * survived: the leaf kept serving HTTP with its outbox draining nowhere, which
- * is indistinguishable from healthy until someone notices sends stopped. The
- * one failure an operator hits on the wire-root gitlink bump is
- * `ensureStream()` refusing to repoint a stream still on the retired root; its
- * message is emitted verbatim, because paraphrasing it loses the stream name
- * and both subject lists — the only things that say which stream to drain.
- */
-function fatalBrokerFailure(err: unknown): never {
-  const detail = err instanceof Error ? err.message : String(err)
-  console.error(`[newsletter] NATS relay failed to start: ${detail}`)
-  console.error(
-    '[newsletter] If that message is "[nats-broker] refusing to repoint stream …", the stream is still on the ' +
-      'retired wire root. Run `pnpm nats:migrate-streams` against this deployment BEFORE redeploying the leaves ' +
-      '(docs/runbooks/netcup-cutover.md, "Migrating the wire-subject root"). Exiting.',
-  )
-  process.exit(1)
-}
-
-/**
- * The ONE broker failure that must end this process.
- *
- * `ensureStream()` refuses to repoint a stream whose filter still holds the
- * retired wire root, and `subscribe()` refuses a pattern the bound stream does
- * not cover. Both refusals are terminal by construction: no amount of retrying
- * clears them, because clearing them is an OPERATOR action (drain the stream,
- * then `pnpm nats:migrate-streams`). Staying up on those would mean serving
- * HTTP with the outbox draining nowhere, which is indistinguishable from
- * healthy until someone notices the events stopped.
- *
- * Everything ELSE a broker throws is transient by construction — the broker is
- * thirty seconds behind the leaves in a `compose up`, DNS is not up yet, the
- * broker restarted during a deploy. Round 2 exited on those too, and compose's
- * `restart: unless-stopped` then crash-looped this container against a NATS
- * that was about to come back on its own, taking the leaf's whole HTTP surface
- * with it. Those are retried, bounded, with the relay OFF in between.
- */
-function isRepointRefusal(err: unknown): boolean {
-  if (!(err instanceof Error)) return false
-  return (
-    err.name === 'StreamCoverError' ||
-    err.message.includes('refusing to repoint stream') ||
-    err.message.includes('does not cover subscription')
-  )
-}
-
 
 // Tenancy D1 HARDENING-3: this leaf sends NO hostname on its kernel callbacks,
 // and holds none. `resolveApexDomain()` (which built `<slug>.<apexDomain>` from
@@ -288,92 +234,17 @@ async function main(): Promise<void> {
     },
   })
 
-  // ── NATS relay loop ──────────────────────────────────────────────────────────
-  // Gated on NATS_URL. Absent → relay is OFF (staging-safe; one boot log line).
-  const natsUrl = process.env.NATS_URL
-  let relayTimer: ReturnType<typeof setInterval> | null = null
-  // The BROKER-RETRY ladder lives in relay-supervisor.ts, byte-identical across
-  // the three leaves. It was a closure inside main(): nothing could observe the
-  // retry timer, so the shutdown seam that clears it had no coverage, and the
-  // catch branch re-armed a timer even after before() had run.
-  let relaySupervisor: RelaySupervisor | null = null
-  let natsBroker: NatsBroker | null = null
-
-  /**
-   * Drop whatever an attempt left open — the relay interval FIRST, then the
-   * broker: a tick that starts after the broker is nulled would dereference it.
-   * A close that rejects is LOGGED; a swallowed one hides a leaked connection.
-   */
-  const teardownRelay = (): void => {
-    if (relayTimer !== null) {
-      clearInterval(relayTimer)
-      relayTimer = null
-    }
-    if (natsBroker !== null) {
-      const dying = natsBroker
-      natsBroker = null
-      void dying.close().catch((err: unknown) => {
-        console.warn(
-          '[newsletter] NATS broker close failed — the connection may be leaked until the process ' +
-            `exits: ${err instanceof Error ? err.message : String(err)}`,
-        )
-      })
-    }
-  }
-
-  if (!natsUrl) {
-    console.warn('[newsletter] NATS_URL is unset — relay loop is OFF (staging-safe)')
-  } else {
-    const startRelay = async (): Promise<void> => {
-        // WP-A: bind the NEWSLETTER stream explicitly by descriptor (behaviourally
-        // identical to the pre-WP-A connect(url)/ensureStream() defaults) so every
-        // leaf targets its domain's stream via the shared STREAMS topology.
-        natsBroker = await NatsBroker.connect(natsUrl, STREAMS.NEWSLETTER.name)
-        await natsBroker.ensureStream(STREAMS.NEWSLETTER.name, STREAMS.NEWSLETTER.subjects)
-        const RELAY_INTERVAL_MS = 30_000
-        console.log(`[newsletter] NATS relay connected — draining outbox every ${RELAY_INTERVAL_MS}ms`)
-
-        relayTimer = setInterval(() => {
-          void (async () => {
-            try {
-              // Per-tenant isolation lives in runRelayTick: one tenant's store refusal
-              // (TenantIdentityMismatchError, ...) skips that tenant only.
-              await runRelayTick({
-                listTenants: () => listTenants(),
-                storeFn: (tenant) => storeForExisting(tenant),
-                pass: async (sql, tenant) => {
-                  // F3: wire relay tracer (per-pass mint so relay spans are traceable).
-                  const { randomUUID: relayUUID } = await import('node:crypto')
-                  const relayTracer = makeTracer(relayUUID())
-                  await runRelayPass(sql, tenant.id, natsBroker!, { tracer: relayTracer }).catch((err) => {
-                    console.error(
-                      `[relay] pass failed tenant ${tenant.slug}:`,
-                      err instanceof Error ? err.message : String(err),
-                    )
-                  })
-                },
-              })
-            } catch (err) {
-              console.error('[relay] tick error:', err instanceof Error ? err.message : String(err))
-            }
-          })()
-        }, RELAY_INTERVAL_MS)
-
-        if (typeof (relayTimer as { unref?: () => void }).unref === 'function') {
-          ;(relayTimer as { unref: () => void }).unref()
-        }
-    }
-
-    relaySupervisor = createRelaySupervisor({
-      name: 'newsletter',
-      start: startRelay,
-      teardown: teardownRelay,
-      isUnretryable: isRepointRefusal,
-      onUnretryable: fatalBrokerFailure,
-    })
-
-    await relaySupervisor.start()
-  }
+  // ── Audit relay ──────────────────────────────────────────────────────────────
+  // Every 30 s each customer's outbox rows are delivered to the app of this colour (KERNEL_BASE_URL), one call
+  // per row, under the rules in packages/ports/src/http-audit-publisher.ts. No message bus is involved.
+  const send = httpAuditPublisher({ leaf: 'newsletter', baseUrl: kernelBaseUrl, secret: secret ?? '' })
+  const relay = startRelayLoop(() =>
+    runRelayTick({
+      listTenants: () => listTenants(),
+      storeFn: (tenant) => storeForExisting(tenant),
+      pass: (sql, tenant) => runRelayPass(sql, tenant.id, send, { tracer: makeTracer(randomUUID()) }),
+    }),
+  )
 
   // ── Graceful shutdown ────────────────────────────────────────────────────────
   // The drain is AWAITED inside the helper, bounded by the forced-exit timer.
@@ -389,10 +260,7 @@ async function main(): Promise<void> {
     forceAfterMs: SHUTDOWN_TIMEOUT_MS,
     before: () => {
       schedulerHandle.stop()
-      // ONE call: the supervisor cancels a pending broker retry, refuses to arm
-      // another, and tears down the relay interval plus the broker. A backoff
-      // window that straddles SIGTERM used to reconnect behind the drain.
-      relaySupervisor?.stop()
+      relay.stop()
     },
   })
 
