@@ -114,14 +114,18 @@ export function createNextcloudSubsystem(
     }
   }
 
-  /** Brings every one of these people into the group. One who cannot be added does not keep the others out: the first failure is thrown after the last. */
-  async function letIn(groupId: string, userIds: readonly string[]): Promise<void> {
+  /**
+   * Brings every one of these people into the group. One who cannot be added does not keep the others out: each failure is logged under `where`
+   * (no account id), and the first is thrown after the last.
+   */
+  async function letIn(groupId: string, userIds: readonly string[], where: string): Promise<void> {
     let failure: { err: unknown } | undefined
     for (const id of userIds) {
       try {
         await provisionMember(id)
         await nc.addUserToGroup(id, groupId)
       } catch (err) {
+        console.error(`[nextcloud] ${where}: adding an account to its group failed`, errorLogDescriptor(err))
         failure ??= { err }
       }
     }
@@ -144,9 +148,7 @@ export function createNextcloudSubsystem(
     const strangers = inGroup.filter((id) => !belongs.has(id))
     if (strangers.length === 0) return
     // whoever cannot be let in now is tried again by the member sync of the pass, which reports it
-    await letIn(groupId, add).catch((err: unknown) => {
-      console.error(`[nextcloud] unit ${unit.id}: letting a member into the group of its folder failed`, errorLogDescriptor(err))
-    })
+    await letIn(groupId, add, `unit ${unit.id}`).catch(() => undefined) // logged by letIn
     for (const userId of strangers) {
       try {
         await nc.removeUserFromGroup(userId, groupId)
@@ -272,7 +274,13 @@ export function createNextcloudSubsystem(
     },
 
     async reconcileMembers(externalId: string, desiredUserIds: readonly string[]) {
-      await letIn(decodeRef(externalId).groupId, desiredUserIds)
+      const { folderId, groupId } = decodeRef(externalId)
+      await letIn(groupId, desiredUserIds, `group folder ${folderId}`)
+    },
+
+    async listMembers(externalId: string) {
+      // throws on an answer it cannot read, so that it is never taken for an empty group
+      return nc.listGroupMembers(decodeRef(externalId).groupId)
     }
   }
 }
