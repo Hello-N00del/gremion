@@ -442,23 +442,27 @@ function matchesPublicPath(entry: string, path: string): boolean {
  * handler's own isInternalBearerRequest() check. The route still authorises the
  * caller itself; this list only decides which requests the session guard may
  * hand over without a user.
+ *
+ * `namesSubject`: on such a route the header x-actor-sub of the accepted call says whom it is made for, to record with a
+ * change (rights/request-store.ts). It signs nobody in and grants nothing, and is read nowhere else.
  */
 export interface InternalBearerRoute {
   readonly method: 'PATCH'
   readonly pattern: RegExp
+  readonly namesSubject?: true
 }
 
 // Round 2 (review LOW): every entry is frozen too, not only the array, so no
 // importer can re-point a pattern or method on this security allow-list.
 export const INTERNAL_BEARER_ROUTES: readonly InternalBearerRoute[] = Object.freeze([
   // news/[id]/edit page actions -> PATCH (body / publish / unpublish).
-  Object.freeze({ method: 'PATCH', pattern: /^\/api\/news\/[0-9]{1,12}$/ } as const),
+  Object.freeze({ method: 'PATCH', pattern: /^\/api\/news\/[0-9]{1,12}$/, namesSubject: true } as const),
   // Content editor autosave -> PATCH (title / body / channel toggle).
   Object.freeze({ method: 'PATCH', pattern: /^\/api\/content\/posts\/[0-9A-Za-z-]{1,64}$/ } as const),
 ])
 
-function isInternalBearerRoute(method: string, path: string): boolean {
-  return INTERNAL_BEARER_ROUTES.some((r) => r.method === method && r.pattern.test(path))
+function internalBearerRoute(method: string, path: string): InternalBearerRoute | undefined {
+  return INTERNAL_BEARER_ROUTES.find((r) => r.method === method && r.pattern.test(path))
 }
 
 /** The 401 body for a verified token or session that carries no `sub` (TRD-147). */
@@ -609,12 +613,16 @@ export const authGuard: Handle = async ({ event, resolve }) => {
       // and end as an anonymous-looking 'no_session', which is exactly how H11
       // stayed invisible.
       const internalTrusted = event.locals.tenantSelectionTrusted === true
-      const internalAllowListed = isInternalBearerRoute(event.request.method, path)
+      const internalRoute = internalBearerRoute(event.request.method, path)
+      const internalAllowListed = internalRoute !== undefined
       const internalSecretMatches = isInternalBearerRequest(event.request)
       if (internalSecretMatches) {
         if (internalTrusted && internalAllowListed) {
           const internalModuleGate = await moduleGateResponse(path, undefined, event.locals)
           if (internalModuleGate) return internalModuleGate
+          if (internalRoute?.namesSubject) {
+            event.locals.forwardedSubject = event.request.headers.get('x-actor-sub')
+          }
           return resolve(event)
         }
         return internalBearerRejected({

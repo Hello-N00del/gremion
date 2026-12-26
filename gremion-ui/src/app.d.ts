@@ -37,6 +37,11 @@ declare global {
        */
       accessTokenExpires: number | null
       /**
+       * Whom an accepted internal call is made for (header x-actor-sub), set by authGuard only on the routes that take
+       * it (INTERNAL_BEARER_ROUTES). Read through the request store to record with a change; never a signed-in user.
+       */
+      forwardedSubject?: string | null
+      /**
        * Request-scoped tenant, resolved by tenantResolveHandle (sequence
        * element 0) from the trusted edge-forwarded host. Canonical carrier for
        * the per-tenant data plane (spec §7.1). Only null on the resolver's own
