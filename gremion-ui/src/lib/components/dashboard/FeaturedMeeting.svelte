@@ -3,8 +3,8 @@
   import { fmtCountdown, fmtMeetingPill } from './format'
   import type { Upcoming } from './types'
 
-  // Featured: next meeting (real calendar event, or empty state).
-  let { nextMeeting }: { nextMeeting: Upcoming | null } = $props()
+  // Featured: next meeting (real calendar event, or empty state). `partial`: the calendar was not read whole.
+  let { nextMeeting, partial = false }: { nextMeeting: Upcoming | null; partial?: boolean } = $props()
 </script>
 
 {#if nextMeeting}
@@ -25,7 +25,7 @@
   <div class="card featured-empty">
     <div class="eyebrow">{$t('dashboard.nextMeeting')}</div>
     <div class="feat-detail">
-      {$t('dashboard.noUpcomingMeetingsNext')}
+      {partial ? $t('dashboard.nextMeetingMayBeMissing') : $t('dashboard.noUpcomingMeetingsNext')}
     </div>
   </div>
 {/if}

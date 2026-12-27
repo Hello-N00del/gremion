@@ -48,13 +48,14 @@
 //
 //   reset-ask --app <https://host> --realm-url ... --link-text T --says S --ask <name or address>
 //             [--signed-in-user <email> --password-file F --totp-secret-in F]
-//             [--resolve host=base] [--insecure yes]
+//             [--or-says S2] [--resolve host=base] [--insecure yes]
 //     The app's sign-in page, the link T of the served form (read from the
 //     page), the served reset form, filled with --ask. With --signed-in-user
 //     the browser signs in first and is then asked for the password again, as
 //     gremion-ui's /auth/confirm asks. Prints whether a name was asked for, and
 //     the answer: status, path, alert kind, whether it says S, and a hash of
-//     its visible text. No address and no link is printed.
+//     its visible text. With --or-says, also whether it says S2, a second
+//     sentence the caller accepts there. No address and no link is printed.
 //
 //   factor --app ... --realm-url ... --user ... --password-file F --totp-secret-in F --otp-label L
 //     A sign-in asking for loa2, with one try of the code of that secret on the
@@ -672,6 +673,8 @@ async function resetAsk(o) {
   const realmUrl = need(o, 'realm-url').replace(/\/$/, '')
   const linkText = need(o, 'link-text')
   const says = need(o, 'says')
+  // an empty sentence would be found on every page
+  const orSays = o['or-says'] === undefined ? null : need(o, 'or-says')
   const ask = need(o, 'ask')
   const b = browserFrom(o)
   const user = o['signed-in-user']
@@ -717,6 +720,7 @@ async function resetAsk(o) {
       ended: onAppPage(app.hostname, answer.url) ? 'app' : 'keycloak',
       alert: alertKind(html),
       says: text.includes(says),
+      ...(orSays === null ? {} : { orSays: text.includes(orSays) }),
       page: createHash('sha256').update(text).digest('hex').slice(0, 16),
     }),
   )

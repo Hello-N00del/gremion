@@ -68,6 +68,15 @@ describe('POST /api/calendar/automations/minutes/confirm — internal Bearer (S3
     expect((event.locals as unknown as { auth: ReturnType<typeof vi.fn> }).auth).not.toHaveBeenCalled()
   })
 
+  // Only the election automation enters a date with the source 'helios'.
+  it('takes no source from the body', async () => {
+    mockIsInternalBearerRequest.mockReturnValue(true)
+    const events = EVENTS.map((e) => ({ ...e, source: 'helios' }))
+    const res = await POST(makeEvent({ user: null, body: { events, createdBy: 'u-admin', source: 'helios' } }))
+    expect(res.status).toBe(201)
+    expect(created.map((e) => e.source)).toEqual(['minutes'])
+  })
+
   it('an internal caller that names no user is a 400 and creates nothing', async () => {
     mockIsInternalBearerRequest.mockReturnValue(true)
     const res = await POST(makeEvent({ user: null, body: { events: EVENTS } }))

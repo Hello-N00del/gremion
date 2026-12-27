@@ -64,3 +64,18 @@ describe('the voter list of the election wizard', () => {
     expect(sent[0]).toMatchObject({ committeeId: 'c1', removedVoterIds: ['u-anna'] })
   })
 })
+
+// The dates the form enters into the calendar are seen beyond the committee: the line under the box says so.
+describe('the calendar box of the election wizard', () => {
+  it('says under the box who sees title and dates, in German and in English', async () => {
+    await openVoterStep([])
+    await next()
+    const box = screen.getByRole('checkbox', { name: m['elections.createCalendarEntryCommittee']() })
+    expect(box.closest('label')?.querySelector('.em')?.textContent).toContain(
+      'Titel und Zeiten sehen alle Angemeldeten, auch Gäste, auch bei einem nicht öffentlichen Gremium.',
+    )
+    expect(m['elections.startEndEnteredCommittee']({}, { locale: 'en' })).toContain(
+      'Everyone who is signed in sees title and dates, guests too, also for a committee that is not public.',
+    )
+  })
+})

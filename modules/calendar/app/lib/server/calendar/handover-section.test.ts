@@ -3,10 +3,12 @@
 // handover's date, a recurring series expanded into its occurrences, read through the routed calendar backend.
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 
-const h = vi.hoisted(() => ({ listEvents: vi.fn(), getCalendarBackend: vi.fn() }))
+const h = vi.hoisted(() => ({ listEvents: vi.fn(), getCalendarBackend: vi.fn(), listOrgUnits: vi.fn(), getOrgUnitIdsForUser: vi.fn() }))
 vi.mock('./backend', () => ({ getCalendarBackend: h.getCalendarBackend }))
+vi.mock('$lib/server/governance/org-units-db', () => ({ listOrgUnits: h.listOrgUnits, getOrgUnitIdsForUser: h.getOrgUnitIdsForUser }))
 
 import { calendarHandoverSection } from './handover-section'
+import { Role } from '$lib/auth'
 import type { DbEvent, DbRecurrence } from './backend/port'
 
 const UNIT_A = '0192f0c4-1111-7000-8000-00000000000a'
@@ -17,7 +19,7 @@ function ev(id: string, title: string, startAt: string, over: Partial<DbEvent> =
   const start = new Date(startAt)
   return {
     id, title, description: 'interne notiz', location: null, startAt: start, endAt: new Date(start.getTime() + 3_600_000),
-    allDay: false, eventTypeId: null, eventTypeColor: null, eventTypeName: null, isMultiCommittee: false,
+    allDay: false, isPublic: false, eventTypeId: null, eventTypeColor: null, eventTypeName: null, isMultiCommittee: false,
     createdBy: 'user-bob', source: 'manual', externalId: null, caldavUid: null, caldavSyncedAt: null,
     createdAt: new Date('2026-01-01'), updatedAt: new Date('2026-01-01'), committeeIds: [UNIT_A], recurrence,
     colour: { primary: '#000', secondary: '#fff' }, readOnly: false, ...over,
@@ -29,6 +31,86 @@ describe('calendarHandoverSection', () => {
   beforeEach(() => {
     h.listEvents.mockReset().mockResolvedValue([])
     h.getCalendarBackend.mockReset().mockReturnValue({ listEvents: h.listEvents })
+    // both units open to all members unless a test says otherwise
+    h.listOrgUnits.mockReset().mockResolvedValue([{ id: UNIT_A, visibility: 'all_members' }, { id: UNIT_B, visibility: 'all_members' }])
+    h.getOrgUnitIdsForUser.mockReset().mockResolvedValue([])
+  })
+
+  describe('a unit that is not public', () => {
+    beforeEach(() => {
+      h.listOrgUnits.mockResolvedValue([{ id: UNIT_A, visibility: 'all_members' }, { id: UNIT_B, visibility: 'committee_only' }])
+      h.listEvents.mockResolvedValue([ev('b', 'Klausur', '2027-01-10T10:00:00Z', { committeeIds: [UNIT_B] })])
+    })
+    const both = { ...REQ, orgUnitIds: [UNIT_A, UNIT_B] }
+
+    it('rejects an actor outside it, before any event is read', async () => {
+      await expect(calendarHandoverSection({ ...both, actorRoles: [Role.Member] })).rejects.toThrow(/may not see/)
+      expect(h.listEvents).not.toHaveBeenCalled()
+    })
+
+    it('answers an actor on its roster and an administrator', async () => {
+      h.getOrgUnitIdsForUser.mockResolvedValue([UNIT_B])
+      expect((await calendarHandoverSection(both))[0]!.items.map((i) => i.id)).toEqual(['b'])
+      h.getOrgUnitIdsForUser.mockResolvedValue([])
+      const admin = await calendarHandoverSection({ ...both, actorRoles: [Role.CouncilAdmin] })
+      expect(admin[0]!.items.map((i) => i.id)).toEqual(['b'])
+    })
+
+    it('answers an actor on its roster when the committee list cannot be read', async () => {
+      h.listOrgUnits.mockRejectedValue(new Error('down'))
+      h.getOrgUnitIdsForUser.mockResolvedValue([UNIT_B])
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      const [section] = await calendarHandoverSection({ ...REQ, orgUnitIds: [UNIT_B] })
+      expect(section!.items.map((i) => i.id)).toEqual(['b'])
+    })
+
+    it('rejects when the memberships cannot be read', async () => {
+      h.getOrgUnitIdsForUser.mockRejectedValue(new Error('down'))
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      await expect(calendarHandoverSection(both)).rejects.toThrow(/may not see/)
+    })
+  })
+
+  describe('a unit that no longer exists', () => {
+    const GONE = '0192f0c4-1111-7000-8000-00000000000c'
+
+    it('is no denial: the other units are answered and the gone one is not read', async () => {
+      h.listEvents.mockResolvedValue([ev('a', 'Sitzung', '2027-01-10T10:00:00Z')])
+      const [section] = await calendarHandoverSection({ ...REQ, orgUnitIds: [UNIT_A, GONE] })
+      expect(section!.items.map((i) => i.id)).toEqual(['a'])
+      expect(h.listEvents.mock.calls.map((c) => (c[0] as { committeeId: string }).committeeId)).toEqual([UNIT_A])
+    })
+
+    it('holds nothing when it is the only unit, whatever the backend still has for it', async () => {
+      h.listEvents.mockResolvedValue([ev('old', 'Alt', '2027-01-10T10:00:00Z', { committeeIds: [GONE] })])
+      const [section] = await calendarHandoverSection({ ...REQ, orgUnitIds: [GONE] })
+      expect(section!.items).toEqual([])
+      expect(h.listEvents).not.toHaveBeenCalled()
+    })
+
+    it('rejects all the same when the committee list cannot be read', async () => {
+      h.listOrgUnits.mockRejectedValue(new Error('down'))
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      await expect(calendarHandoverSection({ ...REQ, orgUnitIds: [GONE] })).rejects.toThrow(/may not see/)
+      expect(h.listEvents).not.toHaveBeenCalled()
+    })
+  })
+
+  it('takes a unit id in capitals for the unit it names', async () => {
+    h.listEvents.mockResolvedValue([ev('a', 'Sitzung', '2027-01-10T10:00:00Z')])
+    const [section] = await calendarHandoverSection({ ...REQ, orgUnitIds: [UNIT_A.toUpperCase()] })
+    expect(section!.items.map((i) => i.id)).toEqual(['a'])
+  })
+
+  it('asks for the committees and the memberships once', async () => {
+    await calendarHandoverSection({ ...REQ, orgUnitIds: [UNIT_A, UNIT_B] })
+    expect(h.listOrgUnits).toHaveBeenCalledTimes(1)
+    expect(h.getOrgUnitIdsForUser).toHaveBeenCalledTimes(1)
+  })
+
+  it('rejects a request that names no actor', async () => {
+    await expect(calendarHandoverSection({ ...REQ, actorUserId: '' })).rejects.toThrow(/may not see/)
+    expect(h.listEvents).not.toHaveBeenCalled()
   })
 
   it('asks for the unit and the window from the date to six months later, nothing else', async () => {
