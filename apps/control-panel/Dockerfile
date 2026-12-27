@@ -10,7 +10,7 @@
 # Build context: the repository root.
 #   docker build -f apps/control-panel/Dockerfile -t ghcr.io/hello-n00del/gremion-control-panel:<tag> .
 
-FROM node:26.14.0-alpine@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb AS builder
+FROM node:26.15.1-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS builder
 WORKDIR /repo
 
 # node:26-alpine bundles no corepack (dropped from core in Node 25+); the pnpm
@@ -44,7 +44,7 @@ COPY . /codemap-src
 RUN mkdir -p /codemap-out && { sh /repo/apps/control-panel/codemap/image-step.sh /codemap-src /codemap-out /repo/apps/control-panel || true; }
 
 # ---- runtime ----
-FROM node:26.14.0-alpine@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb AS runner
+FROM node:26.15.1-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS runner
 WORKDIR /app
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
