@@ -213,6 +213,13 @@ handshake that offers only X25519MLKEM768; where the host's openssl cannot speak
 group (older than 3.5) the check is printed as NOT CHECKED, which is neither a pass nor
 a failure (last-verify.json: notChecked).
 
+It asks, through the edge, for the sign-in page (the authorization page) of every
+customer's realm router and of the operators' realm: 200 with a form, else a
+failure that names the class (http_<status>, no_form, no_answer). A disabled
+realm (403) and an operators' realm that does not exist yet (404) are NOT CHECKED.
+A release program sets GREMION_VERIFY_SIGNIN=report: the page is reported and not
+counted there, so that a page that was wrong before a release does not stop it.
+
 It refuses to run without the signed waiver ledger docs/ops/release-1-waivers.md
 and reads it from $GREMION_WAIVER_LEDGER if set, else from its own checkout, else
 from $(gremion_root)/current/docs/ops/. Exit 1 means an assertion failed; exit 2
@@ -1641,6 +1648,48 @@ check_pq_group() {   # <host>
     rm -f "$err"
 }
 
+# ── the sign-in page of every realm ──────────────────────────────────────────
+# The look of common.sh signin_look, certificate unchecked here (check_cert
+# judges it): every customer's realm router the edge has loaded, and the
+# operators' realm where the edge has its router. A host without a customer
+# asks for no customer page.
+signin_judge() {   # <word of signin_look> <whose page>
+    if [[ "$1" == ok ]]; then
+        ok "$2 answers with a form"
+    elif [[ "${GREMION_VERIFY_SIGNIN:-}" == report ]]; then
+        info "$2 is wrong ($1), reported only in a release run"
+    else
+        fail "$2 is wrong ($1)"
+    fi
+}
+
+check_signin() {
+    local host realm verdict
+    while read -r host realm; do
+        [[ -n "$host" ]] || continue
+        verdict="$(signin_look "$host" "$EDGE_HTTPS_PORT" "$EDGE_BIND_IP" "$realm" gremion-ui \
+            "https://${host}/auth/callback/keycloak" "$HTTP_TIMEOUT" -k)"
+        if [[ "$verdict" == http_403 ]]; then
+            notchecked "https://${host}: the customer's sign-in page: the realm is disabled, or refuses (403)"
+        else
+            signin_judge "$verdict" "https://${host}: the customer's sign-in page"
+        fi
+    done < <(signin_customers "$ROUTERS_JSON")
+
+    if ! printf '%s' "$ROUTERS_JSON" | jq -e 'any(.[]; .name == "keycloak-ops@docker")' >/dev/null 2>&1; then
+        info "no router for the operators' realm on this edge: its sign-in page was not asked for"
+        return 0
+    fi
+    # the realm's own address is fixed and carries no port, whatever port the edge listens on
+    verdict="$(signin_look "$PLATFORM_DOMAIN" "$EDGE_HTTPS_PORT" "$EDGE_BIND_IP" platform account-console \
+        "https://${PLATFORM_DOMAIN}/auth/realms/platform/account/" "$HTTP_TIMEOUT" -k)"
+    if [[ "$verdict" == http_404 ]]; then
+        notchecked "the operators' sign-in page: the operators' realm is not there (404); gremion-tenant init makes it"
+    else
+        signin_judge "$verdict" "the operators' sign-in page"
+    fi
+}
+
 check_hosts() {
     local hosts=() i h other
     mapfile -t hosts < <(host_list)
@@ -2076,6 +2125,7 @@ run_pass() {
     check_emitted_routers
     check_middleware_placement
     check_hosts
+    check_signin
     check_containers
     [[ -z "$COLOUR" ]] || check_colour "$COLOUR"
     build_rows
