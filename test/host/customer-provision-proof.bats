@@ -779,3 +779,51 @@ kernel_story() { # <KT_BAD>
     [ "$status" -eq 2 ]
     [[ "$output" == *"scratch"* && "$output" != *reached* ]]
 }
+
+@test "dashboard_title reads the key from the start page and its German text from the catalogue" {
+    cp_unit_setup "$SHA_A"
+    run_cp 'dashboard_title'
+    [ "$status" -eq 0 ] || { echo "$output" >&2; return 1; }
+    [ "$output" = "$(jq -r '."nav.dashboard"' < "$REPO_ROOT/gremion-ui/src/lib/i18n/messages/de.json" | tr -d '\r')" ]
+    # a page without a title, or a key without a text, is no title
+    local t="${BATS_TEST_TMPDIR}/tree"; mkdir -p "$t/gremion-ui/src/routes" "$t/gremion-ui/src/lib/i18n/messages"
+    echo '<h1>x</h1>' > "$t/gremion-ui/src/routes/+page.svelte"; echo '{"nav.other":"x"}' > "$t/gremion-ui/src/lib/i18n/messages/de.json"
+    run_cp "ROOT='$t'; dashboard_title"
+    [ "$status" -ne 0 ]
+    echo "<PageTitle title={\$t('nav.dashboard')} />" > "$t/gremion-ui/src/routes/+page.svelte"
+    run_cp "ROOT='$t'; dashboard_title"
+    [ "$status" -ne 0 ]
+}
+
+# mailed_story <step that fails, or ""> -- mailed_sign_in with a mailbox and a browser that stand in
+mailed_story() {
+    run_cp 'host=h; dom=d.example.org; realm_url=https://h/auth/realms/x; port=443; tls=(); mkdir -p "$OUT/secrets" "$OUT/ledger"
+        imap_fetch() { [[ "'"$1"'" != mail ]] && echo mail > "$2"; }
+        session() { echo "$*" >> "$OUT/session.log"; [[ "$1" != "'"$1"'" ]] || { echo "refused" >&2; return 1; }; echo "{\"kinds\":[],\"authorize\":\"a\"}"; }
+        mailed_sign_in some-phase invited "the invited person" roles+x@d.example.org Titel; echo "RED=$RED CHECKS=$CHECKS"'
+}
+
+@test "mailed_sign_in goes mail, link, password and second factor, start page, and stops RED at the step that fails" {
+    cp_unit_setup "$SHA_A"
+    mailed_story ""
+    [[ "$output" == *"RED=0 CHECKS=3"* ]] || { echo "$output" >&2; return 1; }
+    grep -q -- '--title Titel' "$PROOF_OUT/session.log"
+    local pw; pw="$(cat "$PROOF_OUT/secrets/invited-pw")"
+    [ -n "$pw" ]
+    ! grep -qF "$pw" "$PROOF_OUT/session.log" || { echo "the password is on an argument" >&2; return 1; }
+    local step checks
+    for step in mail:1 mail-link:1 activate:2 signin:3; do
+        checks="${step#*:}"
+        mailed_story "${step%:*}"
+        [[ "$output" == *"FAIL some-phase: "* && "$output" == *"RED=1 CHECKS=${checks}"* ]] || { echo "${step}: $output" >&2; return 1; }
+    done
+}
+
+@test "customer-invited is wired into the dispatch and the header, and refuses anything but a scratch stack" {
+    grep -q '^        customer-invited) phase_customer_invited ;;$' "$PROOF"
+    grep -q '^#   customer-invited ' "$PROOF"
+    cp_unit_setup "$SHA_A"
+    PROOF_GREMION_ROOT=/opt/gremion run_cp 'phase_customer_invited; echo reached'
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"scratch"* && "$output" != *reached* ]]
+}
