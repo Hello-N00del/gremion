@@ -904,6 +904,13 @@ imap_ready() { :; }
 imap_uids() { [[ "$RS_BAD" != mailbox ]] || return 1; echo "mailbox read" >> "$PROOF_OUT/session.log"; cat "$PROOF_OUT/mailbox"; }
 imap_get() { echo "mail $1" > "$2"; }
 svc() { echo "cid-$2"; }
+# a customer is "cold" while it is never served, and "warming" while it answers only the third time it is visited
+edge_served() {
+    echo "edge $1" >> "$PROOF_OUT/session.log"; EDGE_SHAPE="503 no-Location"
+    [[ "$RS_BAD" != cold ]] || return 1
+    [[ "$RS_BAD" != warming ]] || (( $(grep -c "^edge " "$PROOF_OUT/session.log") >= 3 )) || return 1
+    EDGE_SHAPE="302 /auth/login"
+}
 reset_subject() { [[ "$RS_BAD" != subject ]] || return 0; echo "Passwort zurücksetzen"; }
 deliver() {
     local n into="$PROOF_OUT/mailbox"; n="$(cat "$into" "$PROOF_OUT/underway" 2>/dev/null | tail -n1 || true)"
@@ -1064,6 +1071,22 @@ reset_red() {
     reset_red through 'has been through its first mail'
     reset_red sender '<address>'
     [[ "$output" != *@* && "$output" != *://* && "$output" == *'<link>'* ]] || { echo "$output" >&2; return 1; }
+}
+
+@test "customer-reset waits until the other customer is served before it asks for that account's mail" {
+    cp_unit_setup "$SHA_A"
+    reset_story warming
+    [[ "$output" == *"RED=0 CHECKS=14"* ]] || { echo "$output" >&2; return 1; }
+    # visited until it is served, then the mailbox is marked, then the question is put
+    local around y="edge rat.proof-y.proof.example.org"
+    around="$(sed -n '/^edge /,/^reset-ask .* --ask roles+proof-y-it@/p' "$PROOF_OUT/session.log" | sed 's/^reset-ask .*/reset-ask/' | tr '\n' ';')"
+    [ "$around" = "$y;sleep 2;$y;sleep 2;$y;mailbox read;reset-ask;" ] || { echo "case 5 went: ${around}" >&2; return 1; }
+}
+
+@test "customer-reset is RED with the answered shape, and asks nothing, when the other customer is never served" {
+    cp_unit_setup "$SHA_A"
+    reset_red cold 'case 5: proof-y is not served (503 no-Location), so nothing is asked'
+    ! grep -q '^reset-ask .* --ask roles+proof-y-it@' "$PROOF_OUT/session.log" || { echo "a mail was asked for" >&2; return 1; }
 }
 
 @test "customer-reset asks for no mail when it cannot tell what subject the mail will have" {

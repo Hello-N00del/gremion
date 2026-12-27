@@ -1650,6 +1650,9 @@ phase_customer_reset() {
     pending="$(skc get users -r "$Y" -q "email=${yaddr}" --fields requiredActions | jq -r '.[0].requiredActions // [] | length' | tr -d '\r')" || pending=""
     if [[ ! "$pending" =~ ^[1-9] ]]; then
         bad "${P}: case 5: the account of ${Y} is absent or has been through its first mail"
+    # the app readies a customer at its first visit and answers 503 until then
+    elif ! edge_served_wait "$yhost"; then
+        bad "${P}: case 5: ${Y} is not served (${EDGE_SHAPE}), so nothing is asked"
     elif mark="$(imap_mark)"; then
         RESET_SINCE=$SECONDS
         out="$(reset_ask reset-pending "$yhost" "$yrealm" "$yaddr")" || out=""
