@@ -132,6 +132,8 @@ export interface Failed {
  */
 export function failedWrite(err: unknown): Failed | null {
   if (err instanceof KernelWriteError) {
+    // an interrupted attempt like a step-up: nothing was decided, the page signs the person in again and repeats. A write done in part is told below.
+    if (err.code === 'sign_in_again' && !err.outcomeUnknown) return { response: json({ success: false, code: 'SIGN_IN_AGAIN', error: m['auth.signInAgainMessage']() }, { status: 403 }), code: err.code, outcomeUnknown: false, stepUp: true }
     if (err.stepUp) return { response: stepUpRequired(), code: 'STEP_UP_REQUIRED', outcomeUnknown: false, stepUp: true }
     const code = err.outcomeUnknown ? 'outcome_unknown' : err.code
     // the problem type goes out only when the kernel refused with one (a failure to get an answer has none)

@@ -46,7 +46,7 @@ const report = (overall: 'ok' | 'degraded' | 'failed') => ({
 function ev(body?: unknown) {
   return {
     params: { id: '00000000-0000-4000-8000-0000000000a2', userId: 'kc-user' },
-    locals: { auth: async () => ({ user: ADMIN }), tenant: null },
+    locals: { user: { ...ADMIN, signInAt: Math.floor(Date.now() / 1000) }, auth: async () => ({ user: ADMIN }), tenant: null },
     request: new Request('http://localhost', { method: 'POST', body: JSON.stringify(body ?? {}) }),
   } as never
 }
@@ -108,5 +108,25 @@ describe('member add / remove / provision retry report real provisioning outcome
     expect(bad.status).toBe(207)
     expect(body.success).toBe(false)
     expect(body.data.overall).toBe('failed')
+  })
+})
+
+describe('removing a member asks for a recent sign-in', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  it('an old sign-in answers 403 SIGN_IN_AGAIN and removes nobody', async () => {
+    const event = ev() as unknown as { locals: { user: { signInAt: number } } }
+    event.locals.user.signInAt -= 900
+    const res = await removeDELETE(event as never)
+    expect(res.status).toBe(403)
+    expect((await res.json()).code).toBe('SIGN_IN_AGAIN')
+    expect(h.removeMember).not.toHaveBeenCalled()
+    expect(h.writeAuditEntry).not.toHaveBeenCalled()
+  })
+
+  it('a recent sign-in removes the member', async () => {
+    h.removeMember.mockResolvedValue(report('ok'))
+    expect((await removeDELETE(ev())).status).toBe(200)
+    expect(h.removeMember).toHaveBeenCalledTimes(1)
   })
 })

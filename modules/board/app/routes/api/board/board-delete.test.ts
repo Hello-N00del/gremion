@@ -23,7 +23,8 @@ vi.mock('$lib/server/board/board-db', () => ({
 }))
 import { DELETE } from './[id]/cards/+server'
 
-const member = { auth: async () => ({ user: { id: 'u1', roles: ['member'] } }) } as any
+const signedIn = { id: 'u1', roles: ['member'], signInAt: Math.floor(Date.now() / 1000) }
+const member = { user: signedIn, auth: async () => ({ user: signedIn }) } as any
 const guest = { auth: async () => ({ user: { id: 'u9', roles: [] } }) } as any
 
 const del = (query: string, locals: any = member, boardId = 'b1') =>

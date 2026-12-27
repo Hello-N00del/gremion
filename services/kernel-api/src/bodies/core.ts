@@ -31,6 +31,8 @@ export interface OpCtx {
   traceparent?: string
   /** The verified claims of the person's token: the step-up check of the operations that ask for one reads them. Absent for the operator surfaces. */
   claims?: Record<string, unknown>
+  /** Set by the person API: an act that ends what ANOTHER person holds asks for a recent sign-in. */
+  confirmRemovals?: true
   /** The live module registry read (the role domain decides module rights with it). Absent: the operations that need it refuse. */
   enabledModules?: EnabledModules
   /** Seconds since the epoch; tests inject it. */

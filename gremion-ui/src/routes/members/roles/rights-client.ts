@@ -38,6 +38,8 @@ export async function send<T>(method: 'POST' | 'PATCH', url: string, body?: unkn
   }
   const answer = (await res.json().catch(() => null)) as Body | null
   if (res.status === 401 && answer?.error === 'STEP_UP_REQUIRED') return { kind: 'step_up' }
+  // a removal that asks to sign in again first: nothing was done
+  if (res.status === 403 && answer?.code === 'SIGN_IN_AGAIN') return { kind: 'failed', code: 'SIGN_IN_AGAIN', message: null }
   if (answer?.outcomeUnknown === true) return { kind: 'unknown' }
   if (res.ok && answer?.success === true) return { kind: 'ok', data: answer.data as T, warnings: answer.warnings ?? [] }
   // an answer that is not the API's own (a gateway, an unexpected error), after a request that may have reached the server

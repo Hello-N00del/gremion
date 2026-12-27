@@ -109,7 +109,7 @@ function event(unitId: string, roleId: string, body: unknown) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     }),
-    locals: { auth: async () => ({ user: ADMIN }) },
+    locals: { user: { ...ADMIN, signInAt: Math.floor(Date.now() / 1000) }, auth: async () => ({ user: ADMIN }) },
   } as never
 }
 

@@ -130,7 +130,7 @@ interface Opts {
 }
 
 async function call(handler: unknown, p: Person | null, o: Opts = {}, method = 'POST'): Promise<Response> {
-  const user = p === null ? null : { id: p.sub, roles: [], groups: [], loa: o.loa ?? 2, authTime: o.authTime ?? now(), email: o.email ?? `${p.handle}@example.org` }
+  const user = p === null ? null : { id: p.sub, roles: [], groups: [], loa: o.loa ?? 2, authTime: o.authTime ?? now(), signInAt: now(), email: o.email ?? `${p.handle}@example.org` }
   const url = 'http://localhost/api/members/invite'
   const event = {
     locals: { user },

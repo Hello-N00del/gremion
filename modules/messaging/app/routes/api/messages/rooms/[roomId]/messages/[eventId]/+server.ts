@@ -14,6 +14,7 @@ import { removeFiles } from '$lib/server/messages/files/remove-files'
 import { removeAction } from '$lib/server/messages/poll-actions/state'
 import { POLL_START } from '$lib/server/messages/polls/poll-events'
 import { removePollEnds } from '$lib/server/messages/polls/remove-poll-ends'
+import { requireRecentSignIn } from '$lib/server/auth/recent-sign-in'
 
 const bodySchema = z.object({ reason: z.string().max(200).optional() })
 
@@ -117,6 +118,12 @@ export const DELETE: RequestHandler = async (event) => {
   if (!hasRole(user.roles, Role.CouncilAdmin)) {
     if (!seen) return refuse(404, 'not_found')
     return refuse(403, own ? 'room_archived' : 'forbidden')
+  }
+
+  // Somebody else's message (or one that cannot be seen) goes only right after a sign-in.
+  if (!own) {
+    const again = requireRecentSignIn(event.locals)
+    if (again) return again
   }
 
   try {

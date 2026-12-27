@@ -11,7 +11,8 @@
   import RetireDialog from '$lib/components/members/RetireDialog.svelte'
   import type { RoleOut } from '$lib/server/members-admin/roles'
   import { lang, t } from '$lib/i18n'
-  import { failureText, send, warningTexts } from './rights-client'
+  import { failureText, keepDraft, send, warningTexts } from './rights-client'
+  import { goToSignInAgain, signInAgainDone } from '$lib/auth/sign-in-again'
   import { StepUpGate } from './step-up-gate.svelte'
   import StepUpNotice from './StepUpNotice.svelte'
   import Notices from './Notices.svelte'
@@ -116,6 +117,11 @@
     pageStatus = []
     const out = await send<RoleOut>('POST', `/api/rights/roles/${encodeURIComponent(role.key)}/retire`)
     busy = false
+    if (out.kind === 'failed' && out.code === 'SIGN_IN_AGAIN') {
+      // the question opens again on the way back; the person confirms once more
+      goToSignInAgain(() => keepDraft('roles.retire', { key: role.key }, false))
+      return
+    }
     if (out.kind === 'step_up') {
       retireGate.required({ key: role.key })
     } else if (out.kind === 'failed') {
@@ -123,6 +129,7 @@
     } else {
       retireGate.passed()
       retiring = null
+      if (out.kind === 'ok') signInAgainDone()
       if (out.kind === 'unknown') pageAlert = $t('members.admin.roles.outcomeUnknown')
       else pageStatus = [$t('members.admin.roles.saved'), ...warningTexts(out.warnings, $t)]
       await invalidateAll()

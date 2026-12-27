@@ -9,6 +9,7 @@ import { Role } from '$lib/auth/types'
 import { checkRight } from '$lib/rights/check'
 import type { SessionUser } from '$lib/auth/types'
 import { m } from '$lib/i18n/paraglide/messages.js'
+import { requireRecentSignIn } from '$lib/server/auth/recent-sign-in'
 
 // The word that confirms a reset is a catalogue message: the person types the word of the page's language.
 // The word of the request's language and the German one are accepted (a client that sends no locale types the German one).
@@ -46,6 +47,8 @@ export const POST: RequestHandler = async (event) => {
   if (typeof body !== 'object' || body === null || !isConfirmation((body as { confirm?: unknown }).confirm)) {
     return json({ success: false, error: m['settings.pleaseType']({ word: m['settings.resetConfirmWord']() }) }, { status: 422 })
   }
+  const signInAgain = requireRecentSignIn(locals)
+  if (signInAgain) return signInAgain
 
   try {
     const defaults = parseConfig({})

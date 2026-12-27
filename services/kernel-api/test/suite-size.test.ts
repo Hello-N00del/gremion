@@ -47,7 +47,7 @@ export const NAMED: Record<'unit' | 'integration' | 'authz' | 'live', Record<str
     // G8 (static half): the audience mapper in the realm template
     'test/keycloak/realm-audience.test.ts': 4,
     // TASK-081
-    'test/authz/catalogue.test.ts': 16,
+    'test/authz/catalogue.test.ts': 17,
     'test/authz/cli.test.ts': 6,
     'test/authz/sweep-interval.test.ts': 19,
     'test/authz/http.test.ts': 23,
@@ -57,6 +57,8 @@ export const NAMED: Record<'unit' | 'integration' | 'authz' | 'live', Record<str
     'test/authz/shared.test.ts': 9,
     'test/bodies/roster-http.test.ts': 8,
     'test/authz/stepup.test.ts': 5,
+    // a recent sign-in before the person API ends what another person holds
+    'test/authz/recent-sign-in.test.ts': 14,
     // usermgmt A15: the office rule without a database
     'test/authz/office-stepup.test.ts': 6,
     // TASK-081 G3: the PDP-backed WriteAuthorizer's table and its pre-database refusals
@@ -69,6 +71,8 @@ export const NAMED: Record<'unit' | 'integration' | 'authz' | 'live', Record<str
     'test/suite-size.test.ts': 6,
   },
   integration: {
+    // the sign-in a deletion asks for, against a real Keycloak container
+    'test/keycloak/reauth-prompt.int.test.ts': 1,
     'test/app/kernel-api.int.test.ts': 17,
     // TASK-080-a round 3: the idt migrate hook steps run under the migration advisory lock
     'test/migrate/lock.int.test.ts': 4,

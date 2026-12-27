@@ -14,6 +14,7 @@ import { getResource } from '$lib/server/governance/provisioning/ledger'
 import {
   renameRoom, deleteRoom, getRoomArchiveMarker,
 } from '$lib/server/messages/admin/room-admin'
+import { requireRecentSignIn } from '$lib/server/auth/recent-sign-in'
 import { mapRoomError } from '../map-room-error'
 
 const patchSchema = z.object({
@@ -68,9 +69,7 @@ export const PATCH: RequestHandler = async ({ params, request, locals }) => {
 }
 
 /** DELETE ?orgUnitId=<unit> — ITAdmin only (R23-4: hard delete is the
- *  ITAdmin-only path, no step-up per rows-plan.md S2.5 — the comparable
- *  destructive action, committee DELETE, already purges with a role check
- *  only). room-admin.deleteRoom itself authorizes an archived room's delete
+ *  ITAdmin-only path) after a recent sign-in. room-admin.deleteRoom itself authorizes an archived room's delete
  *  against its own marker, so no extra check is needed here. */
 export const DELETE: RequestHandler = async ({ params, url, locals }) => {
   const user = locals.user as SessionUser | undefined
@@ -81,6 +80,9 @@ export const DELETE: RequestHandler = async ({ params, url, locals }) => {
 
   const orgUnitId = url.searchParams.get('orgUnitId')
   if (!orgUnitId) return json({ success: false, error: 'orgUnitId is required' }, { status: 400 })
+
+  const again = requireRecentSignIn(locals)
+  if (again) return again
 
   try {
     const done = await deleteRoom(orgUnitId, params.roomId, { userId: user.id })

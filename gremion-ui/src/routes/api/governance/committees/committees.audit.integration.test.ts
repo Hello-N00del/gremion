@@ -59,7 +59,7 @@ const ev = (params: Record<string, string>, body?: unknown, method = 'POST') =>
     params,
     url: new URL('http://x.test/api'),
     request: new Request('http://x.test/api', body === undefined ? { method } : { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
-    locals: { auth: async () => ({ user: { id: ACTOR, roles: ['council-admin'], groups: [], email: 'x@example.org', name: 'x' } }) },
+    locals: { user: { id: ACTOR, roles: ['council-admin'], groups: [], signInAt: Math.floor(Date.now() / 1000) }, auth: async () => ({ user: { id: ACTOR, roles: ['council-admin'], groups: [], email: 'x@example.org', name: 'x' } }) },
   }) as never
 const body = async (res: Response) => (await res.json()) as Record<string, unknown>
 const named = async (name: string) => (await getDb()<{ id: string }[]>`SELECT id::text AS id FROM org_units WHERE name = ${name}`) as { id: string }[]

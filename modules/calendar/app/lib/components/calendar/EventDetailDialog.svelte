@@ -5,6 +5,7 @@
   import { Button } from '$lib/components/ui/button'
   import type { CalendarViewEvent } from '$lib/stores/calendar'
   import { eventTypeLabel } from './event-type-label'
+  import { deleteRequest } from '$lib/auth/sign-in-again'
 
   interface Props {
     event: CalendarViewEvent | null
@@ -68,7 +69,8 @@
     deleting = true
     deleteError = ''
     try {
-      const res = await fetch(`/api/calendar/events/${event.id}`, { method: 'DELETE' })
+      const res = await deleteRequest(`/api/calendar/events/${event.id}`)
+      if (!res) return
       // 404: the event is already gone, so the list is reloaded as after a delete.
       if (!res.ok && res.status !== 404) {
         deleteError = $t('calendar.eventWasNotDeleted2')

@@ -61,7 +61,7 @@ import { audit, customerScopeId } from './audit'
 import type { Warning } from './errors'
 import { COMMITTEE_ADMIN_ROLE, CUSTOMER_ADMIN_ROLES, granterRoleOf, isAdminRole, projectAfterAdminChange } from './grants'
 import { fewAtATime, heldNow, readAccess, roleOf, type InviteAccess, type Write } from './invite-access'
-import { InviteRefusal, InviteStepUp, inviteText } from './invite-errors'
+import { InviteRefusal, InviteStepUp, InviteSignInAgain, inviteText } from './invite-errors'
 import { inviteLimits, type InviteLimits } from './invite-limits'
 import {
   addressOfSubject,
@@ -839,14 +839,14 @@ export interface RevokeResult {
   warnings: Warning[]
 }
 
-export async function revokeInvite(actor: InviteActor, inviteId: string, site: string = SITE): Promise<RevokeResult> {
+export async function revokeInvite(actor: InviteActor, inviteId: string, site: string = SITE, confirm?: () => Response | null): Promise<RevokeResult> {
   const read = await authorisedInvite(actor, inviteId, site)
   // a revoked row is open to no other run: a repeat works on it as it is. Any other one is taken first
   const repeat = read.state === 'revoked'
   const row = repeat ? read : await claimRevoke(read.id)
   if (row === null) throw new InviteRefusal('invite_in_progress', 409)
   try {
-    return await endInvite(actor, row, repeat, site)
+    return await endInvite(actor, row, repeat, site, confirm)
   } catch (err) {
     if (!repeat) await releaseRevoke(row).catch((e: unknown) => console.error(`[invite] a refused revoke could not give its row back (code release_failed, ${causeOf(e)})`))
     throw err
@@ -854,7 +854,7 @@ export async function revokeInvite(actor: InviteActor, inviteId: string, site: s
 }
 
 /** Ends what the row recorded. The caller holds the row, or it is revoked already (`repeat`). */
-async function endInvite(actor: InviteActor, row: InviteRow, repeat: boolean, site: string): Promise<RevokeResult> {
+async function endInvite(actor: InviteActor, row: InviteRow, repeat: boolean, site: string, confirm?: () => Response | null): Promise<RevokeResult> {
   const placed: Placed = { ...row.placed }
   const save = async () => {
     if (!(await savePlaced(row, placed))) throw new InviteRefusal('invite_in_progress', 409)
@@ -876,6 +876,9 @@ async function endInvite(actor: InviteActor, row: InviteRow, repeat: boolean, si
   if (grants.some((g) => g.orgUnitId !== null)) await need(actor, ACT_RIGHTS.grant, unit === null ? null : { unit: unit.appUnitId }, site)
   if (grants.some((g) => g.orgUnitId === null)) await need(actor, ACT_RIGHTS.grant, 'customer', site)
   if ((tenure?.privileged || grants.some((g) => g.privileged)) && !freshLogin(actor)) throw new InviteStepUp()
+  // the route's own condition (a recent sign-in), after every right and before the first removal
+  const again = confirm?.()
+  if (again) throw new InviteSignInAgain(again)
 
   if (found) await save()
   const personId = person?.personId ?? 'none'
@@ -894,8 +897,14 @@ async function endInvite(actor: InviteActor, row: InviteRow, repeat: boolean, si
     const end = async () => {
       await fenced((kw) => kw.endMembership(placed.membershipId!, { now: true, endReason: 'removed' }))
     }
-    if (unit === null) await end()
-    else unprovisioned = (await endPlacedMember(unit.appUnitId, row.kcUserId, end)).overall !== 'ok'
+    try {
+      if (unit === null) await end()
+      else unprovisioned = (await endPlacedMember(unit.appUnitId, row.kcUserId, end)).overall !== 'ok'
+    } catch (err) {
+      // asked to sign in again after earlier removals went through: the revoke is done in part, and is told so
+      if (err instanceof KernelWriteError && err.code === 'sign_in_again' && (grants.length > 0 || tenure !== null)) throw new KernelWriteError(err.code, err.status, { problem: err.problem, outcomeUnknown: true })
+      throw err
+    }
     await note('member.unplace', [placed.membershipId!, personId])
   }
 
