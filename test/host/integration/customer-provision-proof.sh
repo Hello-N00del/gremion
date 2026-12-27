@@ -158,7 +158,8 @@
 #                    sign-in at the app, 200 on / with the dashboard PageTitle. Once per customer
 #   customer-reset   scratch only, after customer-admins, with both customers created: "Passwort vergessen?" of the
 #                    served sign-in page, the mails at Stalwart. By address and by user name one mail each, for an
-#                    address nobody has the same page and no mail, signed in the mail at once, and a mail for an account
+#                    address nobody has the same page and no mail, signed in the mail at once (the page may show the
+#                    notice to sign in again instead of the sentence about a mail), and a mail for an account
 #                    that never finished its first one. A new password through the link, the old one refused. Once per
 #                    customer: it stops before it asks for anything where the password on file no longer signs in
 #   customer-after   TRD-440: the container set and the services unchanged
@@ -1538,12 +1539,14 @@ phase_customer_reset() {
     [[ -n "$(scratch_stack)" ]] || die "customer-reset sets a new password: a scratch pooled stack only"
     mkdir -p "$OUT/secrets" "$OUT/ledger"; chmod 700 "$OUT/secrets" 2>/dev/null || true
     local P="customer-reset" since title link_text sent subject dom host realm_url port it_addr rat_addr out mark first uid factors
-    local name nobody waited="" changed=0 require label yhost yrealm yaddr pending totp earlier newest
+    local name nobody waited="" changed=0 require label yhost yrealm yaddr pending totp earlier newest again shown
     local -a tls=() web app
     since="$(date -u +%FT%TZ)"
     title="$(dashboard_title)" || die "customer-reset: no title of the start page (gremion-ui/src/routes/+page.svelte, messages/de.json)"
     link_text="$(theme_line login doForgotPassword)"; sent="$(theme_line login emailSentMessage)"
-    [[ -n "$link_text" && -n "$sent" ]] || die "customer-reset: the gremion theme names no link or no sent message"
+    again="$(theme_line login reauthenticate)"
+    [[ -n "$link_text" && -n "$sent" && -n "$again" ]] \
+        || die "customer-reset: the gremion theme names no link, no sent message or no notice to sign in again"
     dom="$(penv PLATFORM_DOMAIN)"; host="$(host_of "$X")"; realm_url="https://${host}/auth/realms/${X}"
     port="$(penv EDGE_HTTPS_PORT)"; port="${port:-443}"
     scratch_tls && tls=(--insecure yes)
@@ -1637,10 +1640,16 @@ phase_customer_reset() {
     elif mark="$(imap_mark)"; then
         RESET_SINCE=$SECONDS
         out="$(reset_ask reset-signed-in "$host" "$realm_url" "$it_addr" --signed-in-user "$it_addr" \
-            --password-file "$(host_path "$OUT/secrets/admin-it-reset-pw")" --totp-secret-in "$(host_path "$totp")")" || out=""
-        if jq -e '.nameForm == false and .says == true' >/dev/null 2>&1 <<< "$out"; then
+            --password-file "$(host_path "$OUT/secrets/admin-it-reset-pw")" --totp-secret-in "$(host_path "$totp")" \
+            --or-says "$again")" || out=""
+        # after the password was asked for again, the page may show the notice to sign in again instead
+        shown="$(jq -r 'if .nameForm != false or .status != 200 then empty
+            elif .says == true then "that a mail is on its way"
+            elif .orSays == true then "the notice to sign in again"
+            else empty end' 2>/dev/null <<< "$out" | tr -d '\r')" || shown=""
+        if [[ -n "$shown" ]]; then
             printf '%s signed-in %s\n' "$(now)" "$out" | ledger reset-mail.log
-            ok "${P}: case 4: a signed-in person is not asked for a name, and the page says the mail is on its way"
+            ok "${P}: case 4: a signed-in person is not asked for a name, and the page shows ${shown}"
         else bad "${P}: case 4: a signed-in person saw: $(jq -c . <<< "$out" 2>/dev/null || true) $(reset_err "$OUT/ledger/reset-signed-in-ask.err")"; fi
         reset_one_mail "${P}: case 4" "$mark" reset-signed-in "$it_addr" "kc-${XT}@${dom}" "$realm_url" || true
     else bad "${P}: case 4: the mailbox could not be read, so nothing is asked"; fi

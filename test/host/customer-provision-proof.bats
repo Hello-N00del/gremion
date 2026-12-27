@@ -929,12 +929,12 @@ skc() {
 }
 session() {
     printf "%s\n" "$*" >> "$PROOF_OUT/session.log"
-    local verb="$1" i asked="" expect="" pw="" signed="" totp_out=""; shift
+    local verb="$1" i asked="" expect="" pw="" signed="" totp_out="" second=""; shift
     local -a a=("$@")
     for ((i = 0; i < ${#a[@]}; i++)); do
         case "${a[i]}" in
             --ask) asked="${a[i + 1]}" ;; --expect) expect="${a[i + 1]}" ;; --password-file) pw="${a[i + 1]}" ;;
-            --signed-in-user) signed=1 ;; --totp-secret-out) totp_out="${a[i + 1]}" ;;
+            --signed-in-user) signed=1 ;; --totp-secret-out) totp_out="${a[i + 1]}" ;; --or-says) second="${a[i + 1]}" ;;
         esac
     done
     case "$verb" in
@@ -948,7 +948,7 @@ session() {
                 echo "{\"path\":\"/\",\"kinds\":[\"password\"],\"authorize\":\"a\"}"
             fi ;;
         reset-ask)
-            local name=true says=true page=abc
+            local name=true says=true page=abc alert=success orsays=false
             [[ "$RS_BAD" != broken ]] || { echo "[panel-session] FAILED: the sign-in page offers no link at https://h.example.org/x" >&2; return 1; }
             case "$asked" in
                 *-nobody@*)
@@ -958,8 +958,13 @@ session() {
                     [[ "$RS_BAD" != two ]] || deliver ;;
             esac
             if [[ -n "$signed" && "$RS_BAD" != asked ]]; then name=false; fi
-            [[ "$RS_BAD" != silent ]] || says=false
-            echo "{\"nameForm\":${name},\"status\":200,\"path\":\"/p\",\"ended\":\"keycloak\",\"alert\":\"success\",\"says\":${says},\"page\":\"${page}\"}" ;;
+            if [[ -n "$signed" && "$RS_BAD" != signedsent ]] || [[ "$RS_BAD" == againfirst && "$asked" == *-it@* && "$asked" != *proof-y* ]]; then
+                says=false; alert=info; [[ -z "$second" || "$RS_BAD" == third ]] || orsays=true
+            fi
+            [[ "$RS_BAD" != silent ]] || { says=false; orsays=false; }
+            [[ -z "$second" ]] || orsays=",\"orSays\":${orsays}"
+            [[ -n "$second" ]] || orsays=""
+            echo "{\"nameForm\":${name},\"status\":200,\"path\":\"/p\",\"ended\":\"keycloak\",\"alert\":\"${alert}\",\"says\":${says}${orsays},\"page\":\"${page}\"}" ;;
         mail-link)
             [[ "$RS_BAD" != sender ]] || { echo "[panel-session] FAILED: the message has sender someone@d.example.org, want https://h.example.org/x" >&2; return 1; }
             echo "{}" ;;
@@ -1005,6 +1010,9 @@ reset-pending roles+proof-y-it
 EOT
     grep -q '^reset-ask .* --ask n-7f3a ' "$PROOF_OUT/session.log"
     grep -q '^reset-ask .* --link-text Passwort vergessen? ' "$PROOF_OUT/session.log"
+    # only the signed-in question accepts a second sentence, the notice to sign in again, as the theme writes it
+    [ "$(grep -c -e '--or-says ' "$PROOF_OUT/session.log")" -eq 1 ]
+    grep -q '^reset-ask .* --signed-in-user .* --or-says Bitte melde dich erneut an, um fortzufahren\.' "$PROOF_OUT/session.log"
     grep -q '^reset-ask --app https://rat.proof-y.proof.example.org .*--resolve rat.proof-y.proof.example.org=https://127.0.0.1:' "$PROOF_OUT/session.log"
     # the kinds of pages are recorded, in the ledger
     grep -q 'update-password' "$PROOF_OUT/ledger/reset-pages.log"
@@ -1032,8 +1040,37 @@ reset_red() {
     reset_red silent '"says":false'
     # each case that judges the sentence says so itself, not only one of them
     grep -q '^  FAIL customer-reset: case 1, by e-mail address: .*"says":false' <<< "$output" || { echo "$output" >&2; return 1; }
-    grep -q '^  FAIL customer-reset: case 4: a signed-in person saw: .*"says":false' <<< "$output" || { echo "$output" >&2; return 1; }
+    grep -q '^  FAIL customer-reset: case 4: a signed-in person saw: .*"says":false,"orSays":false' <<< "$output" || { echo "$output" >&2; return 1; }
     reset_red link 'did not set a new password'
+}
+
+@test "customer-reset names which of the two sentences a signed-in person is shown" {
+    cp_unit_setup "$SHA_A"
+    local line='ok   customer-reset: case 4: a signed-in person is not asked for a name, and the page shows'
+    reset_story ""
+    [[ "$output" == *"${line} the notice to sign in again"* && "$output" == *"RED=0 CHECKS=14"* ]] || { echo "$output" >&2; return 1; }
+    reset_story signedsent
+    [[ "$output" == *"${line} that a mail is on its way"* && "$output" == *"RED=0 CHECKS=14"* ]] || { echo "$output" >&2; return 1; }
+}
+
+@test "customer-reset is RED, naming the kind, when a signed-in person is shown a third sentence" {
+    cp_unit_setup "$SHA_A"
+    reset_red third 'case 4: a signed-in person saw: '
+    grep -q '^  FAIL customer-reset: case 4: a signed-in person saw: .*"alert":"info","says":false,"orSays":false' <<< "$output" || { echo "$output" >&2; return 1; }
+}
+
+@test "customer-reset is RED when a name that was typed is answered with the notice to sign in again" {
+    cp_unit_setup "$SHA_A"
+    reset_story againfirst
+    grep -q '^  FAIL customer-reset: case 1, by e-mail address: .*"alert":"info","says":false' <<< "$output" || { echo "$output" >&2; return 1; }
+}
+
+@test "customer-reset asks for nothing where the theme has no line for the notice to sign in again" {
+    cp_unit_setup "$SHA_A"
+    reset_story "" 'eval "real_$(declare -f theme_line)"; theme_line() { [[ "$2" == reauthenticate ]] || real_theme_line "$@"; }; phase_customer_reset'
+    [ "$status" -eq 2 ] || { echo "$output" >&2; return 1; }
+    [[ "$output" == *"no notice to sign in again"* ]] || { echo "$output" >&2; return 1; }
+    [ ! -e "$PROOF_OUT/session.log" ]
 }
 
 @test "customer-reset is RED when the new password does not sign in, and when the old one still does" {
@@ -1189,8 +1226,8 @@ EOT
 
 @test "the text of a theme line is read from the gremion theme" {
     cp_unit_setup "$SHA_A"
-    run_cp 'theme_line login doForgotPassword; echo; theme_line login emailSentMessage'
-    [[ "$output" == *"Passwort vergessen?"* && "$output" == *"E-Mail"* ]] || { echo "$output" >&2; return 1; }
+    run_cp 'theme_line login doForgotPassword; echo; theme_line login emailSentMessage; echo; theme_line login reauthenticate'
+    [[ "$output" == *"Passwort vergessen?"* && "$output" == *"E-Mail"* && "$output" == *"erneut an"* ]] || { echo "$output" >&2; return 1; }
 }
 
 @test "imap_fetch still takes the newest message to the address" {
