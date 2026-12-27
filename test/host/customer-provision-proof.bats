@@ -1058,7 +1058,7 @@ reset_red() {
     cp_unit_setup "$SHA_A"
     reset_story mailbox
     [[ "$output" == *"FAIL customer-reset: "*"the mailbox could not be read"* && "$output" == *"RED=1 "* ]] || { echo "$output" >&2; return 1; }
-    ! grep -q '^reset-ask ' "$PROOF_OUT/session.log"
+    ! grep -q '^reset-ask ' "$PROOF_OUT/session.log" || { echo "a mail was asked for" >&2; return 1; }
     reset_story "" 'rm "$OUT/secrets/admin-it-pw"; phase_customer_reset'
     [[ "$output" == *"FAIL customer-reset: "*"customer-admins left no sign-in"* && "$output" == *"RED=1 CHECKS=1"* ]] || { echo "$output" >&2; return 1; }
     [ ! -e "$PROOF_OUT/session.log" ]
