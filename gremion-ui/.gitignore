@@ -60,6 +60,9 @@ src/lib/i18n/paraglide/
 /src/lib/stores/call-store.svelte.ts
 /src/lib/components/VideoCallPip.svelte
 /src/lib/components/page-origin.ts
+/src/lib/components/call-*.ts
+/src/lib/stores/chat-stream*.ts
+/src/lib/stores/running-calls*.ts
 /src/lib/components/VideoCallPip.*test.ts
 /src/lib/modules/manifests/messages.*
 # votes
