@@ -43,6 +43,7 @@ describe('CalendarBackendPort — structural type tests', () => {
       startAt: new Date('2026-01-01T10:00:00Z'),
       endAt: new Date('2026-01-01T11:00:00Z'),
       allDay: false,
+      isPublic: false,
       eventTypeId: null,
       eventTypeColor: null,
       eventTypeName: null,

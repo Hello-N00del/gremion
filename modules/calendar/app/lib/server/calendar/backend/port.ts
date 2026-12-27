@@ -48,6 +48,7 @@ export interface DbEvent {
   startAt: Date
   endAt: Date
   allDay: boolean
+  isPublic: boolean
   eventTypeId: string | null
   eventTypeColor: string | null
   eventTypeName: string | null

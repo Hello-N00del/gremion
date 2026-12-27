@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=README.md sha256=1861f674666339f859229709b32a6c994cd09ce4912450ca03f49e9d707bf368 -->
+<!-- i18n-sync: source=README.md sha256=c9133f8ba311cadc65bd4b22788ec04ea207ce9a7bc42c172bd721666cd0f78e -->
 [English](./README.md) | **Deutsch**
 
 # messaging
@@ -133,7 +133,8 @@ einen Termin in den Kalender eintragen.
   einen Titel, 2 bis 20 Tage mit Anfangszeit, eine Dauer und einen Ort, in der eigenen Zeitzone, und
   braucht ein Ende, das mindestens zwei Minuten vor dem ersten Termin liegt. Mehrere Antworten und
   sichtbare Namen sind vorab an. Vor dem Senden sagt der Dialog, für welches Gremium der Termin
-  eingetragen wird, dass alle Angemeldeten Titel, Ort und Zeit sehen, auch Gäste, und dass niemand das
+  eingetragen wird, dass alle Angemeldeten Titel, Ort und Zeit sehen, auch Gäste (bei einem nicht
+  öffentlichen Gremium nur seine Mitglieder und die Administratoren), und dass niemand das
   noch einmal bestätigt. Die Sende-ID bleibt nach `action_failed`; eine geänderte Umfrage und eine nach
   `poll_deleted` oder `poll_taken_back` bekommt eine neue.
 - **Vorher fragen.** `GET polls/targets` antwortet `{ meeting: { possible, reason?, committee? } }`;

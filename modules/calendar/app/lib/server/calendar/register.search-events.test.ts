@@ -39,6 +39,7 @@ function ev(over: Partial<DbEvent> & { id: string; title: string; startAt: Date 
     description: null,
     location: null,
     allDay: false,
+    isPublic: false,
     eventTypeId: null,
     eventTypeColor: null,
     eventTypeName: null,
@@ -60,10 +61,12 @@ function ev(over: Partial<DbEvent> & { id: string; title: string; startAt: Date 
 
 const weekly: DbRecurrence = { frequency: 'weekly', interval: 1, until: null, count: null, byday: null, exceptions: null }
 
+/** The provider as a signed-in person asks it. The events here name no committee, so anybody sees them
+ *  (register.visibility.test.ts). */
 function provider(): SearchProvider {
   const p = h.providers.get('calendar:search-events')
   expect(p, 'the calendar registers calendar:search-events').toBeTypeOf('function')
-  return p as SearchProvider
+  return (q) => (p as (asked: object) => ReturnType<SearchProvider>)({ ...q, viewer: { id: 'u', roles: [] } })
 }
 
 beforeEach(() => {

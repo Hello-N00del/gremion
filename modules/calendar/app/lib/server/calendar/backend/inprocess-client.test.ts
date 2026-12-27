@@ -72,6 +72,7 @@ function makeEvent(overrides: Partial<DbEvent> = {}): DbEvent {
     startAt: new Date('2025-01-01T10:00:00Z'),
     endAt: new Date('2025-01-01T11:00:00Z'),
     allDay: false,
+    isPublic: false,
     eventTypeId: null,
     eventTypeColor: null,
     eventTypeName: null,

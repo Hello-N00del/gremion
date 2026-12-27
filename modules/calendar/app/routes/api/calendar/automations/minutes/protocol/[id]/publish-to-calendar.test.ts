@@ -204,6 +204,15 @@ describe('publish to calendar, the whole path', () => {
     expect((await offer()).map((c) => c.added)).toEqual([true, true, true])
   })
 
+  // Only the election automation enters a date with the source 'helios'.
+  it('takes no source from the body', async () => {
+    await published()
+    const chosen = choose(await offer()) as { events: object[] }
+    await confirm({ source: 'helios', events: chosen.events.map((e) => ({ ...e, source: 'helios' })) })
+    expect(stored().length).toBeGreaterThan(0)
+    expect(stored().filter((e) => e.source !== 'minutes')).toEqual([])
+  })
+
   it('publishing succeeds while the calendar is down', async () => {
     h.backendBroken = true
     await published()

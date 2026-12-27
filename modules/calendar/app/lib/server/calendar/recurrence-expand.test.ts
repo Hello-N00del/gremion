@@ -13,6 +13,7 @@ function ev(over: Partial<DbEvent> & { startAt: Date; endAt: Date }, recurrence:
     description: null,
     location: null,
     allDay: false,
+    isPublic: false,
     eventTypeId: null,
     eventTypeColor: null,
     eventTypeName: null,

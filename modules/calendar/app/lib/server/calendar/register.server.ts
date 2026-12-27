@@ -18,6 +18,7 @@ import { getCalendarBackend } from './backend'
 import { calendarRefsOfOrgUnit } from './org-unit-refs'
 import { calendarHandoverSection } from './handover-section'
 import { expandRecurringEvents } from './recurrence-expand'
+import { visibleEvents } from './event-visibility'
 import { makeLogTracer, noopTracer } from '$lib/server/ports/tracer'
 import { platformEnv } from '$lib/server/env/platform-env'
 import {
@@ -84,35 +85,35 @@ registerServerInitHook(async () => {
 })
 
 // Dashboard upcoming-events read (Task 3.6): the kernel dashboard loadCommon
-// invokes this provider for events in [from, to). We project the DbEvent down to
+// invokes this provider for events in [from, to), for one viewer: only events that
+// person may see (event-visibility.ts). We project the DbEvent down to
 // the kernel-owned UpcomingEventRow (the fields the dashboard's mine/hue mapping
-// reads). The caller try/catches a DB outage → empty list (its empty state).
-registerDataProvider('calendar:upcoming-events', async (range) => {
-  try {
-    const backend = getCalendarBackend()
-    // F1-FIX-08 (S1c#12): expand recurring series into the dashboard window,
-    // then keep ONE row per event id: the series' next occurrence. Every
-    // occurrence carries the series id and the dashboard keys its list by id,
-    // so two occurrences of a weekly series threw each_key_duplicate (round 2).
-    const events = nextOccurrencePerId(
-      expandRecurringEvents(
-        await backend.listEvents({ from: range.from, to: range.to }),
-        range.from,
-        range.to,
-      ),
+// reads). A calendar that cannot be read is NOT turned into an empty answer: it
+// rejects, and the dashboard says that dates may be missing.
+registerDataProvider('calendar:upcoming-events', async ({ viewer, onViewerLookupFailed, ...range }) => {
+  const backend = getCalendarBackend()
+  // F1-FIX-08 (S1c#12): expand recurring series into the dashboard window,
+  // then keep ONE row per event id: the series' next occurrence. Every
+  // occurrence carries the series id and the dashboard keys its list by id,
+  // so two occurrences of a weekly series threw each_key_duplicate (round 2).
+  const events = nextOccurrencePerId(
+    expandRecurringEvents(
+      await visibleEvents(viewer, await backend.listEvents({ from: range.from, to: range.to }), {
+        lookUpAlways: true,
+        onLookupFailed: onViewerLookupFailed,
+      }),
       range.from,
-    )
-    return events.map((e) => ({
-      id: e.id,
-      startAt: e.startAt,
-      title: e.title,
-      location: e.location,
-      committeeIds: e.committeeIds,
-    }))
-  } catch (err) {
-    console.error('[calendar] upcoming-events provider degraded to empty:', err)
-    return []
-  }
+      range.to,
+    ),
+    range.from,
+  )
+  return events.map((e) => ({
+    id: e.id,
+    startAt: e.startAt,
+    title: e.title,
+    location: e.location,
+    committeeIds: e.committeeIds,
+  }))
 })
 
 // The kernel command palette's event search. Events whose title or day (typed DD.MM.YYYY or YYYY-MM-DD, the
@@ -123,14 +124,18 @@ registerDataProvider('calendar:upcoming-events', async (range) => {
 // occurrence on that day (the palette links to that day), so a weekly series is found on any of its dates,
 // not only on the next one. The caller applied the calendar page's role gate and the customer's module
 // switch. A failing read is NOT turned into an empty answer here: the caller logs it and degrades the one kind.
+// Only events the viewer may see (event-visibility.ts) are matched, so the limit counts no other.
 const SEARCH_WINDOW_BACK_MS = 90 * 86_400_000
 const SEARCH_WINDOW_AHEAD_MS = 400 * 86_400_000
-registerDataProvider('calendar:search-events', async ({ query, limit }) => {
+registerDataProvider('calendar:search-events', async ({ query, limit, viewer, onViewerLookupFailed }) => {
   const now = new Date()
   const from = new Date(now.getTime() - SEARCH_WINDOW_BACK_MS)
   const to = new Date(now.getTime() + SEARCH_WINDOW_AHEAD_MS)
   const needle = foldForSearch(query)
-  const occurrences = expandRecurringEvents(await getCalendarBackend().listEvents({ from, to }), from, to)
+  const seen = await visibleEvents(viewer, await getCalendarBackend().listEvents({ from, to }), {
+    onLookupFailed: onViewerLookupFailed,
+  })
+  const occurrences = expandRecurringEvents(seen, from, to)
   const byTitle = nextOccurrencePerId(
     occurrences.filter((e) => foldForSearch(e.title).includes(needle)),
     now,
@@ -168,7 +173,7 @@ function foldForSearch(s: string): string {
 registerDataProvider('calendar:org-unit-refs', calendarRefsOfOrgUnit)
 
 // The handover's calendar section: the events of the units a handover is bound to in the next six months. A
-// failure rejects (unlike the dashboard provider above); absent (calendar module off) = nothing contributed.
+// failure rejects; absent (calendar module off) = nothing contributed.
 registerDataProvider('calendar:handover-section', calendarHandoverSection)
 
 /**

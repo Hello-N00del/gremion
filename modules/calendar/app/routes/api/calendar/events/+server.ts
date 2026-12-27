@@ -8,6 +8,10 @@
 //   committeeId           uuid — only events tagged to this committee
 //   eventTypeId           uuid — only this type
 //
+// The list holds the events the person may see (lib/server/calendar/event-visibility.ts). It carries
+// `partial: true` when the committees or the memberships could not be read, so that events may be missing. That
+// is said whatever the window holds, and never to a person who sees all governance.
+//
 // Response event payload includes server-computed { primary, secondary } colour
 // and a `readOnly` flag (true for source='helios' or 'holiday').
 
@@ -21,6 +25,7 @@ import type { ListEventsFilter, DbRecurrence } from '$lib/server/calendar/backen
 import { canPublishEvent, forbiddenCommitteeTags, loadEventAuthzContext } from '$lib/server/calendar/event-authz'
 import { expandRecurringEvents } from '$lib/server/calendar/recurrence-expand'
 import { endBeforeStartMessage, endsBeforeStart } from '$lib/server/calendar/event-validation'
+import { visibleEvents } from '$lib/server/calendar/event-visibility'
 
 const recurrenceSchema = z.object({
   frequency: z.enum(['daily', 'weekly', 'monthly', 'yearly']),
@@ -73,8 +78,15 @@ export const GET: RequestHandler = async ({ url, locals }) => {
 
   // F1-FIX-08 (S1c#12): recurring masters that started before the window are
   // expanded into the window's occurrences instead of vanishing.
-  const events = expandRecurringEvents(await backend.listEvents(filter), from, to)
-  return json({ success: true, data: events })
+  let partial = false
+  const seen = await visibleEvents(user, await backend.listEvents(filter), {
+    lookUpAlways: true,
+    onLookupFailed: () => {
+      partial = true
+    },
+  })
+  const events = expandRecurringEvents(seen, from, to)
+  return json({ success: true, data: events, ...(partial ? { partial: true } : {}) })
 }
 
 export const POST: RequestHandler = async ({ request, locals }) => {

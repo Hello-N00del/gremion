@@ -22,6 +22,7 @@
   interface Committee {
     id: string
     name: string
+    visibility?: 'all_members' | 'committee_only'
   }
 
   type Frequency = 'daily' | 'weekly' | 'monthly' | 'yearly'
@@ -37,6 +38,7 @@
     allDay: boolean
     eventTypeId: string | null
     committeeIds: string[]
+    isPublic?: boolean
     recurrence: {
       frequency: Frequency
       interval: number
@@ -135,6 +137,8 @@
     endAt = fieldValue(m.endAt, m.allDay)
     eventTypeId = m.eventTypeId ?? ''
     committeeIds = [...m.committeeIds]
+    // Read for the line about who sees the date; an edit never sends it.
+    isPublic = m.isPublic === true
     const r = m.recurrence
     wasSeries = r !== null
     if (r) {
@@ -190,8 +194,8 @@
       if (typesJson.success) eventTypes = typesJson.data
       const commJson = await committeesRes.json()
       if (commJson.success) {
-        committees = (commJson.data as Array<{ id: string; name: string }>).map(
-          (c) => ({ id: c.id, name: c.name }),
+        committees = (commJson.data as Committee[]).map(
+          (c) => ({ id: c.id, name: c.name, visibility: c.visibility }),
         )
       }
     } catch {
@@ -212,6 +216,17 @@
       ? committeeIds.filter((c) => c !== id)
       : [...committeeIds, id]
   }
+
+  // Who sees the date (the server's rule: lib/server/calendar/event-visibility.ts) is said in two cases:
+  // every chosen committee is not public and the event is not in the shared calendar, or public and not public
+  // committees are chosen together, where everybody signed in sees it.
+  const chosenVisibility = $derived(committeeIds.map((id) => committees.find((c) => c.id === id)?.visibility))
+  const committeeOnlyDate = $derived(
+    !isPublic && chosenVisibility.length > 0 && chosenVisibility.every((v) => v === 'committee_only'),
+  )
+  const mixedDate = $derived(
+    chosenVisibility.includes('committee_only') && chosenVisibility.includes('all_members'),
+  )
 
   function toggleByday(day: string) {
     recurrenceByday = recurrenceByday.includes(day)
@@ -485,6 +500,12 @@
           <p class="text-xs text-ink-muted">
             {$t('calendar.severalCommitteesSharedEvent')}
           </p>
+        {/if}
+        {#if committeeOnlyDate}
+          <p class="text-xs text-ink-muted">{$t('calendar.onlyCommitteeSeesDate')}</p>
+        {/if}
+        {#if mixedDate}
+          <p class="text-xs text-ink-muted">{$t('calendar.everybodySeesDate')}</p>
         {/if}
       </div>
     {/if}
