@@ -254,29 +254,104 @@ realm_effective_name() {
     [ "$code" -eq 200 ]
 }
 
-# The notices and errors Keycloak renders itself (the re-authentication notice,
-# a failed sign-in, a wrong one-time code, the deny page) are not named by any
-# .ftl, so without an override the base theme answers in the REQUEST language: an
-# Accept-Language: en request saw them in English above a German form. The static
-# hygiene check t3b keeps the bundles complete; this asserts the served page. A
-# nonexistent user keeps it from counting against a real account's lockout.
-@test "a failed sign-in under an English request is answered in German" {
-    local uri page action jar out
+# The language of the pages follows the request: the realm offers German and
+# English, German is its default. The static guards keep the bundles complete
+# (docker/keycloak/login-theme-parity.test.mjs, hygiene check t3b); these tests
+# read the served pages.
+
+# A sign-in page asked for in the given language, with its cookies in the jar.
+page_in() {
+    local uri
     uri=$(client_redirect_uri) || return 1
-    [ -n "$uri" ]
+    [ -n "$uri" ] || return 1
+    authorize "$uri" -sf -c "$2" -H "Accept-Language: $1"
+}
+
+# The first form action, or the first link to the password reset, of a page.
+page_target() {
+    printf '%s' "$1" | grep -o "$2" | head -1 | sed 's/^[a-z]*="//; s/"$//; s/&amp;/\&/g'
+}
+
+# A key no bundle answers is written to the page under its own name.
+assert_no_raw_key() {
+    [[ "$1" != *"??"* ]]
+    ! printf '%s' "$1" | grep -qE 'gremion[A-Z][A-Za-z]+'
+}
+
+@test "an English request gets the sign-in page in English" {
+    local page jar effective
+    effective=$(realm_effective_name)
+    [ -n "$effective" ]
     jar=$(mktemp)
-    page=$(authorize "$uri" -sf -c "$jar" -H 'Accept-Language: en')
+    page=$(page_in en "$jar")
+    rm -f "$jar"
     [ -n "$page" ]
-    action=$(printf '%s' "$page" | grep -o 'action="[^"]*"' | head -1 | sed 's/^action="//; s/"$//; s/&amp;/\&/g')
+    [[ "$page" == *'<html lang="en">'* ]]
+    [[ "$page" == *"<title>Sign in · ${effective}</title>"* ]]
+    [[ "$page" == *'<div class="s">Gremion · Sign-in</div>'* ]]
+    [[ "$page" == *"Username or email"* ]]
+    [[ "$page" == *"Forgot password?"* ]]
+    [[ "$page" == *'placeholder="firstname.lastname"'* ]]
+    [[ "$page" != *"Anmeld"* ]]
+    assert_no_raw_key "$page"
+}
+
+@test "a request for a language the realm does not offer gets German" {
+    local page jar
+    jar=$(mktemp)
+    page=$(page_in fr "$jar")
+    rm -f "$jar"
+    [ -n "$page" ]
+    [[ "$page" == *'<html lang="de">'* ]]
+    [[ "$page" == *'<div class="s">Gremion · Anmeldung</div>'* ]]
+    [[ "$page" == *'placeholder="vorname.nachname"'* ]]
+}
+
+# A nonexistent user keeps it from counting against a real account's lockout.
+@test "a failed sign-in under an English request is answered in English" {
+    local page action jar out
+    jar=$(mktemp)
+    page=$(page_in en "$jar")
+    action=$(page_target "$page" 'action="[^"]*"')
     [ -n "$action" ]
     out=$(curl -s -b "$jar" -c "$jar" -H 'Accept-Language: en' \
         --data-urlencode "username=theme-probe-no-such-user" \
         --data-urlencode "password=wrong-password" "$action")
     rm -f "$jar"
-    # An empty body would make both assertions below vacuous.
+    # An empty body would make the assertions below vacuous.
     [ -n "$out" ]
-    [[ "$out" == *"Ungültiger Benutzername oder ungültiges Passwort."* ]]
-    [[ "$out" != *"Invalid username or password"* ]]
+    [[ "$out" == *"Invalid username or password."* ]]
+    [[ "$out" != *"Ungültiger"* ]]
+}
+
+@test "the password reset page under an English request is in English" {
+    local page link jar out
+    jar=$(mktemp)
+    page=$(page_in en "$jar")
+    link=$(page_target "$page" 'href="[^"]*login-actions/reset-credentials[^"]*"')
+    [ -n "$link" ]
+    case "$link" in
+        http*) : ;;
+        /*) link="${KEYCLOAK_URL%/auth}${link}" ;;
+    esac
+    out=$(curl -s -b "$jar" -c "$jar" -H 'Accept-Language: en' "$link")
+    rm -f "$jar"
+    [ -n "$out" ]
+    [[ "$out" == *"<h1>Reset password</h1>"* ]]
+    [[ "$out" == *"Send link"* ]]
+    [[ "$out" == *'placeholder="firstname.lastname@example.org"'* ]]
+    assert_no_raw_key "$out"
+}
+
+# The error page: the theme's own texts around a message of the parent theme.
+@test "the error page under an English request is in English" {
+    local out
+    out=$(authorize "https://unregistered.example.org/cb" -s -H 'Accept-Language: en')
+    [ -n "$out" ]
+    [[ "$out" == *"Something went wrong"* ]]
+    [[ "$out" == *"Invalid parameter: redirect_uri"* ]]
+    [[ "$out" != *"Ungültig"* ]]
+    assert_no_raw_key "$out"
 }
 
 # The page that asks for first and last name comes from the parent theme, and
