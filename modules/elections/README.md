@@ -7,6 +7,9 @@ committee, follow its state (draft, open, closed), and open the ballot. The modu
 run a statutory election, and a permanent notice says so on every `/elections` page.
 Status: **supported** ([docs/modules.md](../../docs/modules.md)). It is an app half plus a
 small library; there is no leaf service and no Dockerfile.
+The form for a new election can enter start and end in the committee calendar; everybody signed in, guests
+too, sees title and dates of these entries, also for a committee that is not public
+([who sees a date](../calendar/README.md#who-sees-a-date)).
 
 | | |
 |---|---|

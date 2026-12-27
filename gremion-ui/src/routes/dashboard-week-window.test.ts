@@ -10,6 +10,10 @@ import {
 // 30 days for the tiles and the featured meeting, and the card showed the first rows of that whole list. The card
 // now gets its own list, cut at the Berlin midnight after the seventh day; the 30-day list, the counts and the
 // featured meeting stay as they were.
+vi.mock('$lib/server/config', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('$lib/server/config')>()),
+  readConfig: () => ({ modules: { calendar: true } }),
+}))
 vi.mock('$lib/server/governance/org-units-db', () => ({
   getOrgUnitIdsForUser: async () => [] as readonly string[],
   getOrgUnitIdsWithOfficesForUser: async () => ['ou-vorstand'] as readonly string[],
@@ -54,6 +58,27 @@ afterEach(() => {
 })
 
 describe('dashboard load: the week list', () => {
+  test('asks the calendar for what the signed-in person may see', async () => {
+    let asked: unknown
+    registerDataProvider('calendar:upcoming-events', async (q) => {
+      asked = q
+      return []
+    })
+    await load(eventStub())
+    expect(asked).toMatchObject({ viewer: { id: 'u1', roles: [Role.Member] } })
+  })
+
+  test('passes on that dates may be missing', async () => {
+    let failed = false
+    registerDataProvider('calendar:upcoming-events', async (q) => {
+      if (failed) q.onViewerLookupFailed?.()
+      return []
+    })
+    expect(await load(eventStub())).toMatchObject({ eventsPartial: false })
+    failed = true
+    expect(await load(eventStub())).toMatchObject({ eventsPartial: true })
+  })
+
   test('an event 7 days ahead is in the week, an event 8 days ahead is not', async () => {
     registerDataProvider('calendar:upcoming-events', async () => [
       row('heute', '2026-12-09T15:00:00Z'),

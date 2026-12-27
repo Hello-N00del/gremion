@@ -15,6 +15,10 @@ import {
 // display-only union of membership and live office (getOrgUnitIdsWithOfficesForUser).
 const getOrgUnitIdsForUser = vi.fn<(id: string) => Promise<readonly string[]>>()
 const getOrgUnitIdsWithOfficesForUser = vi.fn<(id: string) => Promise<readonly string[]>>()
+vi.mock('$lib/server/config', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('$lib/server/config')>()),
+  readConfig: () => ({ modules: { calendar: true } }),
+}))
 vi.mock('$lib/server/governance/org-units-db', () => ({
   getOrgUnitIdsForUser: (id: string) => getOrgUnitIdsForUser(id),
   getOrgUnitIdsWithOfficesForUser: (id: string) => getOrgUnitIdsWithOfficesForUser(id),

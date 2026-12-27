@@ -6,7 +6,8 @@
 // confirmed. Publishing never calls this route, so it cannot fail because of
 // the calendar. The text, the task due dates and the body are read from the
 // stored protocol, never from the request; the person chooses the title and
-// the place, which everybody who is signed in can read in the calendar.
+// the place, which everybody who may see the committee's dates can read in the
+// calendar (lib/server/calendar/event-visibility.ts).
 //
 // Each date has its own external id (`<protocol id>:<key>`). The route looks it
 // up before writing and skips a date that is there, so a retry after an attempt

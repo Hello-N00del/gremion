@@ -162,7 +162,7 @@ describe('runtime-registry — request-time data providers', () => {
     expect(gotEvents).toBe(eventsProvider)
     expect(gotUnread).toBe(unreadProvider)
     // ... and is callable with its typed args, threading through to the impl.
-    const range = { from: new Date('2026-01-01T00:00:00Z'), to: new Date('2026-02-01T00:00:00Z') }
+    const range = { from: new Date('2026-01-01T00:00:00Z'), to: new Date('2026-02-01T00:00:00Z'), viewer: null }
     const rows = await gotEvents!(range)
     expect(rows).toHaveLength(1)
     expect(eventsProvider).toHaveBeenCalledWith(range)
