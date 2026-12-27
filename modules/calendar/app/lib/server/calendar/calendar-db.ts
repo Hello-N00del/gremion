@@ -45,6 +45,8 @@ export interface DbEvent {
   startAt: Date
   endAt: Date
   allDay: boolean
+  /** Put into the shared calendar on purpose: everybody may see the date, and only these events are pushed. */
+  isPublic: boolean
   eventTypeId: string | null
   eventTypeColor: string | null
   eventTypeName: string | null
@@ -141,6 +143,7 @@ interface EventRow {
   start_at: Date
   end_at: Date
   all_day: boolean
+  is_public: boolean
   event_type_id: string | null
   event_type_color: string | null
   event_type_name: string | null
@@ -208,6 +211,7 @@ async function enrichEvent(row: EventRow, sharedEventColor: string): Promise<DbE
     startAt: row.start_at,
     endAt: row.end_at,
     allDay: row.all_day,
+    isPublic: row.is_public === true,
     eventTypeId: row.event_type_id,
     eventTypeColor: row.event_type_color,
     eventTypeName: row.event_type_name,
@@ -518,8 +522,7 @@ export async function markCaldavUnsynced(eventId: string): Promise<void> {
 
 /**
  * F1-FIX-08 (D-2, R29-I15): the CalDAV drain's visibility gate — the event's
- * is_public flag, or null when the row is gone. Kept off DbEvent so the API
- * payload and the CalendarBackendPort DTO stay unchanged.
+ * is_public flag, or null when the row is gone.
  */
 export async function getEventPublicFlag(eventId: string): Promise<boolean | null> {
   const sql = getDb()

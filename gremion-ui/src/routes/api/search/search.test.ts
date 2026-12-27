@@ -468,8 +468,23 @@ describe('events', () => {
     const provider = vi.fn(async () => rows(1))
     registerDataProvider('calendar:search-events', provider)
     const found = await search('plenum')
-    expect(provider).toHaveBeenCalledWith({ query: 'plenum', limit: 5 })
+    expect(provider).toHaveBeenCalledWith({
+      query: 'plenum',
+      limit: 5,
+      viewer: { id: expect.any(String), roles: expect.any(Array) },
+      onViewerLookupFailed: expect.any(Function),
+    })
     expect(found.events).toEqual([{ id: 'e0', label: 'Plenum 0', hint: '03.12.2026', href: '/calendar?date=2026-12-03' }])
+  })
+
+  it('names events as answered in part when the provider could not read who the person is', async () => {
+    registerDataProvider('calendar:search-events', async ({ onViewerLookupFailed }) => {
+      onViewerLookupFailed?.()
+      return rows(1)
+    })
+    const found = await search('plenum')
+    expect(found.partial).toContain('events')
+    expect(found.degraded).toBeUndefined()
   })
 
   it('a Guest may search events: the calendar page is open to a Guest', async () => {
