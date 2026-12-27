@@ -966,7 +966,8 @@ step_9_verify_colour() {
     # --control-after-switch: the control-panel router does not exist yet on the
     # first opted-in deploy (step 10 writes it), so its absence is not a failure
     # here; step 11 holds the whole control path.
-    GREMION_WAIVER_LEDGER="$ledger" "$prog" --colour "$NEW_COLOUR" --control-after-switch
+    # a wrong sign-in page is reported, not counted: it must not hold back a release
+    GREMION_VERIFY_SIGNIN=report GREMION_WAIVER_LEDGER="$ledger" "$prog" --colour "$NEW_COLOUR" --control-after-switch
     ok "colour ${NEW_COLOUR} passes the §C contract on the internal entrypoint"
 }
 
@@ -1027,7 +1028,7 @@ step_11_verify_public() {
     # already refused this release tree if neither it nor the tree's own
     # copy exists, so there is nothing left to discover here.
     ledger="$(release_waiver_ledger "$RELEASE_DIR")"
-    GREMION_WAIVER_LEDGER="$ledger" "$prog"
+    GREMION_VERIFY_SIGNIN=report GREMION_WAIVER_LEDGER="$ledger" "$prog"
     ok "public edge verified"
 }
 

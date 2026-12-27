@@ -5,9 +5,9 @@
 # SOURCED, NEVER EXECUTED. Like colour.sh and watch.sh it sets no shell options and runs
 # nothing at the top level except plain assignments: the program that sources it owns the
 # options. It calls core.sh (cd_state_load, cd_state_set, cd_cfg, cd_now, cd_iso, cd_sleep,
-# cd_hist, cd_hold_set, cd_hold_clear, cd_killswitch_active, cd_hb_write, cd_heartbeat_start,
+# cd_hist, cd_alert, cd_hold_set, cd_hold_clear, cd_killswitch_active, cd_hb_write, cd_heartbeat_start,
 # cd_heartbeat_stop, cd_atomic_write, cd_mkdir), notify.sh (cd_notify), watch.sh
-# (cd_watch_sample, cd_watch_eval), rollback.sh (cd_rollback_run), colour.sh
+# (cd_watch_sample, cd_watch_eval, cd_watch_signin), rollback.sh (cd_rollback_run), colour.sh
 # (cd_colour_isolation_record, cd_colour_down, cd_colour_workers), data.sh
 # (cd_data_dumpset_retire), docker.sh (cd_dc) and common.sh (executor_unit_action) when they
 # exist, and docker, jq, timeout, df and coreutils.
@@ -51,8 +51,17 @@
 #                           goes on, the retries go on, steps 6 to 8 finish or reach their hold.
 #   cd_commit_prune         the builder cache when the disk is low, the images of pilot-<12 hex>
 #                           tags outside the keep set, the release trees outside live, previous, in
-#                           flight, what `current` names and what a running container mounts from,
+#                           flight, what `current` names, what a running container mounts from and
+#                           what a stopped one of the three projects with a restart policy does,
 #                           and the logs of the program (logs/cd-<name>.log) older than 14 days.
+#                           What a running container holds is read in the mountinfo of its
+#                           process (CD_PROC_DIR, default /proc), however the source was written;
+#                           with no answer for a source that a link can have led elsewhere since
+#                           (<root>/current, or any link into releases/) no tree is removed
+#                           (history trees_unknown=1).
+#                           Before and after, a look at the sign-in page (cd_watch_signin): good
+#                           then bad, twice, is history signin_broken_by_cleanup and an ALERT,
+#                           bad before and after is signin_bad_before_cleanup.
 #
 # RETURN CODES (stage functions: 0 ok - 1 failure attributable to the commit - 2 usage or a
 # missing precondition - 3 waiting - 4 infrastructure, retryable)
@@ -918,7 +927,67 @@ _cd_commit_docker() {
     timeout -k 5 "$t" docker "$@" </dev/null
 }
 
+# _cd_commit_held PID DESTINATION - the release trees that the process PID holds at the mount
+# point DESTINATION, one short SHA per line, as the kernel says it (mountinfo: field 4 is the
+# path inside the file system, field 5 the mount point). Only the tail releases/<12 hex> is
+# compared: with the root on a file system of its own the leading part is not there, and a
+# folder that was removed ends in //deleted. A folder of releases/ with another name is an
+# answer too and prints nothing: the clean-up never removes such a one. 1 when there is NO
+# ANSWER: no process, no readable mountinfo, or no line for the mount point that names a
+# folder of releases/.
+_cd_commit_held() {
+    local pid="$1" dest="$2" root point found=1
+    [[ "$pid" =~ ^[1-9][0-9]*$ && -n "$dest" ]] || return 1
+    # as mountinfo writes a mount point
+    dest="${dest//\\/\\134}"
+    dest="${dest// /\\040}"
+    dest="${dest//$'\t'/\\011}"
+    while read -r _ _ _ root point _; do
+        [[ "$point" == "$dest" && "$root" =~ /releases/[^/] ]] || continue
+        found=0
+        if [[ "$root" =~ /releases/([0-9a-f]{12})(/|$) ]]; then printf '%s\n' "${BASH_REMATCH[1]}"; fi
+    done 2>/dev/null <"${CD_PROC_DIR:-/proc}/${pid}/mountinfo"
+    return "$found"
+}
+
+# _cd_commit_signin - cd_watch_signin's word for the sign-in page of the probe host; 1 line,
+# always 0. not_looked when watch.sh is not loaded.
+_cd_commit_signin() {
+    local word=""
+    if declare -F cd_watch_signin >/dev/null 2>&1; then word="$(cd_watch_signin)" || true; fi
+    printf '%s\n' "${word:-not_looked}"
+}
+
+# cd_commit_prune - the clean-up (_cd_commit_clean) between two looks at the sign-in page, the
+# second one after a short wait: a page that answered before it and does not after it, also not
+# at one more look (one missed answer is no finding), is an ALERT (history, data/cd/ALERT, so
+# `status` and the watchdog's mail). The release is committed: never a rollback. No host, realm
+# or address is written.
 cd_commit_prune() {
+    local before after rc=0
+    before="$(_cd_commit_signin)"
+    _cd_commit_clean || rc=$?
+    # the sign-in service answers from memory for five seconds after its folder is gone
+    if [[ "$before" == ok ]]; then cd_sleep "$_CD_COMMIT_POLL_S"; fi
+    after="$(_cd_commit_signin)"
+    if [[ "$before" == ok && "$after" != ok ]]; then
+        cd_sleep "$_CD_COMMIT_POLL_S"
+        after="$(_cd_commit_signin)"
+    fi
+    if [[ "$after" == ok ]]; then
+        :
+    elif [[ "$before" == ok ]]; then
+        cd_hist signin_broken_by_cleanup class="$after" || true
+        cd_alert "the sign-in page answered before the clean-up after the release and not after it (${after})"
+    elif [[ "$before" == not_looked ]]; then
+        cd_hist signin_not_looked before="$before" after="$after" || true
+    else
+        cd_hist signin_bad_before_cleanup before="$before" class="$after" || true
+    fi
+    return "$rc"
+}
+
+_cd_commit_clean() {
     local min keepgb free droot dfree proj out ref tag n cid cids info cref img id12 list line
     local d name p keep_dir resolved now age f
     local removed_img=0 failed_img=0 removed_trees=0 removed_logs=0 pruned_cache=0
@@ -928,6 +997,8 @@ cd_commit_prune() {
     local -A keep_trees=()
     local -a mount_srcs=()
     local m mounted
+    local -A held_names=()
+    local root_real pid src dest held unknown=0 cp stopped policy
     _cd_commit_load || return 2
     if [[ -z "$CM_LIVE_TAG" || -z "$CM_LIVE_TREE" ]]; then
         _cd_commit_err "prune: the state names no live release"
@@ -977,17 +1048,31 @@ cd_commit_prune() {
     done
     cids="$(_cd_commit_docker 60 ps -q)" || { _cd_commit_err "prune: the running containers could not be listed; nothing was removed"; return 4; }
     n=0
+    root_real="$(readlink -m -- "$CD_ROOT" 2>/dev/null)" || root_real="$CD_ROOT"
     for cid in $cids; do
-        # line 1: the image reference and ID; every further line: the source of a mount
-        info="$(_cd_commit_docker 60 inspect --format '{{.Config.Image}} {{.Image}}{{range .Mounts}}{{"\n"}}{{.Source}}{{end}}' "$cid")" || {
+        # line 1: the image reference, the image ID and the process; every further line: the
+        # source and the destination of a mount
+        info="$(_cd_commit_docker 60 inspect --format '{{.Config.Image}} {{.Image}} {{.State.Pid}}{{range .Mounts}}{{"\n"}}{{.Source}}{{"\t"}}{{.Destination}}{{end}}' "$cid")" || {
             _cd_commit_err "prune: a running container could not be inspected; nothing was removed"
             return 4
         }
-        read -r cref img <<<"${info%%$'\n'*}"
-        while IFS= read -r line; do
-            [[ "$line" == /* ]] || continue
-            line="$(readlink -m -- "$line" 2>/dev/null)" || continue
+        read -r cref img pid <<<"${info%%$'\n'*}"
+        while IFS=$'\t' read -r src dest; do
+            [[ "$src" == /* ]] || continue
+            line="$(readlink -m -- "$src" 2>/dev/null)" || continue
             mount_srcs+=("$line")
+            # docker records a source as it was written; the kernel says which folder the
+            # process holds, and a tree it names stays, however the source was written. With
+            # no answer every tree stays when a link can have led the source elsewhere since:
+            # it was written through <root>/current, it leads to a `current` that is missing,
+            # or it leads into releases/ by another path than the one written
+            if held="$(_cd_commit_held "$pid" "$dest")"; then
+                for name in $held; do held_names[$name]=1; done
+            elif [[ "$src/" == "$CD_ROOT"/current/* || "$src/" == "$root_real"/current/* ]] ||
+                [[ "$src" != "$line" && "$line/" == "$root_real"/current/* ]] ||
+                [[ "$src" != "$line" && "$src" != "$CD_ROOT${line#"$root_real"}" && "$line" == "$root_real"/releases/* ]]; then
+                unknown=1
+            fi
         done < <(printf '%s\n' "$info" | tail -n +2)
         n=$((n + 1))
         keep_refs[$(_cd_commit_ref_norm "$cref")]=1
@@ -998,6 +1083,31 @@ cd_commit_prune() {
         _cd_commit_err "prune: no container is running; nothing was removed"
         return 4
     fi
+    # a stopped container of the live projects keeps the paths it was made with, and docker
+    # start or restart mounts them again: what one with a restart policy mounts from stays. A
+    # source written through a link is resolved anew at that start, and a one-shot that ran
+    # (restart "no") is not started again as it is
+    for proj in state app-blue app-green; do
+        cp="$(_cd_docker_proj "$proj" cd_commit_prune)" || { _cd_commit_err "prune: the name of the ${proj} project is not known; nothing was removed"; return 4; }
+        stopped="$(_cd_commit_docker 60 ps -a -q --filter "label=com.docker.compose.project=${cp}")" || {
+            _cd_commit_err "prune: the stopped containers could not be listed; nothing was removed"
+            return 4
+        }
+        for cid in $stopped; do
+            [[ " ${cids//$'\n'/ } " != *" ${cid} "* ]] || continue
+            info="$(_cd_commit_docker 60 inspect --format '{{.HostConfig.RestartPolicy.Name}}{{range .Mounts}}{{"\n"}}{{.Source}}{{end}}' "$cid")" || {
+                _cd_commit_err "prune: a stopped container could not be inspected; nothing was removed"
+                return 4
+            }
+            policy="${info%%$'\n'*}"
+            [[ -n "$policy" && "$policy" != no ]] || continue
+            while IFS= read -r src; do
+                [[ "$src" == /* ]] || continue
+                line="$(readlink -m -- "$src" 2>/dev/null)" || continue
+                mount_srcs+=("$line")
+            done < <(printf '%s\n' "$info" | tail -n +2)
+        done
+    done
     # 3. the images: only a pilot-<12 hex> tag outside the keep set, never a running container's
     # image, never `image prune -a`, never `rmi -f`
     list="$(_cd_commit_docker 60 images --format '{{.Repository}}:{{.Tag}} {{.ID}}')" || {
@@ -1027,13 +1137,15 @@ cd_commit_prune() {
         resolved="$(readlink -m -- "$p" 2>/dev/null)" || continue
         keep_trees[$resolved]=1
     done
-    if [[ -d "$keep_dir" && ! -L "$keep_dir" ]]; then
+    if ((unknown == 1)); then
+        _cd_commit_err "prune: a service was started through a link and the kernel gave no answer for it; no release tree was removed"
+    elif [[ -d "$keep_dir" && ! -L "$keep_dir" ]]; then
         for d in "$keep_dir"/*; do
             [[ -d "$d" && ! -L "$d" ]] || continue
             name="${d##*/}"
             [[ "$name" =~ ^[0-9a-f]{12}$ ]] || continue
             resolved="$(readlink -m -- "$d" 2>/dev/null)" || continue
-            [[ -z "${keep_trees[$resolved]:-}" ]] || continue
+            [[ -z "${keep_trees[$resolved]:-}" && -z "${held_names[$name]:-}" ]] || continue
             # a tree that a running container mounts from stays, whichever project it belongs to
             mounted=0
             for m in ${mount_srcs[@]+"${mount_srcs[@]}"}; do
@@ -1063,6 +1175,8 @@ cd_commit_prune() {
             fi
         done
     fi
-    cd_hist prune_done images="$removed_img" images_failed="$failed_img" trees="$removed_trees" logs="$removed_logs" cache="$pruned_cache" || true
+    local -a done_fields=(images="$removed_img" images_failed="$failed_img" trees="$removed_trees" logs="$removed_logs" cache="$pruned_cache")
+    if ((unknown == 1)); then done_fields+=(trees_unknown=1); fi
+    cd_hist prune_done "${done_fields[@]}" || true
     return 0
 }
