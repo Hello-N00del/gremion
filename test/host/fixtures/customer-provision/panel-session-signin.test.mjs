@@ -244,6 +244,9 @@ const fresh = () => ({
   noForgotLink: false,
   foreignForgotLink: false,
   linkEndsOnApp: false,
+  unknownNameSentence: null, // a service that answers differently where it mails nobody
+  appDropsPrompt: false,
+  signInEndsOnPage: false,
 })
 let kc = fresh()
 let nextTab = 0
@@ -280,14 +283,18 @@ async function resetStub(req, res) {
   }
   if (u.pathname === '/auth/signin/keycloak') {
     const az = new URL(`${REALM}/protocol/openid-connect/auth`)
-    az.search = new URLSearchParams([...u.searchParams, ['client_id', 'gremion-ui'], ['state', 'st8']]).toString()
+    const asked = [...u.searchParams].filter(([k]) => !kc.appDropsPrompt || k !== 'prompt')
+    az.search = new URLSearchParams([...asked, ['client_id', 'gremion-ui'], ['state', 'st8']]).toString()
     return redirect(res, az.toString())
   }
   if (u.pathname === '/auth/callback/keycloak') {
     if (u.searchParams.get('code') !== 'c0de') return redirect(res, '/auth/error')
     return redirect(res, '/', { 'set-cookie': 'authjs.session-token=s3ss; Path=/' })
   }
-  const done = (userId) => redirect(res, `https://${HOST}/auth/callback/keycloak?code=c0de&state=st8`, { 'set-cookie': `KEYCLOAK_IDENTITY=${userId}; Path=${KC}/` })
+  const done = (userId) => {
+    const headers = { 'set-cookie': `KEYCLOAK_IDENTITY=${userId}; Path=${KC}/` }
+    return kc.signInEndsOnPage ? page(res, '<p>Angemeldet.</p>', headers) : redirect(res, `https://${HOST}/auth/callback/keycloak?code=c0de&state=st8`, headers)
+  }
 
   // ── Keycloak ──
   if (u.pathname === `${KC}/protocol/openid-connect/auth`) {
@@ -309,7 +316,7 @@ async function resetStub(req, res) {
       kc.outbox.push(user.id)
       kc.links.set(`k${kc.links.size + 1}`, { user: user.id, used: false })
     }
-    return page(res, loginPage(tab, ['success', SENT]))
+    return page(res, loginPage(tab, ['success', user ? SENT : (kc.unknownNameSentence ?? SENT)]))
   }
   if (u.pathname === `${KC}/login-actions/reset-credentials`) {
     if (identity) return sendReset(identity)
@@ -425,6 +432,30 @@ describe('panel-session, a forgotten password', () => {
     assert.deepEqual(kc.outbox, ['u1'])
     assert.deepEqual(unknown, known)
     assert.deepEqual(disabled, known)
+  })
+  it('tells apart a page that does not carry the sentence: says false, and another hash', async () => {
+    kc.unknownNameSentence = 'Diesen Namen kennt das System nicht.'
+    const known = json(await ask('n-7f3a'))
+    const unknown = json(await ask('roles+nobody@proof.test'))
+    assert.equal(known.says, true)
+    assert.equal(unknown.says, false)
+    assert.match(unknown.page, /^[0-9a-f]{16}$/)
+    assert.notEqual(unknown.page, known.page)
+  })
+  const signedIn = () => ask(USER, ['--signed-in-user', USER, '--password-file', file('pw'), '--totp-secret-in', file('totp')])
+  it('fails, and asks for nothing, where the app does not have the password asked again', async () => {
+    kc.appDropsPrompt = true
+    const r = await signedIn()
+    assert.equal(r.code, 1)
+    assert.match(r.err, /did not ask the sign-in service for the password again/)
+    assert.deepEqual(kc.outbox, [])
+  })
+  it('fails, and asks for nothing, where the sign-in before the question does not reach the application', async () => {
+    kc.signInEndsOnPage = true
+    const r = await signedIn()
+    assert.equal(r.code, 1)
+    assert.match(r.err, /did not end on the application/)
+    assert.deepEqual(kc.outbox, [])
   })
   it('does not ask a signed-in person for a name: asked for the password again, the link mails that account', async () => {
     const r = await ask(USER, ['--signed-in-user', USER, '--password-file', file('pw'), '--totp-secret-in', file('totp')])
