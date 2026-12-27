@@ -37,7 +37,7 @@
           <label for="username">${(realm.loginWithEmailAllowed)?then(msg("usernameOrEmail"), msg("username"))}</label>
           <input id="username" name="username" class="auth-input" type="text" autofocus
                  value="${(auth.attemptedUsername)!''}"
-                 placeholder="vorname.nachname@example.org"
+                 placeholder="${msg("gremionEmailPlaceholder")}"
                  aria-invalid="<#if messagesPerField.existsError('username')>true</#if>"/>
         </div>
 

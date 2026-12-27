@@ -35,7 +35,7 @@
       <form class="auth-form" action="${url.loginAction}" method="post">
         <#if otpLogin?? && otpLogin.userOtpCredentials?? && (otpLogin.userOtpCredentials?size > 1)>
           <div class="auth-field">
-            <label>${msg("loginOtpDevice")!"Gerät"}</label>
+            <label>${msg("gremionOtpDevice")}</label>
             <#list otpLogin.userOtpCredentials as otpCred>
               <label class="auth-check">
                 <input type="radio" name="selectedCredentialId" value="${otpCred.id}" <#if otpCred.id == otpLogin.selectedCredentialId>checked</#if>/>

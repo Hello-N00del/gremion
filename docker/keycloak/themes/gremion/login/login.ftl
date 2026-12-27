@@ -43,7 +43,7 @@
               <label for="username">${msg("usernameOrEmail")}</label>
               <input id="username" name="username" class="auth-input" type="text"
                      value="${(login.username)!''}" autocomplete="username" autofocus
-                     placeholder="vorname.nachname"
+                     placeholder="${msg("gremionUsernamePlaceholder")}"
                      aria-invalid="<#if messagesPerField.existsError('username','password')>true</#if>"/>
             </div>
           </#if>
