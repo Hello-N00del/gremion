@@ -156,6 +156,12 @@
 #   customer-invited scratch only, after customer-kernel-token: the person it invited goes in as customer-admins'
 #                    administrators do: the mail at Stalwart, password and second factor through its link, the
 #                    sign-in at the app, 200 on / with the dashboard PageTitle. Once per customer
+#   customer-reset   scratch only, after customer-admins, with both customers created: "Passwort vergessen?" of the
+#                    served sign-in page, the mails at Stalwart. By address and by user name one mail each, for an
+#                    address nobody has the same page and no mail, signed in the mail at once (the page may show the
+#                    notice to sign in again instead of the sentence about a mail), and a mail for an account
+#                    that never finished its first one. A new password through the link, the old one refused. Once per
+#                    customer: it stops before it asks for anything where the password on file no longer signs in
 #   customer-after   TRD-440: the container set and the services unchanged
 #
 # ADMINS REHEARSAL (scratch, plain `docker run` only; no pooled stack): the
@@ -833,38 +839,64 @@ admin_addr() { printf '%s+%s-%s@%s' "${PROOF_ADMIN_MAILBOX:-roles}" "$1" "$2" "$
 menv() { sed -n "s/^$1=//p" "$PENV/mail.env" 2>/dev/null | tr -d '"\r' | tail -n1; }
 # A scratch stack's edge and mail server carry no real certificate (no ACME).
 scratch_tls() { [[ "$PSTACK" == t040-* || "$PSTACK" == t043-* ]]; }
-# imap_fetch <to address> <out file>: the newest message to that address in
-# roles@'s INBOX, over IMAPS inside the Stalwart container's network namespace
+# The helpers below read roles@'s INBOX, over IMAPS inside the Stalwart container's network namespace
 # (the pinned curl image; the password rides in the curl config on stdin,
-# never on an argv). Returns 1 when none arrived within ~60 s.
-imap_fetch() {
-    local dom stal img pw uid tries=0
-    local -a k=()
-    dom="$(penv PLATFORM_DOMAIN)"; stal="${PSTACK}-mail-stalwart"
+# never on an argv).
+imap_ready() { # sets IMAP_DOM, IMAP_STAL, IMAP_IMG, IMAP_PW and IMAP_K
+    IMAP_DOM="$(penv PLATFORM_DOMAIN)"; IMAP_STAL="${PSTACK}-mail-stalwart"
     [[ -f "$PENV/mail.env" ]] || die "no ${PENV}/mail.env: the vendor mail project is not part of this stack"
-    docker inspect "$stal" >/dev/null 2>&1 || die "no container ${stal}: the vendor mail project is not running"
-    img="$(menv PROBE_CURL_IMAGE)"
-    [[ -n "$img" ]] || img="$(sed -n 's/^PROBE_CURL_IMAGE=//p' "$ROOT/infra/host/templates/env/mail.env.tmpl" | tr -d '\r')"
-    [[ "$img" == *@sha256:* ]] || die "PROBE_CURL_IMAGE is not pinned by digest"
-    pw="$(menv ROLES_IMAP_PASSWORD)"
-    [[ -n "$pw" ]] || die "mail.env has no ROLES_IMAP_PASSWORD: provision roles@ first (gremion-mail-bringup)"
-    scratch_tls && k=(-k)
-    imap() { # <curl config body> -- one IMAP request, config on stdin
-        printf '%s\nuser = "roles@%s:%s"\nresolve = "mail.%s:993:127.0.0.1"\n' "$1" "$dom" "$pw" "$dom" \
-            | docker run --rm -i --name "${STACK}-imap-$$-${tries}" --network "container:${stal}" "$img" -sS ${k[@]+"${k[@]}"} -K - 2>/dev/null
-    }
+    docker inspect "$IMAP_STAL" >/dev/null 2>&1 || die "no container ${IMAP_STAL}: the vendor mail project is not running"
+    IMAP_IMG="$(menv PROBE_CURL_IMAGE)"
+    [[ -n "$IMAP_IMG" ]] || IMAP_IMG="$(sed -n 's/^PROBE_CURL_IMAGE=//p' "$ROOT/infra/host/templates/env/mail.env.tmpl" | tr -d '\r')"
+    [[ "$IMAP_IMG" == *@sha256:* ]] || die "PROBE_CURL_IMAGE is not pinned by digest"
+    IMAP_PW="$(menv ROLES_IMAP_PASSWORD)"
+    [[ -n "$IMAP_PW" ]] || die "mail.env has no ROLES_IMAP_PASSWORD: provision roles@ first (gremion-mail-bringup)"
+    IMAP_K=""; if scratch_tls; then IMAP_K=-k; fi
+}
+imap_request() { # <curl config body> -- one IMAP request, config on stdin
+    printf '%s\nuser = "roles@%s:%s"\nresolve = "mail.%s:993:127.0.0.1"\n' "$1" "$IMAP_DOM" "$IMAP_PW" "$IMAP_DOM" \
+        | docker run --rm -i --name "${STACK}-imap-$$-${RANDOM}" --network "container:${IMAP_STAL}" "$IMAP_IMG" -sS ${IMAP_K:+"$IMAP_K"} -K - 2>/dev/null
+}
+imap_get() { # <uid> <out file>
+    ( umask 077; imap_request "url = \"imaps://mail.${IMAP_DOM}:993/INBOX;UID=$1\"" > "$2" ) && [[ -s "$2" ]]
+}
+# imap_fetch <to address> <out file>: the newest message to that address. Returns 1 when none arrived within ~60 s.
+imap_fetch() {
+    local uid tries=0
+    imap_ready
     # UID SEARCH, not SEARCH: the numbers must be UIDs for the ;UID= fetch
     # (sequence numbers drift once a message is expunged; review r4 LOW)
     while (( tries < 20 )); do
-        uid="$(imap "url = \"imaps://mail.${dom}:993/INBOX\"
+        uid="$(imap_request "url = \"imaps://mail.${IMAP_DOM}:993/INBOX\"
 request = \"UID SEARCH TO \\\"$1\\\"\"" | tr -d '\r' | awk '/SEARCH/ { print $NF }' | tail -n1)" || uid=""
         if [[ "$uid" =~ ^[0-9]+$ ]]; then
-            ( umask 077; imap "url = \"imaps://mail.${dom}:993/INBOX;UID=${uid}\"" > "$2" )
-            [[ -s "$2" ]] && return 0
+            imap_get "$uid" "$2" && return 0
         fi
         tries=$(( tries + 1 )); sleep 3
     done
     return 1
+}
+# "New mail" is a UID above a mark taken before the request: earlier mails to the same address are still there.
+imap_uids() { # every UID of the INBOX, one per line; fails when the search itself did
+    local out
+    imap_ready
+    out="$(imap_request "url = \"imaps://mail.${IMAP_DOM}:993/INBOX\"
+request = \"UID SEARCH ALL\"" | tr -d '\r')" || return 1
+    grep -q 'SEARCH' <<< "$out" || return 1
+    awk '/SEARCH/ { for (i = 1; i <= NF; i++) if ($i ~ /^[0-9]+$/) print $i }' <<< "$out"
+}
+imap_mark() { # the highest UID; fails on a mailbox that shows none (the phases before this one mailed it)
+    local all max
+    all="$(imap_uids)" || return 1
+    max="$(sort -n <<< "$all" | tail -n1)"
+    [[ "$max" =~ ^[0-9]+$ ]] || return 1
+    printf '%s' "$max"
+}
+imap_new() { # <mark> -- the UIDs above it; fails when the search does not show the marked message any more
+    local all
+    all="$(imap_uids)" || return 1
+    grep -qx "$1" <<< "$all" || return 1
+    awk -v m="$1" '$1 + 0 > m + 0' <<< "$all"
 }
 # A file the HOST writes into etc/edge (the router files of `create`, the
 # switch file) reaches Traefik's file provider through inotify. Docker
@@ -1434,6 +1466,218 @@ phase_customer_invited() {
     port="$(penv EDGE_HTTPS_PORT)"; port="${port:-443}"
     scratch_tls && tls=(--insecure yes)
     mailed_sign_in customer-invited invited "the invited person" "$(admin_addr "$X" invited)" "$title"
+}
+
+# ── a forgotten password ───────────────────────────────────────────────────
+theme_line() { # <login|email> <key> -- the German line of the gremion theme
+    sed -n "s/^$2=//p" "$ROOT/docker/keycloak/themes/gremion/$1/messages/messages_de.properties" | head -n1 | tr -d '\r'
+}
+# the German subject of the reset mail: the gremion theme's line, else its parent's, from the served sign-in service
+reset_subject() {
+    local cid jar="$OUT/ledger/kc-themes.jar"
+    cid="$(svc state keycloak)" || return 1
+    [[ -n "$cid" ]] || return 1
+    docker exec "$cid" sh -c 'cat /opt/keycloak/lib/lib/main/org.keycloak.keycloak-themes-[0-9]*.jar' > "$jar" || return 1
+    [[ -s "$jar" ]] || return 1
+    session theme-text --jar-file "$(host_path "$jar")" --kind email --key passwordResetSubject \
+        --theme-file "$(host_path "$ROOT/docker/keycloak/themes/gremion/email/messages/messages_de.properties")"
+}
+# addresses and links never reach the output of this phase
+mask_text() { sed -E -e 's#[A-Za-z][A-Za-z0-9+.-]*://[^[:space:]"]+#<link>#g' -e 's#[^[:space:]"<>(),;:=]+@[^[:space:]"<>(),;:]+#<address>#g'; }
+reset_err() { tail -n1 "$1" 2>/dev/null | mask_text || true; }
+reset_mail_log() { # what the sign-in service logged about mail since the phase began
+    # the reason a mail server gave stands below the record, on lines without a level
+    docker logs --since "$since" "$(svc state keycloak)" 2>&1 | awk '
+        / (WARN|ERROR) / { mail = tolower($0) ~ /mail|smtp/; if (mail) print; next }
+        /^[0-9][0-9][0-9][0-9]-/ { mail = 0; next }
+        mail && (nested || /^Caused by: /) { print }
+        { nested = /nested exception is:/ }
+    ' | tail -n8 | mask_text | tr '\n' ' ' || true
+}
+# reset_ask <stem> <host> <realm url> <what is typed> [more options] -- reads link_text, sent, port, tls of the phase
+reset_ask() {
+    local stem="$1" h="$2" r="$3" typed="$4"; shift 4
+    session reset-ask --app "https://${h}" --realm-url "$r" --link-text "$link_text" --says "$sent" --ask "$typed" "$@" \
+        --resolve "${h}=https://127.0.0.1:${port}" ${tls[@]+"${tls[@]}"} 2> "$OUT/ledger/${stem}-ask.err"
+}
+reset_judge_asked() { # <label> <answer> <stem> -- a name was asked for and the page says the mail is on its way
+    if jq -e '.nameForm == true and .says == true and .status == 200' >/dev/null 2>&1 <<< "$2"; then
+        ok "$1: the served form takes the name and the page says the mail is on its way"
+    else bad "$1: the answer was not the expected page: $(jq -c . <<< "$2" 2>/dev/null || true) $(reset_err "$OUT/ledger/$3-ask.err")"; fi
+}
+# reset_one_mail <label> <mark> <stem> <to> <sender> <realm url> -- exactly one mail came after the mark, and it is the
+# one asked for; its link goes to ${OUT}/secrets/<stem>.link. RESET_WAITED: the seconds from RESET_SINCE to its arrival
+reset_one_mail() {
+    local label="$1" mark="$2" stem="$3" to="$4" from="$5" realm="$6" new="" count tries out
+    RESET_WAITED=""
+    for (( tries = 0; tries < 30; tries++ )); do
+        if new="$(imap_new "$mark")" && [[ -n "$new" ]]; then break; fi
+        sleep 3
+    done
+    if [[ -z "$new" ]]; then
+        if imap_new "$mark" >/dev/null; then bad "${label}: no new mail reached the mailbox. The sign-in service logged: $(reset_mail_log)"
+        else bad "${label}: the mailbox could not be read"; fi
+        return 1
+    fi
+    RESET_WAITED=$(( SECONDS - RESET_SINCE ))
+    sleep 10 # a second mail would follow the first
+    new="$(imap_new "$mark")" || { bad "${label}: the mailbox could not be read"; return 1; }
+    count="$(wc -w <<< "$new" | tr -d ' ')"
+    (( count == 1 )) || { bad "${label}: ${count} new mails reached the mailbox, want one"; return 1; }
+    imap_get "$new" "$OUT/secrets/${stem}.eml" || { bad "${label}: the new mail could not be fetched"; return 1; }
+    if out="$(session mail-link --mail-file "$(host_path "$OUT/secrets/${stem}.eml")" --from "$from" --realm-url "$realm" \
+            --to "$to" --subject "$subject" --link-out "$(host_path "$OUT/secrets/${stem}.link")" 2> "$OUT/ledger/${stem}-mail.err")"; then
+        printf '%s %s\n' "$(now)" "$out" | ledger reset-mail.log
+        ok "${label}: exactly one new mail, from the customer's own sender to the account's address, subject '${subject}', its link on the customer's own host (${RESET_WAITED} s)"
+    else bad "${label}: the new mail: $(reset_err "$OUT/ledger/${stem}-mail.err")"; return 1; fi
+}
+
+# "Passwort vergessen?" on the served sign-in page, as a person goes it, with the mails at Stalwart. It changes the
+# first administrator's password, so it runs once per customer: the password on file is tried before anything is asked.
+phase_customer_reset() {
+    need_pooled no-operator
+    [[ -n "$(scratch_stack)" ]] || die "customer-reset sets a new password: a scratch pooled stack only"
+    mkdir -p "$OUT/secrets" "$OUT/ledger"; chmod 700 "$OUT/secrets" 2>/dev/null || true
+    local P="customer-reset" since title link_text sent subject dom host realm_url port it_addr rat_addr out mark first uid factors
+    local name nobody waited="" changed=0 require label yhost yrealm yaddr pending totp earlier newest again shown
+    local -a tls=() web app
+    since="$(date -u +%FT%TZ)"
+    title="$(dashboard_title)" || die "customer-reset: no title of the start page (gremion-ui/src/routes/+page.svelte, messages/de.json)"
+    link_text="$(theme_line login doForgotPassword)"; sent="$(theme_line login emailSentMessage)"
+    again="$(theme_line login reauthenticate)"
+    [[ -n "$link_text" && -n "$sent" && -n "$again" ]] \
+        || die "customer-reset: the gremion theme names no link, no sent message or no notice to sign in again"
+    dom="$(penv PLATFORM_DOMAIN)"; host="$(host_of "$X")"; realm_url="https://${host}/auth/realms/${X}"
+    port="$(penv EDGE_HTTPS_PORT)"; port="${port:-443}"
+    scratch_tls && tls=(--insecure yes)
+    web=(--resolve "${host}=https://127.0.0.1:${port}" ${tls[@]+"${tls[@]}"})
+    app=(--app "https://${host}" --realm-url "$realm_url")
+    it_addr="$(admin_addr "$X" it)"; rat_addr="$(admin_addr "$X" rat)"
+
+    # 0. before any request
+    [[ -s "$OUT/secrets/admin-it-pw" && -s "$OUT/secrets/admin-it-totp" ]] \
+        || { bad "${P}: customer-admins left no sign-in of the first administrator: run it first"; return 0; }
+    if session signin "${app[@]}" --user "$it_addr" --title "$title" --password-file "$(host_path "$OUT/secrets/admin-it-pw")" \
+            --totp-secret-in "$(host_path "$OUT/secrets/admin-it-totp")" "${web[@]}" >/dev/null 2> "$OUT/ledger/reset-before.err"; then
+        ok "${P}: the first administrator signs in with the password on file"
+    else
+        bad "${P}: the password on file does not sign in (this phase changes it: once per customer, on a fresh stack): $(reset_err "$OUT/ledger/reset-before.err")"
+        return 0
+    fi
+    subject="$(reset_subject)" || subject=""
+    [[ -n "$subject" ]] || { bad "${P}: the German subject of the reset mail could not be read from the sign-in service"; return 0; }
+    imap_ready
+    mark="$(imap_mark)" || { bad "${P}: the mailbox could not be read, so nothing is asked"; return 0; }
+
+    # 1. by e-mail address
+    RESET_SINCE=$SECONDS
+    first="$(reset_ask reset-it "$host" "$realm_url" "$it_addr")" || first=""
+    reset_judge_asked "${P}: case 1, by e-mail address" "$first" reset-it
+    if reset_one_mail "${P}: case 1" "$mark" reset-it "$it_addr" "kc-${XT}@${dom}" "$realm_url"; then
+        waited="$RESET_WAITED"
+        uid="$(skc get users -r "$X" -q "email=${it_addr}" --fields id | jq -r '.[0].id // empty' | tr -d '\r')" || uid=""
+        factors="$(skc get "users/${uid}/credentials" -r "$X" | jq -r '[.[] | "\(.type):\(.userLabel // "")"] | join(",")' | tr -d '\r')" || factors=""
+        require=update-password
+        [[ ",${factors}" != *,otp:* ]] || require=update-password,configure-totp
+        label="reset-$(date +%s)"
+        printf 'Admin-%s-%s\n' "$(gen)" "Aa1!" | secret_file admin-it-reset-pw
+        rm -f "$OUT/secrets/admin-it-reset-totp"
+        if [[ -z "$uid" || -z "$factors" ]]; then
+            bad "${P}: case 1: the account's sign-in data could not be read, so the link is not followed"
+        elif out="$(session activate --link-file "$(host_path "$OUT/secrets/reset-it.link")" --require "$require" --totp-label "$label" \
+                --new-password-file "$(host_path "$OUT/secrets/admin-it-reset-pw")" \
+                --totp-secret-out "$(host_path "$OUT/secrets/admin-it-reset-totp")" "${web[@]}" 2> "$OUT/ledger/reset-activate.err")"; then
+            printf '%s %s\n' "$(now)" "$(jq -c 'del(.trace)' <<< "$out")" | ledger reset-pages.log
+            ok "${P}: case 1: a new password is set through the mailed link; the kinds of pages are recorded"
+            changed=1
+        else bad "${P}: case 1: the link did not set a new password: $(jq -c '{kinds, ended}' <<< "$out" 2>/dev/null || true) $(reset_err "$OUT/ledger/reset-activate.err")"; fi
+    fi
+    totp="$OUT/secrets/admin-it-reset-totp"; [[ -s "$totp" ]] || totp="$OUT/secrets/admin-it-totp"
+    if (( changed )); then
+        if out="$(session signin "${app[@]}" --user "$it_addr" --title "$title" --password-file "$(host_path "$OUT/secrets/admin-it-reset-pw")" \
+                --totp-secret-in "$(host_path "$totp")" "${web[@]}" 2> "$OUT/ledger/reset-signin.err")" \
+                && jq -e '.path == "/" and (.kinds | index("password") != null)' >/dev/null 2>&1 <<< "$out"; then
+            ok "${P}: case 1: the new password signs in at the app and ends on the start page"
+        else bad "${P}: case 1: the new password does not sign in: $(reset_err "$OUT/ledger/reset-signin.err")"; fi
+        if session signin "${app[@]}" --user "$it_addr" --title "$title" --password-file "$(host_path "$OUT/secrets/admin-it-pw")" \
+                --totp-secret-in "$(host_path "$totp")" --expect password-refused "${web[@]}" >/dev/null 2> "$OUT/ledger/reset-old.err"; then
+            ok "${P}: case 1: the old password is refused"
+        else bad "${P}: case 1: the old password is not refused: $(reset_err "$OUT/ledger/reset-old.err")"; fi
+    fi
+
+    # 2. by the neutral user name
+    name="$(skc get users -r "$X" -q "email=${rat_addr}" --fields username | jq -r '.[0].username // empty' | tr -d '\r')" || name=""
+    if [[ -z "$name" || "$name" == *@* ]]; then
+        bad "${P}: case 2: the second administrator has no user name of its own, only an address"
+    elif mark="$(imap_mark)"; then
+        RESET_SINCE=$SECONDS
+        out="$(reset_ask reset-rat "$host" "$realm_url" "$name")" || out=""
+        reset_judge_asked "${P}: case 2, by the user name" "$out" reset-rat
+        reset_one_mail "${P}: case 2" "$mark" reset-rat "$rat_addr" "kc-${XT}@${dom}" "$realm_url" || true
+    else bad "${P}: case 2: the mailbox could not be read, so nothing is asked"; fi
+
+    # 3. an address that no account has: the same page, and no mail for as long as case 1 needed
+    nobody="$(admin_addr "$X" nobody)"
+    out="$(skc get users -r "$X" -q "email=${nobody}" --fields id | jq -r 'length' | tr -d '\r')" || out=""
+    if [[ -z "$waited" ]]; then
+        bad "${P}: case 3 is not judged: case 1 did not end with one accepted mail, so no wait would prove anything"
+    elif [[ "$out" != 0 ]]; then
+        bad "${P}: case 3: an account holds the address meant for nobody, or that could not be read"
+    elif mark="$(imap_mark)"; then
+        out="$(reset_ask reset-nobody "$host" "$realm_url" "$nobody")" || out=""
+        if [[ -n "$out" ]] && [[ "$(jq -cS . <<< "$out" 2>/dev/null)" == "$(jq -cS . <<< "$first" 2>/dev/null)" ]]; then
+            ok "${P}: case 3: an address that no account has gets the same page"
+        else bad "${P}: case 3: not the page an account gets: $(jq -c . <<< "$out" 2>/dev/null || true) against $(jq -c . <<< "$first" 2>/dev/null || true)"; fi
+        sleep $(( waited + 15 ))
+        if ! out="$(imap_new "$mark")"; then bad "${P}: case 3: the mailbox could not be read, so 'no mail' cannot be told"
+        elif [[ -n "$out" ]]; then bad "${P}: case 3: a mail went out for an address nobody has"
+        else ok "${P}: case 3: no mail within $(( waited + 15 )) s"; fi
+    else bad "${P}: case 3: the mailbox could not be read, so nothing is asked"; fi
+
+    # 4. still signed in: asked for the password again, the person presses the link
+    if (( ! changed )); then
+        bad "${P}: case 4 is not run: case 1 left no new password to sign in with"
+    elif mark="$(imap_mark)"; then
+        RESET_SINCE=$SECONDS
+        out="$(reset_ask reset-signed-in "$host" "$realm_url" "$it_addr" --signed-in-user "$it_addr" \
+            --password-file "$(host_path "$OUT/secrets/admin-it-reset-pw")" --totp-secret-in "$(host_path "$totp")" \
+            --or-says "$again")" || out=""
+        # after the password was asked for again, the page may show the notice to sign in again instead
+        shown="$(jq -r 'if .nameForm != false or .status != 200 then empty
+            elif .says == true then "that a mail is on its way"
+            elif .orSays == true then "the notice to sign in again"
+            else empty end' 2>/dev/null <<< "$out" | tr -d '\r')" || shown=""
+        if [[ -n "$shown" ]]; then
+            printf '%s signed-in %s\n' "$(now)" "$out" | ledger reset-mail.log
+            ok "${P}: case 4: a signed-in person is not asked for a name, and the page shows ${shown}"
+        else bad "${P}: case 4: a signed-in person saw: $(jq -c . <<< "$out" 2>/dev/null || true) $(reset_err "$OUT/ledger/reset-signed-in-ask.err")"; fi
+        reset_one_mail "${P}: case 4" "$mark" reset-signed-in "$it_addr" "kc-${XT}@${dom}" "$realm_url" || true
+    else bad "${P}: case 4: the mailbox could not be read, so nothing is asked"; fi
+
+    # 5. an account that never finished its first mail: the other customer's first administrator
+    yhost="$(host_of "$Y")"; yrealm="https://${yhost}/auth/realms/${Y}"; yaddr="$(admin_addr "$Y" it)"
+    pending="$(skc get users -r "$Y" -q "email=${yaddr}" --fields requiredActions | jq -r '.[0].requiredActions // [] | length' | tr -d '\r')" || pending=""
+    if [[ ! "$pending" =~ ^[1-9] ]]; then
+        bad "${P}: case 5: the account of ${Y} is absent or has been through its first mail"
+    # the app readies a customer at its first visit and answers 503 until then
+    elif ! edge_served_wait "$yhost"; then
+        bad "${P}: case 5: ${Y} is not served ($(mask_text <<< "$EDGE_SHAPE")), so nothing is asked"
+    elif mark="$(imap_mark)"; then
+        RESET_SINCE=$SECONDS
+        out="$(reset_ask reset-pending "$yhost" "$yrealm" "$yaddr")" || out=""
+        reset_judge_asked "${P}: case 5, never through the first mail" "$out" reset-pending
+        reset_one_mail "${P}: case 5" "$mark" reset-pending "$yaddr" "kc-${Y//-/_}@${dom}" "$yrealm" || true
+    else bad "${P}: case 5: the mailbox could not be read, so nothing is asked"; fi
+
+    # 6. recorded in the ledger, not judged
+    if (( changed )); then
+        factors="$(skc get "users/${uid}/credentials" -r "$X" | jq -r '[.[] | "\(.type):\(.userLabel // "")"] | join(",")' | tr -d '\r')" || factors=unread
+        earlier="$(session factor "${app[@]}" --user "$it_addr" --password-file "$(host_path "$OUT/secrets/admin-it-reset-pw")" \
+            --totp-secret-in "$(host_path "$OUT/secrets/admin-it-totp")" --otp-label proof "${web[@]}" 2> "$OUT/ledger/reset-factor.err" | jq -r .otp | tr -d '\r')" || earlier=undetermined
+        newest="$(session factor "${app[@]}" --user "$it_addr" --password-file "$(host_path "$OUT/secrets/admin-it-reset-pw")" \
+            --totp-secret-in "$(host_path "$totp")" --otp-label "$label" "${web[@]}" 2>> "$OUT/ledger/reset-factor.err" | jq -r .otp | tr -d '\r')" || newest=undetermined
+        printf '%s factors [%s] earlier=%s newest=%s\n' "$(now)" "$factors" "$earlier" "$newest" | ledger reset-factors.log
+    fi
 }
 
 # ── admins rehearsal (scratch; plain docker run) ───────────────────────────
@@ -2133,6 +2377,7 @@ run_phase() {
         customer-structure-rerun) phase_customer_structure_rerun ;;
         customer-kernel-token) phase_customer_kernel_token ;;
         customer-invited) phase_customer_invited ;;
+        customer-reset) phase_customer_reset ;;
         customer-after) phase_customer_after ;;
         rehearsal-up) phase_rehearsal_up ;;
         rehearsal-run) phase_rehearsal_run ;;
