@@ -223,7 +223,8 @@ describe('panel-session signin, realm on the app host (Q16)', () => {
 // ── a forgotten password (phase customer-reset) ──────────────────────────
 // A stand-in that refuses like Keycloak 26.6.1: the reset page answers "sent" whether or not it mails anybody
 // (ResetCredentialChooseUser, ResetCredentialEmail), a signed-in browser is not asked for a name, a link works once,
-// and a wrong password, a wrong code, a used device name or a request without its session are turned down. After a
+// and a wrong password, a wrong code, a used device name or a request without its session are turned down. Behind the
+// link an account with a second factor sets up a new one first and the password after it. After a
 // sign-in that was asked for again, that page shows the notice to sign in again instead of the sentence about a mail.
 const SENT = 'Du solltest in Kürze eine E-Mail mit weiteren Anweisungen erhalten.'
 const AGAIN = 'Bitte melde dich erneut an, um fortzufahren.'
@@ -348,7 +349,9 @@ async function resetStub(req, res) {
     const link = kc.links.get(u.searchParams.get('key'))
     if (!link || link.used) return page(res, '<p>Der Link ist nicht mehr gültig.</p>')
     link.used = true
-    return page(res, passwordPage(u.searchParams.get('key'), null))
+    // an account with a second factor sets up a new one first, then the password
+    const hasFactor = kc.users.find((x) => x.id === link.user).otps.length > 0
+    return page(res, (hasFactor ? totpPage : passwordPage)(u.searchParams.get('key'), null))
   }
   if (u.pathname === `${KC}/login-actions/required-action`) {
     const link = kc.links.get(u.searchParams.get('key'))
@@ -360,12 +363,12 @@ async function resetStub(req, res) {
       const pw = post.get('password-new')
       if (pw !== post.get('password-confirm') || pw === user.password) return page(res, passwordPage(u.searchParams.get('key'), ['error', 'Ungültiges Passwort.']))
       user.password = pw
-      return user.otps.length ? page(res, totpPage(u.searchParams.get('key'), null)) : end()
+      return end()
     }
     if (post.get('totp') !== totp(Buffer.from(post.get('totpSecret'), 'utf8'))) return page(res, totpPage(u.searchParams.get('key'), ['error', 'Ungültiger Einmalcode.']))
     if (user.otps.some((c) => c.label === post.get('userLabel'))) return page(res, totpPage(u.searchParams.get('key'), ['error', 'Gerätename bereits vergeben.']))
     user.otps.push({ id: `c${user.otps.length + 1}`, label: post.get('userLabel'), secret: post.get('totpSecret') })
-    return end()
+    return page(res, passwordPage(u.searchParams.get('key'), null))
   }
   res.writeHead(404)
   res.end('not found')
@@ -515,11 +518,12 @@ describe('panel-session, a forgotten password', () => {
     assert.equal(same.code, 1, 'a device name in use is turned down')
     assert.match(same.err, /the configure-totp form came back/)
     assert.equal(kc.users[0].otps.length, 1, 'and no second device is kept')
+    assert.equal(kc.users[0].password, PASSWORD, 'and the password, asked for after it, is the old one')
     await ask(USER)
     writeFileSync(file('new-pw'), 'Admin-third-Aa1!\n')
     const r = await follow('k2', ['--totp-label', 'reset-1'])
     assert.equal(r.code, 0, r.err)
-    assert.deepEqual(json(r).kinds, ['update-password', 'configure-totp'])
+    assert.deepEqual(json(r).kinds, ['configure-totp', 'update-password'], 'the second factor comes first')
     assert.equal(json(r).ended, 'keycloak')
     assert.equal(kc.users[0].password, 'Admin-third-Aa1!')
   })
