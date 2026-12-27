@@ -16,6 +16,7 @@ jobs:
           - {how: new, root: the same file system}
           - {how: new, root: a file system of its own}
           - {how: old, root: the same file system}
+          - {how: time, root: the same file system}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:

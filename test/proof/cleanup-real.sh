@@ -100,6 +100,17 @@ done
 realm
 want "sign-in page after the installation" "$(page)" 200
 
+if [ "$HOW" = time ]; then # how long the page is still answered after its folder is gone
+  for n in 1 2 3; do
+    say "== the folder taken away, round $n"; page >/dev/null; mv "$R/releases/$A/docker/keycloak/themes" "$R/aside"; mkdir "$R/releases/$A/docker/keycloak/themes"
+    # the mount follows the folder that was moved: its content is what has to go
+    mkdir "$R/kept"; mv "$R/aside/"* "$R/kept/"; t0=$(date +%s%N); line=''
+    for _ in $(seq 40); do c="$(page)"; line="$line $(( ($(date +%s%N) - t0) / 1000000 ))ms:$c"; if [ "$c" != 200 ]; then break; fi; sleep 0.5; done; say " $line"
+    mv "$R/kept/"* "$R/aside/"; rmdir "$R/kept" "$R/releases/$A/docker/keycloak/themes"; mv "$R/aside" "$R/releases/$A/docker/keycloak/themes"
+    t0=$(date +%s%N); line=''; for _ in $(seq 40); do c="$(page)"; line="$line $(( ($(date +%s%N) - t0) / 1000000 ))ms:$c"; if [ "$c" = 200 ]; then break; fi; sleep 0.5; done; say "  back:$line"; sleep 7
+  done
+  docker logs "$(svc keycloak)" 2>&1 | grep -E 'ERROR|Caused by' | cut -c1-220 | sort | uniq -c | sort -rn | head -5; exit 0
+fi
 say "== release b"; release b; want trees "$(trees)" ab; want "sign-in page" "$(page)" 200
 if [ "$HOW" = old ]; then
   say "== release c, with the earlier tools"; release c; say "  trees: $(trees); sign-in page: $(page)"
