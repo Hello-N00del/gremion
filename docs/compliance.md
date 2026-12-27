@@ -174,8 +174,9 @@ room (entry "Poll").
   nobody confirms it again. For such a poll the app keeps one row (room, poll, committee, the creator's
   account id, and the chosen title, place and dates) and writes audit entries with ids and the outcome,
   without title, answers or counts. When at least two people have voted, the date with the most votes is
-  entered after the end, as an event of the committee in the creator's name. It is never public; everybody
-  who is signed in can read its title, place and time, guests too. The room gets one message that names no
+  entered after the end, as an event of the committee in the creator's name. It is never marked public.
+  For a committee open to all members everybody who is signed in can read its title, place and time,
+  guests too; for a committee that is not public only its members, the administrators and the creator. The room gets one message that names no
   person and no vote count. Nothing is entered for a creator who has left the committee or whose account
   is switched off, and the room is not told why. Deleting the poll before the end means nothing is
   entered; an event already entered stays. The row falls under RC-MSG-ACTION of the

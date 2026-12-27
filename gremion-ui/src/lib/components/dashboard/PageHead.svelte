@@ -15,6 +15,7 @@
     myEventCount,
     gremienPlural,
     newExpenseHref,
+    partial = false,
   }: {
     nextMeeting: Upcoming | null
     firstName: string
@@ -26,6 +27,8 @@
     gremienPlural: string
     /** moduleHref('finance', '/expenses'), or null when no module owns it. */
     newExpenseHref: string | null
+    /** The calendar was not read whole: a count of 0 of its events is not known. */
+    partial?: boolean
   } = $props()
 </script>
 
@@ -37,7 +40,7 @@
     <h1 class="page-title" style="margin-top: 10px;" lang={$lang}>{greeting($t)}, {firstName}.</h1>
     <div class="page-sub">
       {#if isMember || !financeEnabled}
-        {myEventCount === 1 ? $t('dashboard.head.eventsOne', { gremienPlural }) : $t('dashboard.head.eventsMany', { count: myEventCount, gremienPlural })} · {liveVotesCount === 1 ? $t('dashboard.head.votesOne') : $t('dashboard.head.votesMany', { count: liveVotesCount })}.
+        {partial && myEventCount === 0 ? $t('dashboard.head.eventsUnknown', { gremienPlural }) : myEventCount === 1 ? $t('dashboard.head.eventsOne', { gremienPlural }) : $t('dashboard.head.eventsMany', { count: myEventCount, gremienPlural })} · {liveVotesCount === 1 ? $t('dashboard.head.votesOne') : $t('dashboard.head.votesMany', { count: liveVotesCount })}.
       {:else}
         {approvalsCount === 1 ? $t('dashboard.head.approvalsOne') : $t('dashboard.head.approvalsMany', { count: approvalsCount })} · {liveVotesCount === 1 ? $t('dashboard.head.votesOne') : $t('dashboard.head.votesMany', { count: liveVotesCount })}.
       {/if}
