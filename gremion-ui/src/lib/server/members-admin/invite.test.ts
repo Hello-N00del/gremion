@@ -4,7 +4,14 @@
 // are stood in for in memory; the stand-in of the rows keeps the conditions of the statements in invite-store.ts. The statements themselves are
 // exercised against a database in invite-flow.integration.test.ts.
 import { randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+/** The return addresses a client of the customer's realm accepts: the exact list of the realm template, on this customer's host. */
+const REALM = JSON.parse(readFileSync(resolve(__dirname, '../../../../../docker/keycloak/realm-export.base.json'), 'utf8')) as { clients: { clientId: string; redirectUris?: string[] }[] }
+const returnAddresses = (clientId: string | undefined): string[] =>
+  (REALM.clients.find((c) => c.clientId === clientId)?.redirectUris ?? []).map((u) => u.replace('__APEX_DOMAIN__', 'tenant.example.org')).filter((u) => u.startsWith('https://tenant.example.org/'))
 
 const h = vi.hoisted(() => ({
   rows: [] as any[],
@@ -437,8 +444,10 @@ function directory() {
       enter('hasCredentials')
       return users.get(id)!.credentials
     },
-    executeActionsEmail: async (id, actions) => {
+    executeActionsEmail: async (id, actions, opts) => {
       enter('executeActionsEmail')
+      // as Keycloak answers: a return address outside the client's exact list is a 400, and no mail goes
+      if (opts?.redirectUri !== undefined && !returnAddresses(opts.clientId).includes(opts.redirectUri)) throw new KcAdminError(400, '{"errorMessage":"Invalid redirect uri."}')
       log.push(`mail ${id} ${actions.join('+')}`)
     },
     getUser: async (id) => {
