@@ -41,7 +41,7 @@ export interface CallHost {
 // All capabilities element-call needs for MatrixRTC widget mode.
 // Sent proactively to the widget after content_loaded so it can proceed
 // without waiting (v0.0.1 flow: host initiates capability grant).
-export const ELEMENT_CALL_CAPABILITIES = [
+const ELEMENT_CALL_CAPABILITIES = [
   'org.matrix.msc2762.receive.event:m.call.member',
   'org.matrix.msc2762.send.event:m.call.member',
   'org.matrix.msc2762.receive.state.event:m.call.member',
