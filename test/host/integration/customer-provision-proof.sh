@@ -1928,9 +1928,9 @@ kt_judge_rows() { # <label> <rows counted in the customer's database> <rows want
     if [[ "$2" == "$3" ]]; then ok "$1: ${2} row(s) in the customer's database"
     else bad "$1: ${2:-an unread number of} row(s) in the customer's database, want ${3}"; fi
 }
-kt_judge_invite() { # <label> <answer of kernel-token.mjs invite> -- 2xx, the person placed and the right given
-    if [[ -n "$2" ]] && jq -e '(.status == 200 or .status == 201) and .steps.placement == "ok" and .steps.roles == "ok"' >/dev/null 2>&1 <<< "$2"; then
-        ok "$1: $(kt_field "$2" .status), placed and made committee admin (result $(kt_field "$2" .result), mail $(kt_field "$2" .steps.mail))"
+kt_judge_invite() { # <label> <answer of kernel-token.mjs invite> -- 2xx, the person placed, the right given, the mail out
+    if [[ -n "$2" ]] && jq -e '(.status == 200 or .status == 201) and .steps.placement == "ok" and .steps.roles == "ok" and .steps.mail == "ok"' >/dev/null 2>&1 <<< "$2"; then
+        ok "$1: $(kt_field "$2" .status), placed, made committee admin and mailed (result $(kt_field "$2" .result))"
     else bad "$1: ${2:-no answer}"; fi
 }
 kt_judge_logs() { # <label> <the kernel API's log> -- no outage of the identity provider, and it is the log the requests wrote to
@@ -2033,9 +2033,12 @@ phase_customer_kernel_token() {
     kt_judge_rows "${P}: the grant" "$out" 1
 
     # 5. refusals are refusals, never an outage
-    kt tamper --in "$(host_path "$tok")" --out "$(host_path "$OUT/secrets/kt-bad")" || : > "$OUT/secrets/kt-bad"
-    ans="$(kt_call "$app" "$host" "$OUT/secrets/kt-bad" GET /api/v1/persons/me/preference)" || ans=""
-    kt_judge_answer "${P}: a changed signature is refused" "$ans" 401 unauthorized
+    # without a changed token there is nothing to judge: an empty one is refused too, before any signature check
+    rm -f "$OUT/secrets/kt-bad"
+    if kt tamper --in "$(host_path "$tok")" --out "$(host_path "$OUT/secrets/kt-bad")"; then
+        ans="$(kt_call "$app" "$host" "$OUT/secrets/kt-bad" GET /api/v1/persons/me/preference)" || ans=""
+        kt_judge_answer "${P}: a changed signature is refused" "$ans" 401 unauthorized
+    else bad "${P}: the token could not be changed"; fi
     ans="$(kt_call "$app" "$other_host" "$tok" GET /api/v1/persons/me/preference)" || ans=""
     kt_judge_answer "${P}: a token of ${X}'s realm on ${Y}'s host is refused" "$ans" 401 unauthorized
 
