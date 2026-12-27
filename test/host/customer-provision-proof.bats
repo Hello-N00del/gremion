@@ -934,6 +934,7 @@ session() {
             fi ;;
         reset-ask)
             local name=true says=true page=abc
+            [[ "$RS_BAD" != broken ]] || { echo "[panel-session] FAILED: the sign-in page offers no link at https://h.example.org/x" >&2; return 1; }
             case "$asked" in
                 *-nobody@*)
                     [[ "$RS_BAD" != nobodymail ]] || deliver
@@ -1029,6 +1030,12 @@ reset_red() {
     reset_red through 'has been through its first mail'
     reset_red sender '<address>'
     [[ "$output" != *@* && "$output" != *://* && "$output" == *'<link>'* ]] || { echo "$output" >&2; return 1; }
+}
+
+@test "customer-reset says why a question could not be put at all" {
+    cp_unit_setup "$SHA_A"
+    reset_story broken
+    [[ "$output" == *"FAIL customer-reset: case 1, by e-mail address: "*"offers no link at <link>"* ]] || { echo "$output" >&2; return 1; }
 }
 
 @test "customer-reset without a name of the account's own asks nothing under its address twice" {

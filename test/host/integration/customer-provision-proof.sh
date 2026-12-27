@@ -1493,10 +1493,10 @@ reset_ask() {
     session reset-ask --app "https://${h}" --realm-url "$r" --link-text "$link_text" --says "$sent" --ask "$typed" "$@" \
         --resolve "${h}=https://127.0.0.1:${port}" ${tls[@]+"${tls[@]}"} 2> "$OUT/ledger/${stem}-ask.err"
 }
-reset_judge_asked() { # <label> <answer> -- a name was asked for and the page says the mail is on its way
+reset_judge_asked() { # <label> <answer> <stem> -- a name was asked for and the page says the mail is on its way
     if jq -e '.nameForm == true and .says == true and .status == 200' >/dev/null 2>&1 <<< "$2"; then
         ok "$1: the served form takes the name and the page says the mail is on its way"
-    else bad "$1: the answer was not the expected page: $(jq -c . <<< "$2" 2>/dev/null || true)"; fi
+    else bad "$1: the answer was not the expected page: $(jq -c . <<< "$2" 2>/dev/null || true) $(reset_err "$OUT/ledger/$3-ask.err")"; fi
 }
 # reset_one_mail <label> <mark> <stem> <to> <sender> <realm url> -- exactly one mail came after the mark, and it is the
 # one asked for; its link goes to ${OUT}/secrets/<stem>.link. RESET_WAITED: the seconds from RESET_SINCE to its arrival
@@ -1563,7 +1563,7 @@ phase_customer_reset() {
     # 1. by e-mail address
     RESET_SINCE=$SECONDS
     first="$(reset_ask reset-it "$host" "$realm_url" "$it")" || first=""
-    reset_judge_asked "${P}: case 1, by e-mail address" "$first"
+    reset_judge_asked "${P}: case 1, by e-mail address" "$first" reset-it
     if reset_one_mail "${P}: case 1" "$mark" reset-it "$it" "kc-${XT}@${dom}" "$realm_url"; then
         waited="$RESET_WAITED"
         uid="$(skc get users -r "$X" -q "email=${it}" --fields id | jq -r '.[0].id // empty' | tr -d '\r')" || uid=""
@@ -1603,7 +1603,7 @@ phase_customer_reset() {
     elif mark="$(imap_mark)"; then
         RESET_SINCE=$SECONDS
         out="$(reset_ask reset-rat "$host" "$realm_url" "$name")" || out=""
-        reset_judge_asked "${P}: case 2, by the user name" "$out"
+        reset_judge_asked "${P}: case 2, by the user name" "$out" reset-rat
         reset_one_mail "${P}: case 2" "$mark" reset-rat "$rat" "kc-${XT}@${dom}" "$realm_url" || true
     else bad "${P}: case 2: the mailbox could not be read, so nothing is asked"; fi
 
@@ -1647,7 +1647,7 @@ phase_customer_reset() {
     elif mark="$(imap_mark)"; then
         RESET_SINCE=$SECONDS
         out="$(reset_ask reset-pending "$yhost" "$yrealm" "$yaddr")" || out=""
-        reset_judge_asked "${P}: case 5, never through the first mail" "$out"
+        reset_judge_asked "${P}: case 5, never through the first mail" "$out" reset-pending
         reset_one_mail "${P}: case 5" "$mark" reset-pending "$yaddr" "kc-${Y//-/_}@${dom}" "$yrealm" || true
     else bad "${P}: case 5: the mailbox could not be read, so nothing is asked"; fi
 
