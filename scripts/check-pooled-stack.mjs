@@ -584,6 +584,37 @@ export function leafViolations(render, colour, stack, label = `app-${colour}`) {
 const ENABLEMENT_URL_KEY = 'PLATFORM_ENABLEMENT_DATABASE_URL'
 const DB_PROTOCOLS = new Set(['postgres:', 'postgresql:'])
 
+/** App services that call Keycloak on the internal network (https://keycloak:8443), whose certificate the internal CA signs. */
+export const INTERNAL_KC_CLIENTS = ['gremion-ui', 'control-panel', 'tenant-create', 'kernel-api']
+const INTERNAL_CA_SOURCE = 'docker/keycloak/certs/internal-ca.pem'
+
+/**
+ * Every internal Keycloak client trusts the internal CA: NODE_EXTRA_CA_CERTS names a file, and that file is the CA, bind-mounted
+ * read-only. A service whose environment names the internal Keycloak has to stand in INTERNAL_KC_CLIENTS. kernel-api reads the
+ * address from the customer's row, so nothing in its environment shows it.
+ */
+export function internalCaViolations(render, label) {
+  const out = []
+  const svcs = render?.services ?? {}
+  for (const [name, svc] of Object.entries(svcs)) {
+    const calls = Object.values(svc.environment ?? {}).some((v) => typeof v === 'string' && v.startsWith('https://keycloak:'))
+    if (calls && !INTERNAL_KC_CLIENTS.includes(name)) out.push(`${label}/${name}: calls the internal Keycloak but is not in INTERNAL_KC_CLIENTS`)
+  }
+  for (const name of INTERNAL_KC_CLIENTS) {
+    const svc = svcs[name]
+    if (!svc) continue
+    const file = String(svc.environment?.NODE_EXTRA_CA_CERTS ?? '')
+    if (file === '') {
+      out.push(`${label}/${name}: calls the internal Keycloak without NODE_EXTRA_CA_CERTS`)
+      continue
+    }
+    const mount = (svc.volumes ?? []).find((v) => v.type === 'bind' && v.target === file)
+    if (!mount || !normPath(mount.source).endsWith(INTERNAL_CA_SOURCE)) out.push(`${label}/${name}: NODE_EXTRA_CA_CERTS names ${file}, which is not the mounted ${INTERNAL_CA_SOURCE}`)
+    else if (mount.read_only !== true) out.push(`${label}/${name}: ${INTERNAL_CA_SOURCE} is mounted writable`)
+  }
+  return out
+}
+
 /**
  * gremion-ui reads the module enablement as the role `init` makes (tenant-create's UI_ENABLEMENT_DB_USER), through ONE URL:
  * DIRECT to gremion_platform (the role's settings, a read-only session and a two-second statement timeout, do not
@@ -689,6 +720,7 @@ export function runAll({ render = renderProject } = {}) {
       problems.push(...colourSuffixViolations(r, p.colour, p.id))
       problems.push(...leafViolations(r, p.colour, stack, p.id))
       problems.push(...enablementReaderViolations(r, p.colour, stack, p.id))
+      problems.push(...internalCaViolations(r, p.id))
     } else problems.push(...globalNameViolations(r, p.id))
   }
   problems.push(...isolationViolations(renders, stack))
