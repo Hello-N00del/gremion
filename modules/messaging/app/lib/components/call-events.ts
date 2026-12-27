@@ -33,3 +33,17 @@ const TYPES: ReadonlySet<string> = new Set([
 export function callEventsOf(roomId: string, events: ReadonlyArray<{ type: string }>): CallEvent[] {
   return events.filter((e) => TYPES.has(e.type)).map((e) => ({ ...(e as Omit<CallEvent, 'room_id'>), room_id: roomId }))
 }
+
+// matrix-js-sdk 3f05dc4d, src/matrixrtc/CallMembership.ts:38
+const DEFAULT_EXPIRES_MS = 4 * 60 * 60 * 1000
+
+/**
+ * Until when a membership event keeps its sender in a call, the rule of the pinned call window
+ * (CallMembership.ts:397); null where it says they are not in one (a leave has no content).
+ */
+export function memberUntil(event: Pick<CallEvent, 'content' | 'origin_server_ts'>): number | null {
+  const { device_id, created_ts, expires } = event.content
+  if (typeof device_id !== 'string') return null
+  const since = typeof created_ts === 'number' ? created_ts : event.origin_server_ts
+  return since + (typeof expires === 'number' ? expires : DEFAULT_EXPIRES_MS)
+}

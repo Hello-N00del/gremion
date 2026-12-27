@@ -15,6 +15,7 @@ const URL = '/api/messages/sync'
 const REOPEN_AFTER_MS = 10_000
 
 const listeners = new Set<ChatStreamListener>()
+const observers = new Set<(data: string) => void>()
 let source: EventSource | null = null
 let reopen: ReturnType<typeof setTimeout> | null = null
 
@@ -50,6 +51,7 @@ function open(): void {
     const wasFirst = first
     first = false
     for (const l of listeners) l.message?.(e.data, wasFirst)
+    for (const observe of observers) observe(e.data)
   }
 }
 
@@ -64,5 +66,13 @@ export function joinChatStream(listener: ChatStreamListener, { fresh = false } =
   return () => {
     listeners.delete(listener)
     if (listeners.size === 0) close()
+  }
+}
+
+/** Sees the batches while somebody else holds a stream open; it opens none. */
+export function observeChatStream(observe: (data: string) => void): () => void {
+  observers.add(observe)
+  return () => {
+    observers.delete(observe)
   }
 }

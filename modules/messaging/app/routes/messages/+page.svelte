@@ -11,6 +11,7 @@
   import type { MatrixMessage, RoomState, Gap } from '$lib/stores/matrix'
   import { callStore, startRoomCall } from '$lib/stores/call-store.svelte'
   import { joinChatStream } from '$lib/stores/chat-stream'
+  import { runningCall, watchRunningCalls } from '$lib/stores/running-calls.svelte'
   import { hasRole, Role, type SessionUser } from '$lib/auth'
   import { resolveBrand } from '$lib/brand'
   import { deriveHue, deriveAbbr } from '$lib/governance/committee-color'
@@ -493,6 +494,8 @@
       },
     }, { fresh: true })
   })
+
+  onMount(() => watchRunningCalls())
 
   onDestroy(() => {
     left = true
@@ -1142,7 +1145,7 @@
           </button>
         {/if}
 
-        {#if canStartCall && !activeRoom.archived}
+        {#if canStartCall && !activeRoom.archived && (callActiveInThisRoom || !runningCall(activeRoom.roomId))}
           {#if callActiveInThisRoom}
             <span class="call-live" aria-label={$t('messages.callProgress')}>
               <span class="call-live-dot" aria-hidden="true"></span> {$t('messages.callProgress')}
@@ -1160,6 +1163,16 @@
         {/if}
         </div>
       </div>
+
+      {#if !activeRoom.archived && !callActiveInThisRoom && runningCall(activeRoom.roomId)}
+        <div class="call-notice" role="status">
+          <span class="call-live-dot" aria-hidden="true"></span>
+          <span>{$t('messages.callRunningHere')}</span>
+          <button type="button" class="btn btn-sm" onclick={() => startRoomCall(activeRoom!.roomId, activeRoom!.name)}>
+            <Icon name="video" size={14} /> {$t('messages.joinCall')}
+          </button>
+        </div>
+      {/if}
 
       <div class="chat-body" bind:this={chatBody}>
         <div class="chat-earlier">
@@ -1644,6 +1657,21 @@
     border-radius: var(--r-sm);
     background: var(--pine-soft);
     color: var(--pine-ink);
+  }
+  .call-notice {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 10px;
+    padding: 8px 18px;
+    background: var(--pine-soft);
+    color: var(--pine-ink);
+    border-bottom: 1px solid var(--border);
+    font-size: 13px;
+  }
+  .call-notice .btn {
+    margin-left: auto;
+    min-height: 32px;
   }
   .call-live-dot {
     width: 7px;

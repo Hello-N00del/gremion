@@ -46,6 +46,7 @@ import { getMatrixClient } from '$lib/server/messages/matrix-client'
 import { POST as widgetAction } from './matrix-widget-action/+server'
 import { GET as openIdRoute } from './openid-token/+server'
 import { POST as sfuGet } from '../../livekit/jwt/sfu/get/+server'
+import { GET as runningCallsRoute } from './running-calls/+server'
 
 // ── the chat server ──────────────────────────────────────────────────────────────────────────────────
 interface Levels { events: Record<string, number>; state_default: number; events_default: number }
@@ -95,7 +96,7 @@ function chatServer() {
       for (const [id, room] of rooms) {
         if (!room.members.has(user)) continue
         const events = log.slice(since ? Number(since) : 0).filter((e) => e.room_id === id)
-        join[id] = { timeline: { events: since ? events : [] } }
+        join[id] = since ? { timeline: { events } } : { state: { events: [...room.state.values()] }, timeline: { events: [] } }
       }
       return answer({ next_batch: String(log.length), rooms: { join } })
     }
@@ -382,5 +383,42 @@ describe('two people press the call button in the same room', () => {
     const anna = person('anna', '!bare:matrix.test')
     await anna.open()
     expect((await anna.joinCall()).error?.message).toBe('not allowed')
+  })
+})
+
+describe('a call that is running is announced to the room', () => {
+  /** What the chat page of `who` is told about running calls. */
+  const announced = async (who: string) => {
+    const res = await runningCallsRoute({ locals: { auth: async () => ({ accessToken: who }) } } as never)
+    return ((await res.json()) as { rooms: Array<{ roomId: string; name: string; members: Array<{ until: number }> }> }).rooms
+  }
+  // the server's clock in this test is a counter: a membership of now, as the window writes it
+  beforeEach(() => vi.spyOn(Date, 'now').mockReturnValue(1_000))
+  afterEach(() => vi.restoreAllMocks())
+
+  it('to a member who has not joined, with the room to join, and not to anybody outside the room', async () => {
+    server.append(ROOM, '@anna:matrix.test', 'm.room.name', { name: 'Finance committee' }, '')
+    await annaInCall()
+    const [call, ...more] = await announced('ben')
+    expect(more).toEqual([])
+    expect(call).toMatchObject({ roomId: ROOM, name: 'Finance committee' })
+    expect(call!.members).toHaveLength(1)
+    expect(await announced('cara')).toEqual([])
+  })
+
+  it('goes away when the last person has left, or the server has sent the leave of a window that is gone', async () => {
+    const anna = await annaInCall()
+    const ben = await benJoins()
+    await anna.leaveCall()
+    expect((await announced('ben'))[0]!.members).toHaveLength(1)
+    server.fireDelayedLeaves('ben')
+    expect(await announced('anna')).toEqual([])
+    void ben
+  })
+
+  it('leaves out a membership that ran out', async () => {
+    await annaInCall()
+    vi.mocked(Date.now).mockReturnValue(14_400_000 + 1_000_000)
+    expect(await announced('ben')).toEqual([])
   })
 })
