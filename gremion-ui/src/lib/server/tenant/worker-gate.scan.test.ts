@@ -60,6 +60,12 @@ const NOT_GATED: readonly NotGated[] = [
     count: 1,
     reason: 'a keep-alive of one open event stream, bound to that request; it is not background work',
   },
+  {
+    file: 'lib/stores/running-calls.svelte.ts',
+    kind: 'setInterval',
+    count: 1,
+    reason: 'runs in the browser of one signed-in person while a page shows running calls; it is not server work',
+  },
 ]
 
 // ---------------------------------------------------------------------------------------------
