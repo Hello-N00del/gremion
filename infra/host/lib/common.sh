@@ -762,3 +762,48 @@ secondary_hosts_problem() {
     done
     return 0
 }
+
+# -- the look at the sign-in page ---------------------------------------------
+# ONE look, shared by gremion-verify and by the clean-up after a release
+# (lib/cd/watch.sh): the authorization page of a realm, asked for through the
+# edge, is 200 and holds a form. Nobody signs in: no name, no password, and the
+# code challenge is the published example of RFC 7636 (nothing is exchanged).
+
+# signin_customers ROUTERS_JSON - "<sign-in host> <realm>" for every customer's
+# realm router (tenant-<slug>.kc@file, the realm is the slug) of the edge's
+# router list.
+signin_customers() {
+    printf '%s' "$1" | jq -r '.[]
+        | select(.name | test("^tenant-[a-z0-9-]{1,30}\\.kc@file$"))
+        | (.name | ltrimstr("tenant-") | rtrimstr(".kc@file")) as $realm
+        | (.rule // "" | capture("^Host\\(`(?<h>[a-z0-9.-]+)`\\)")) as $rule
+        | "\($rule.h) \($realm)"' 2>/dev/null
+}
+
+# signin_look HOST PORT EDGE_IP REALM CLIENT REDIRECT_URI SECONDS [CURL_OPTION ...]
+# Prints one word: ok, no_answer, http_<status> or no_form. The page is held in
+# memory, curl's stderr (it names the host) is discarded.
+signin_look() {
+    local host="$1" port="$2" ip="$3" realm="$4" client="$5" redirect="$6" t="$7"
+    shift 7
+    local base="https://${host}" resolve query out code
+    [[ "$port" == 443 ]] || base="${base}:${port}"
+    if [[ "$ip" == *:* ]]; then resolve="${host}:${port}:[${ip}]"; else resolve="${host}:${port}:${ip}"; fi
+    redirect="${redirect//:/%3A}"
+    query="client_id=${client}&redirect_uri=${redirect//\//%2F}&response_type=code&scope=openid&state=signin-look"
+    query="${query}&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256"
+    out="$(curl -sS --max-time "$t" --connect-timeout "$t" --max-filesize 262144 "$@" \
+        --resolve "$resolve" -w $'\n%{http_code}' \
+        "${base}/auth/realms/${realm}/protocol/openid-connect/auth?${query}" </dev/null 2>/dev/null)" || true
+    code="${out##*$'\n'}"
+    [[ "$code" =~ ^[0-9]{3}$ ]] || code=000
+    if [[ "$code" == 000 ]]; then
+        printf 'no_answer\n'
+    elif [[ "$code" != 200 ]]; then
+        printf 'http_%s\n' "$code"
+    elif [[ "${out,,}" == *'<form'* ]]; then
+        printf 'ok\n'
+    else
+        printf 'no_form\n'
+    fi
+}

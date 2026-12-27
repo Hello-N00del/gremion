@@ -1312,6 +1312,15 @@ EOF
     assert_present "^${TREE}/docs/ops/release-1-waivers.md\|--colour green$" "$DK/verify.log" "verify was not run with the ledger of the tree"
 }
 
+@test "verify: a release asks verify to report a wrong sign-in page, not to count it" {
+    shim_verify
+    printf '#!/usr/bin/env bash\nprintf "%%s\\n" "${GREMION_VERIFY_SIGNIN:-unset}" >> "$DK/signin-mode.log"\n' > "${GREMION_ROOT}/bin/gremion-verify"
+    call 'cd_colour_verify green "$TREE"'
+    rm "${TREE}/docs/ops/release-1-waivers.md"
+    call 'cd_colour_verify green "$TREE"'
+    [ "$(cat "$DK/signin-mode.log")" = $'report\nreport' ]
+}
+
 @test "verify: with CD_VERIFY_ENFORCE=0 a failure is logged and counted and returns 0" {
     shim_verify
     echo 1 > "$DK/verify.rc"
