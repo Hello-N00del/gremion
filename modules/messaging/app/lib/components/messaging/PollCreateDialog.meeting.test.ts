@@ -15,7 +15,7 @@ const NOTHING = 'Nichts, nur ein Meinungsbild'
 const ENTER = 'Termin in den Kalender eintragen'
 const WHAT = (committee: string) =>
   `Nach dem Ende trägt Gremion den Termin mit den meisten Stimmen in den Kalender ein, als Termin von ${committee}. Bei Gleichstand gilt der frühere Termin. Es müssen mindestens 2 Personen abstimmen.`
-const WHO_SEES = 'Titel, Ort und Zeit sehen alle Angemeldeten im Kalender, auch Gäste.'
+const WHO_SEES = 'Titel, Ort und Zeit sehen im Kalender alle Angemeldeten, auch Gäste; bei einem nicht öffentlichen Gremium nur seine Mitglieder und die Administratoren.'
 const NO_CONFIRM = 'Niemand bestätigt das noch einmal, und ändern lässt es sich nach dem Erstellen nicht.'
 const ZONE_NOTE = 'Du gibst die Zeiten in deiner Zeitzone ein. Die Umfrage und der Kalender zeigen sie in deutscher Zeit.'
 const TOO_CLOSE = 'Das Ende muss mindestens 2 Minuten vor dem ersten Termin liegen.'
@@ -341,7 +341,7 @@ describe('create a date poll: the form', () => {
 
     expect(screen.getByRole('group', { name: 'What should happen with the result?' })).toBeInTheDocument()
     expect(box('Title of the event')).toBeInTheDocument()
-    expect(text()).toContain('Everyone who is signed in sees the title, place and time in the calendar, guests too.')
+    expect(text()).toContain('Everyone who is signed in sees the title, place and time in the calendar, guests too; for a committee that is not public, only its members and the administrators do.')
     expect(text()).toContain('as an event of Finanzausschuss')
     expect(text()).toContain('Nobody confirms it again')
   })

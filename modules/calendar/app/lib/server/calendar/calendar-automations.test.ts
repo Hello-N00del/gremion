@@ -48,6 +48,26 @@ describe('createHeliosCalendarEvents', () => {
     vi.clearAllMocks()
   })
 
+  // Everybody signed in sees a date of this source (event-visibility.ts); the public mark would also put it into the shared CalDAV calendar.
+  it('names the election as the source of every date of a committee and marks none as public', async () => {
+    await createHeliosCalendarEvents({
+      electionId: '11111111-1111-1111-1111-111111111111',
+      name: 'Vorstandswahl',
+      committeeId: '22222222-2222-2222-2222-222222222222',
+      nominationDeadline: new Date('2026-06-01T00:00:00Z'),
+      votingStartsAt: new Date('2026-06-10T00:00:00Z'),
+      votingEndsAt: new Date('2026-06-17T00:00:00Z'),
+      resultsAt: new Date('2026-06-18T00:00:00Z'),
+      createdBy: 'user-1',
+    })
+    const made = vi.mocked(createEvent).mock.calls.map(([event]) => event)
+    expect(made).toHaveLength(4)
+    for (const event of made) {
+      expect(event).toMatchObject({ source: 'helios', committeeIds: ['22222222-2222-2222-2222-222222222222'] })
+      expect(event.isPublic ?? false).toBe(false)
+    }
+  })
+
   it('creates one event per provided date and clears any previous entries', async () => {
     await createHeliosCalendarEvents({
       electionId: '11111111-1111-1111-1111-111111111111',

@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=README.md sha256=687a1e0636dfa59efb3ca591b93dee05d0b63e953e62c2a08ab82e733eb7ce58 -->
+<!-- i18n-sync: source=README.md sha256=21f74402d08da6f3f3902f81e5432bd0d3ef8559efa8c4f23c337e28a444cd5d -->
 [English](./README.md) | **Deutsch**
 
 # elections
@@ -9,6 +9,9 @@ führt keine satzungsgemäße Wahl durch; darauf weist ein dauerhafter Hinweis a
 `/elections`-Seite hin. Status: **unterstützt** ([docs/modules.de.md](../../docs/modules.de.md)).
 Es besteht aus einer App-Hälfte und einer kleinen Bibliothek; es gibt keinen Leaf-Service und
 kein Dockerfile.
+Das Formular für eine neue Wahl kann Beginn und Ende in den Gremiumskalender eintragen; Titel und Zeiten
+dieser Einträge sehen alle Angemeldeten, auch Gäste, auch bei einem nicht öffentlichen Gremium
+([wer einen Termin sieht](../calendar/README.de.md#wer-einen-termin-sieht)).
 
 | | |
 |---|---|

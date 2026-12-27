@@ -109,7 +109,7 @@
   {/if}
 
   {#if rows.length}
-    <p class="muted">Jedes Gremium unter dem obersten beginnt „Nicht öffentlich“. Füllt „Wie bei Mandant X“ die Liste, bleibt, was dort beim Anlegen gewählt war; eine selbst eingegebene Liste übernimmt davon nichts. Auch von einem nicht öffentlichen Gremium sehen alle angemeldeten Personen den Namen und die Termine im Kalender.</p>
+    <p class="muted">Jedes Gremium unter dem obersten beginnt „Nicht öffentlich“. Füllt „Wie bei Mandant X“ die Liste, bleibt, was dort beim Anlegen gewählt war; eine selbst eingegebene Liste übernimmt davon nichts. Auch von einem nicht öffentlichen Gremium sehen alle angemeldeten Personen den Namen; seine Termine im Kalender sehen nur seine Mitglieder und die Administratoren, außer den Terminen, die eine Wahl einträgt.</p>
     <p class="muted">Ämter: ein Titel je Zeile, keine Namen von Personen. Ämter beginnen ohne Rechte; Rechte werden später in der App vergeben. Ein Zeichen wie „-“, „•“ oder „&amp;“ mit Leerzeichen dahinter am Zeilenanfang gilt als Aufzählungszeichen und fällt weg. Chat-Räume und Dateiordner gibt es nur mit den Modulen Chat und Dateien oben; sie entstehen erst, wenn auf dem Host „gremion-services wire“ für den Mandanten gelaufen ist.</p>
     {#if rows.length > 1}
       <div class="all">

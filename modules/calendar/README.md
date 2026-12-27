@@ -25,6 +25,32 @@ audit log over HTTP from a transactional outbox. Status: **supported** ([docs/mo
 | `scripts/` | `build-migration-manifest.mjs` (runs as `prebuild`), `backfill.ts`, a one-shot copy of calendar rows from a kernel tenant database into the tenant's lifecycle database (verify-only mode available), and `move-to-lifecycle-db.mjs`, the operator script that moves an earlier `calendar_<slug>` database into the lifecycle database. |
 | `test/` | Leaf unit and integration tests. |
 
+## Who sees a date
+
+A signed-in person sees an event when one of these holds: it names no committee; at least one of its
+committees is open to all members (guests see these dates too), has the person on its roster, or the
+person is a council or IT administrator; the event is marked public (`isPublic`, which puts it into the
+shared calendar); an election entered it (`source` is `helios`); or the person made it. So the dates of a
+committee that is not public are seen by its roster and the administrators, except the dates an election
+enters: everybody signed in sees those, guests too, because people outside the committee may be entitled
+to vote. Only the election automation sets that source, and such a date is read-only and not marked public.
+A date of the type "Wahl" that a person enters by hand follows the committee's rule. An event of an open
+and a closed committee is shown to everybody signed in. The app applies this on every way an event leaves it
+([`event-visibility.ts`](./app/lib/server/calendar/event-visibility.ts)): the event API, the invite page
+and its `.ics`, the dashboard, the command palette and the handover section. The leaf service answers the
+app, not people, and does not filter. A handover section is refused as a whole to an actor who may not
+see the dates of one of its units; a committee that no longer exists is no reason to refuse it. Only events marked public are pushed to CalDAV. The event form has no control for that mark;
+it is set over the API, by a member of one of the event's committees or an administrator.
+
+A failed look-up never shows more. When the committees cannot be read, every committee counts as not
+public; when the memberships cannot be read, the person counts as on no roster. For an event left out for
+that reason the event API and the invite page answer "try again" (503), not "not found". The event list,
+the calendar page and the dashboard say that dates may be missing whenever a look-up fails, whatever the
+period shown holds; they do not say it to an administrator, who needs no look-up. The dashboard also says
+it when the calendar cannot be read at all; a calendar that is switched off shows nothing there. When the
+memberships cannot be read, changing or deleting an event answers 503 too, except for administrators and
+for a date an election entered, which answers "read-only" as always.
+
 ## Routes and API surface
 
 Kernel app (`app/routes/`):
@@ -45,7 +71,7 @@ Kernel app (`app/routes/`):
 **Dates from published minutes.** Publishing a protocol writes nothing to the calendar. Its page
 offers the dates found in the text and the due dates of open tasks, to a council admin or a voting
 member of the body. Only the dates that person confirms are written, with the title and place they
-leave; times are read as Europe/Berlin. Calendar entries are visible to everyone who is signed in.
+leave; times are read as Europe/Berlin. The entries are dates of the body ([who sees a date](#who-sees-a-date)).
 Before writing, the app looks each date up and skips one that is already there. This is a check in
 the app, not a unique constraint in the database. Existing events are not changed. The earliest 50
 dates are offered, and the page says when there are more.
