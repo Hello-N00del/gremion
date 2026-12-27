@@ -958,15 +958,17 @@ _cd_commit_signin() {
     printf '%s\n' "${word:-not_looked}"
 }
 
-# cd_commit_prune - the clean-up (_cd_commit_clean) between two looks at the sign-in page: a
-# page that answered before it and does not after it, also not at one more look after a short
-# wait (one missed answer is no finding), is an ALERT (history, data/cd/ALERT, so `status` and
-# the watchdog's mail). The release is committed: never a rollback. No host, realm or address is
-# written.
+# cd_commit_prune - the clean-up (_cd_commit_clean) between two looks at the sign-in page, the
+# second one after a short wait: a page that answered before it and does not after it, also not
+# at one more look (one missed answer is no finding), is an ALERT (history, data/cd/ALERT, so
+# `status` and the watchdog's mail). The release is committed: never a rollback. No host, realm
+# or address is written.
 cd_commit_prune() {
     local before after rc=0
     before="$(_cd_commit_signin)"
     _cd_commit_clean || rc=$?
+    # the sign-in service answers from memory for five seconds after its folder is gone
+    if [[ "$before" == ok ]]; then cd_sleep "$_CD_COMMIT_POLL_S"; fi
     after="$(_cd_commit_signin)"
     if [[ "$before" == ok && "$after" != ok ]]; then
         cd_sleep "$_CD_COMMIT_POLL_S"

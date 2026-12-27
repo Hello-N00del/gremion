@@ -1754,6 +1754,18 @@ signin_events() { grep -c '"event":"signin_' "${GREMION_ROOT}/data/cd/history.js
     [ "$(wc -l < "$DK/seen")" -eq 2 ]
 }
 
+# Measured with the real sign-in service: it goes on answering 200 from memory for five seconds after
+# the folder of its pages is gone, so a look taken at once sees nothing.
+@test "prune: the look after the clean-up waits until the sign-in service no longer answers from memory" {
+    seed_prune
+    looks_run ok ok
+    [ "$(cat "$DK/seen")" = $'there\ngone' ]
+    [ "$(($(sed -n 2p "$DK/at") - $(sed -n 1p "$DK/at")))" -ge 10 ]
+    # nothing to compare with: no wait
+    looks_run http_500 http_500
+    [ "$(($(sed -n 2p "$DK/at") - $(sed -n 1p "$DK/at")))" -lt 10 ]
+}
+
 @test "prune: a page that cannot be looked at after a good look before is an ALERT too" {
     seed_prune
     looks_run ok not_looked not_looked

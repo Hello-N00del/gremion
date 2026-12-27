@@ -218,9 +218,10 @@ container holds it:
   `"no"`) holds nothing back.
 
 **The sign-in page.** Before and after the clean-up the program asks, through the edge, for the
-authorization page of the realm of the probe host: 200 with a form. When the page was good before
-and is not good after, it asks once more after a short wait, and that answer counts. The probe
-host has to be the customer's sign-in host, the host of its realm router.
+authorization page of the realm of the probe host: 200 with a form. The look after it waits
+fifteen seconds, because the sign-in service answers from memory for a few seconds. When the page
+was good before and is not good after, it asks once more after the same wait, and that answer
+counts. The probe host has to be the customer's sign-in host, the host of its realm router.
 
 | history event | means |
 |---|---|
