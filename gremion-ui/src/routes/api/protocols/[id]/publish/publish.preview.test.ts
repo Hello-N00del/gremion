@@ -11,7 +11,7 @@ vi.mock('$lib/server/config', async (orig) => ({
 const h = vi.hoisted(() => ({
   getProtocol: vi.fn(), listResolutions: vi.fn(), updateProtocol: vi.fn(), setStatus: vi.fn(),
   assignGlobalNrs: vi.fn(), recordAdoptions: vi.fn(), getOrgUnit: vi.fn(), quorum: vi.fn(), begin: vi.fn(),
-  convert: vi.fn(), convertPdf: vi.fn(),
+  convert: vi.fn(), convertPdf: vi.fn(), internal: vi.fn(), internalDigest: vi.fn(),
   port: { downloadDraft: vi.fn(), publishFile: vi.fn(), uploadPublishedPdf: vi.fn(), restoreDraftFile: vi.fn() },
 }))
 vi.mock('$lib/server/protocols/protocol-db', () => ({
@@ -21,6 +21,7 @@ vi.mock('$lib/server/protocols/protocol-db', () => ({
 }))
 vi.mock('$lib/server/governance/org-units-db', () => ({ getOrgUnit: h.getOrgUnit }))
 vi.mock('$lib/server/governance/quorum', () => ({ getQuorumContext: h.quorum }))
+vi.mock('$lib/server/protocols/protocol-internal-db', () => ({ readInternalPart: h.internal, internalPartDigest: h.internalDigest }))
 vi.mock('$lib/server/documents/collabora-convert', () => ({ convertOdtToHtml: h.convert, convertOdtToPdf: h.convertPdf }))
 vi.mock('$lib/server/db', () => ({
   getDb: () => ({ begin: async (cb: (tx: unknown) => unknown) => { h.begin(); return cb({ __tx: true }) } }),
@@ -70,7 +71,9 @@ function expectNothingPublished() {
 beforeEach(() => {
   _resetRuntimeRegistryForTests()
   for (const f of [h.getProtocol, h.listResolutions, h.updateProtocol, h.setStatus, h.assignGlobalNrs, h.recordAdoptions,
-    h.getOrgUnit, h.quorum, h.begin, h.convert, h.convertPdf, ...Object.values(h.port)]) f.mockReset()
+    h.getOrgUnit, h.quorum, h.begin, h.convert, h.convertPdf, h.internal, h.internalDigest, ...Object.values(h.port)]) f.mockReset()
+  h.internal.mockResolvedValue(null)
+  h.internalDigest.mockResolvedValue(null)
   h.getProtocol.mockResolvedValue(submitted)
   h.listResolutions.mockResolvedValue([resolution])
   h.getOrgUnit.mockResolvedValue(body)
@@ -236,5 +239,66 @@ describe('publish of the cleaned document', () => {
 
     expect((await publishWith(hash)).status).toBe(200)
     expect((h.updateProtocol.mock.calls[0][1] as { bodyHtml: string }).bodyHtml).toBe('<p>LAMPEA</p>')
+  })
+})
+
+describe('publish and the internal part', () => {
+  const MARKER = 'QUITTENBROT'
+
+  it('needs a new preview when the internal part changed, as after withdraw and resubmit', async () => {
+    h.internalDigest.mockResolvedValue('digest-1')
+    const preview = await previewOf()
+    h.internalDigest.mockResolvedValue('digest-2')
+
+    await expect(publishWith(preview.hash)).rejects.toMatchObject({ status: 409, body: { message: OUTDATED } })
+    expectNothingPublished()
+  })
+
+  it('compares it again on the transaction, which is rolled back when it changed there', async () => {
+    h.internalDigest.mockResolvedValue('digest-1')
+    const preview = await previewOf()
+    h.internalDigest.mockImplementation(async (_id: string, tx?: unknown) => (tx ? 'digest-2' : 'digest-1'))
+
+    await expect(publishWith(preview.hash)).rejects.toMatchObject({ status: 409 })
+    expect(h.begin).toHaveBeenCalled()
+    expect(h.internalDigest).toHaveBeenLastCalledWith(ID, { __tx: true })
+    expect(h.setStatus).not.toHaveBeenCalled()
+    expect(h.port.restoreDraftFile).toHaveBeenCalled()
+  })
+
+  it('puts none of it into the text, the PDF, the answer or the adoption record, and never reads it', async () => {
+    h.internal.mockResolvedValue(MARKER)
+    h.internalDigest.mockResolvedValue('digest-1')
+    const preview = await previewOf()
+    h.internal.mockClear()
+
+    const response = await publishWith(preview.hash)
+
+    expect(response.status).toBe(200)
+    expect(await response.text()).not.toContain(MARKER)
+    expect(h.internal).not.toHaveBeenCalled()
+    const written = [h.updateProtocol, h.setStatus, h.assignGlobalNrs, h.recordAdoptions, h.port.publishFile, h.port.uploadPublishedPdf]
+    expect(JSON.stringify(written.map((f) => f.mock.calls))).not.toContain(MARKER)
+    expect(String(h.port.uploadPublishedPdf.mock.calls[0][1])).not.toContain(MARKER)
+  })
+
+  it('publishes nothing while its digest cannot be read', async () => {
+    const preview = await previewOf()
+    h.internalDigest.mockRejectedValue(new Error('unreachable'))
+
+    await expect(publishWith(preview.hash)).rejects.toThrow('unreachable')
+    expectNothingPublished()
+  })
+
+  it('moves the document back when the digest cannot be read on the transaction', async () => {
+    const preview = await previewOf()
+    h.internalDigest.mockImplementation(async (_id: string, tx?: unknown) => {
+      if (tx) throw new Error('unreachable')
+      return null
+    })
+
+    await expect(publishWith(preview.hash)).rejects.toThrow('unreachable')
+    expect(h.setStatus).not.toHaveBeenCalled()
+    expect(h.port.restoreDraftFile).toHaveBeenCalled()
   })
 })

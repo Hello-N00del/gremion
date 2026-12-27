@@ -63,7 +63,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 const HERE = dirname(fileURLToPath(import.meta.url))
 const REPO = join(HERE, '..', '..', '..', '..')
 
-function args() {
+export function args() {
   const [verb, ...rest] = process.argv.slice(2)
   const o = { verb }
   for (let i = 0; i < rest.length; i += 2) {
@@ -74,12 +74,12 @@ function args() {
   }
   return o
 }
-const need = (o, k) => {
+export const need = (o, k) => {
   if (!o[k]) throw new Error(`--${k} is required`)
   return o[k]
 }
-const readSecret = (f) => readFileSync(f, 'utf8').trim()
-function writePrivate(f, text) {
+export const readSecret = (f) => readFileSync(f, 'utf8').trim()
+export function writePrivate(f, text) {
   writeFileSync(f, text, { mode: 0o600 })
   try {
     chmodSync(f, 0o600)
@@ -295,7 +295,7 @@ export class Browser {
   }
 }
 
-function browserFrom(o) {
+export function browserFrom(o) {
   const map = new Map()
   for (const pair of (o.resolve ?? '').split(',').filter(Boolean)) {
     const i = pair.indexOf('=')
@@ -325,7 +325,7 @@ const visibleText = (html) => decodeHtml(html.replace(/<(script|style)[\s\S]*?<\
  * CONFIGURE_TOTP (secret kept at once), OTP, the profile (VERIFY_PROFILE);
  * a form-less page with a login-actions link ("proceed") is followed once.
  */
-async function drive(b, page, o) {
+export async function drive(b, page, o) {
   const kinds = []
   let lastKind = null
   let totpSecret = o.totpSecret ?? null
@@ -403,7 +403,7 @@ async function drive(b, page, o) {
 }
 
 /** The TOTP secret file's content and when it was written (its enrolment). */
-function totpIn(file) {
+export function totpIn(file) {
   if (!file) return { secret: null, usedAt: null }
   return { secret: readSecret(file), usedAt: statSync(file).mtimeMs }
 }
@@ -471,6 +471,43 @@ async function activate(o) {
 
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
+/**
+ * The start of gremion-ui's own sign-in, as the login page runs it: the authorization URL the app sends the browser to.
+ * `query` are the authorization parameters a page adds to the sign-in POST (the step-up page: acr_values, max_age).
+ */
+export async function appAuthorizeUrl(b, app, query = '') {
+  // gremion-ui: an anonymous GET / goes into its sign-in page ...
+  const first = await b.request(`${app.origin}/`)
+  const into = first.headers.get('location')
+  if (![302, 303, 307].includes(first.status) || !into || !/^\/auth\/login$/.test(new URL(into, app.origin).pathname)) {
+    throw new Error(`anonymous GET / answered ${first.status} ${into ?? ''}, not a redirect into /auth/login`)
+  }
+  // ... whose script calls Auth.js: the CSRF token, then the sign-in POST. gremion-ui runs Auth.js
+  // with its own CSRF check disabled (csrfOriginGuard checks Origin instead); Auth.js then serves no
+  // /auth/csrf at all (404), and the POST carries no token, only the Origin every browser sends (#50).
+  const csrf = await b.request(`${app.origin}/auth/csrf`)
+  const form = { callbackUrl: `${app.origin}/` }
+  if (csrf.status !== 404) {
+    const text = await csrf.text()
+    let token
+    try {
+      token = JSON.parse(text).csrfToken
+    } catch {
+      throw new Error(`GET /auth/csrf answered ${csrf.status} with a non-JSON body: ${text.slice(0, 80)}`)
+    }
+    if (!token) throw new Error(`GET /auth/csrf answered ${csrf.status} with no csrfToken`)
+    form.csrfToken = token
+  }
+  const post = await b.request(`${app.origin}/auth/signin/keycloak${query}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded', origin: app.origin },
+    body: new URLSearchParams(form),
+  })
+  const loc = post.headers.get('location')
+  if (post.status !== 302 || !loc) throw new Error(`POST /auth/signin/keycloak answered ${post.status}, not 302`)
+  return new URL(loc, app.origin).toString()
+}
+
 async function signin(o) {
   const app = new URL(need(o, 'app'))
   const realmUrl = need(o, 'realm-url').replace(/\/$/, '')
@@ -485,36 +522,7 @@ async function signin(o) {
   if (o['authorize-url']) {
     authorize = o['authorize-url'] // REHEARSAL: Keycloak's half only
   } else {
-    // gremion-ui: an anonymous GET / goes into its sign-in page ...
-    const first = await b.request(`${app.origin}/`)
-    const into = first.headers.get('location')
-    if (![302, 303, 307].includes(first.status) || !into || !/^\/auth\/login$/.test(new URL(into, app.origin).pathname)) {
-      throw new Error(`anonymous GET / answered ${first.status} ${into ?? ''}, not a redirect into /auth/login`)
-    }
-    // ... whose script calls Auth.js: the CSRF token, then the sign-in POST. gremion-ui runs Auth.js
-    // with its own CSRF check disabled (csrfOriginGuard checks Origin instead); Auth.js then serves no
-    // /auth/csrf at all (404), and the POST carries no token, only the Origin every browser sends (#50).
-    const csrf = await b.request(`${app.origin}/auth/csrf`)
-    const form = { callbackUrl: `${app.origin}/` }
-    if (csrf.status !== 404) {
-      const text = await csrf.text()
-      let token
-      try {
-        token = JSON.parse(text).csrfToken
-      } catch {
-        throw new Error(`GET /auth/csrf answered ${csrf.status} with a non-JSON body: ${text.slice(0, 80)}`)
-      }
-      if (!token) throw new Error(`GET /auth/csrf answered ${csrf.status} with no csrfToken`)
-      form.csrfToken = token
-    }
-    const post = await b.request(`${app.origin}/auth/signin/keycloak`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/x-www-form-urlencoded', origin: app.origin },
-      body: new URLSearchParams(form),
-    })
-    const loc = post.headers.get('location')
-    if (post.status !== 302 || !loc) throw new Error(`POST /auth/signin/keycloak answered ${post.status}, not 302`)
-    authorize = new URL(loc, app.origin).toString()
+    authorize = await appAuthorizeUrl(b, app)
   }
   // Q16: the authorization request goes to the customer's realm ON ITS HOST.
   const az = new URL(authorize)

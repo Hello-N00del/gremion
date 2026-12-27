@@ -143,6 +143,15 @@
 #                    without a tree, hold their first body alone
 #   customer-structure-rerun   the same request on the live customer: nothing changes, and the outcome says
 #                    that it has been live
+#   customer-kernel-token  scratch only, after customer-create-check: a SIGNED-IN request through the kernel API
+#                    for proof-x. Its first council administrator signs in at the customer's realm through the
+#                    edge with the client gremion-ui (fixtures/customer-provision/kernel-token.mjs): with the
+#                    password and second factor customer-admins left, else with a password set by the admin API
+#                    and the second factor enrolled at the first sign-in. From inside the app container
+#                    (kernel-call.mjs): a read; startMembership; issueAuthzGrant, refused for the step-up at loa1
+#                    and done at loa2; each write read back from the customer's database; a changed signature and
+#                    the token on proof-y's host are 401. Then the app's own POST /api/members/invite with that
+#                    person's session, and no 'identity provider unavailable' line in kernel-api's log
 #   customer-after   TRD-440: the container set and the services unchanged
 #
 # ADMINS REHEARSAL (scratch, plain `docker run` only; no pooled stack): the
@@ -1891,6 +1900,163 @@ phase_customer_structure_rerun() {
     else bad "customer-structure-rerun: the structure step answered ${answer:-nothing}"; fi
 }
 
+# ── a signed-in request through the kernel API ─────────────────────────────
+kt() { node "$ROOT_H/test/host/fixtures/customer-provision/kernel-token.mjs" "$@"; }
+# kt_call <app container> <host> <token file> <method> <path> [json body] -- one kernel API request from inside
+# that container, with its own address and proxy secret; the token goes on stdin. Prints {status, type, id}.
+kt_call() {
+    MSYS_NO_PATHCONV=1 jq -cn --arg host "$2" --rawfile token "$(host_path "$3")" --arg method "$4" --arg path "$5" --argjson body "${6:-null}" \
+        '{host: $host, token: ($token | sub("\\s+$"; "")), method: $method, path: $path, body: $body}' \
+        | docker exec -i "$1" node --input-type=module -e "$(cat "$ROOT/test/host/fixtures/customer-provision/kernel-call.mjs")" \
+        | tr -d '\r'
+}
+# kt_field <json> <jq path> -- one field of a helper's answer, "" when there is none
+kt_field() { jq -r "$2 // empty" 2>/dev/null <<< "$1" | tr -d '\r' || true; }
+kt_judge_answer() { # <label> <answer> <status> [problem type] -- exactly that status (and type)
+    local st type
+    st="$(kt_field "$2" .status)"; type="$(kt_field "$2" .type)"
+    if [[ "$st" == "$3" && "$type" == "${4:-$type}" ]]; then ok "$1: ${st}${type:+ ${type}}"
+    else bad "$1: answered ${st:-nothing}${type:+ ${type}}, want ${3}${4:+ ${4}}"; fi
+}
+kt_judge_token() { # <label> <claims> <level> <issuer>
+    if [[ -n "$2" ]] && jq -e --arg acr "$3" --arg iss "$4" \
+        '.acr == $acr and .iss == $iss and .azp == "gremion-ui" and ((.aud // []) | index("gremion-kernel-api") != null) and ($acr != "loa2" or .authTime == true)' >/dev/null 2>&1 <<< "$2"; then
+        ok "$1: a ${3} token of gremion-ui from ${4}, audience gremion-kernel-api"
+    else bad "$1: want a ${3} token of gremion-ui from ${4} for gremion-kernel-api (at loa2 with auth_time), got ${2:-none}"; fi
+}
+kt_judge_rows() { # <label> <rows counted in the customer's database> <rows wanted>
+    if [[ "$2" == "$3" ]]; then ok "$1: ${2} row(s) in the customer's database"
+    else bad "$1: ${2:-an unread number of} row(s) in the customer's database, want ${3}"; fi
+}
+kt_judge_invite() { # <label> <answer of kernel-token.mjs invite> -- 2xx, the person placed, the right given, the mail out
+    if [[ -n "$2" ]] && jq -e '(.status == 200 or .status == 201) and .steps.placement == "ok" and .steps.roles == "ok" and .steps.mail == "ok"' >/dev/null 2>&1 <<< "$2"; then
+        ok "$1: $(kt_field "$2" .status), placed, made committee admin and mailed (result $(kt_field "$2" .result))"
+    else bad "$1: ${2:-no answer}"; fi
+}
+kt_judge_logs() { # <label> <the kernel API's log> -- no outage of the identity provider, and it is the log the requests wrote to
+    local n
+    n="$(grep -c 'identity provider unavailable' <<< "$2")" || true
+    if (( n > 0 )); then bad "$1: ${n} line(s) say identity provider unavailable, the first: $(grep -m1 'identity provider unavailable' <<< "$2" | cut -c1-300)"
+    elif ! grep -q 'token refused' <<< "$2"; then bad "$1: no 'token refused' line, so this is not the log the refused tokens reached"
+    else ok "$1: no 'identity provider unavailable' line, and the refused tokens are in it"; fi
+}
+kt_realm_user() { # <email> -- the id of that account in proof-x's realm
+    skc get users -r "$X" -q "email=$1" -q exact=true --fields id | jq -r '.[0].id // empty' | tr -d '\r'
+}
+# kt_prepare_admin <realm user id> <password file> <totp file> -- where customer-admins left no sign-in: a
+# password by the admin API (the body on stdin, never an argument) and the second factor as the open action,
+# which the first sign-in enrols as a browser does.
+kt_prepare_admin() {
+    local cid; cid="$(svc state keycloak)"
+    rm -f "$3"
+    printf 'Admin-%s-%s\n' "$(gen)" "Aa1!" | secret_file "$(basename "$2")"
+    skc get "realms/$X" --fields realm >/dev/null || return 1 # signs kcadm in
+    MSYS_NO_PATHCONV=1 jq -cn --rawfile p "$(host_path "$2")" '{type: "password", temporary: false, value: ($p | sub("\\s+$"; ""))}' \
+        | docker exec -i "$cid" /opt/keycloak/bin/kcadm.sh update "users/$1/reset-password" -r "$X" -n -f - >/dev/null || return 1
+    skc update "users/$1" -r "$X" -s 'requiredActions=["CONFIGURE_TOTP"]' -s emailVerified=true >/dev/null
+}
+kt_person() { # <kernel database> <realm user id> -- the active person of that account
+    q "$1" "SELECT person_id FROM idt.person WHERE idp_subject = '$2' AND account_state = 'active'"
+}
+
+phase_customer_kernel_token() {
+    need_pooled no-operator # no gremion-tenant call: the signed-in person is the only actor
+    [[ -n "$(scratch_stack)" ]] || die "customer-kernel-token signs a person in and writes: a scratch pooled stack only"
+    mkdir -p "$OUT/secrets" "$OUT/ledger"; chmod 700 "$OUT/secrets" 2>/dev/null || true
+    local P="customer-kernel-token" id db host other_host realm_url port colour app kapi uid uid_it pw totp cui level out low tok ans
+    local body unit app_unit self other row mid grant_body grants email
+    id="$(customer_id "$X")" || id=""
+    [[ -n "$id" ]] || { bad "${P}: no control row for ${X}"; return; }
+    db="t_${id//-/}__kernel"
+    host="$(host_of "$X")"; other_host="$(host_of "$Y")"; realm_url="https://${host}/auth/realms/${X}"
+    port="$(penv EDGE_HTTPS_PORT)"; port="${port:-443}"
+    local -a web=(--app "https://${host}" --realm-url "$realm_url" --resolve "${host}=https://127.0.0.1:${port}")
+    scratch_tls && web+=(--insecure yes)
+    colour="$(tr -d '\r\n' < "$(croot)/runtime/active-colour")"
+    app="$(svc "app-${colour}" gremion-ui)"; kapi="$(svc "app-${colour}" kernel-api)"
+    [[ -n "$app" && -n "$kapi" ]] || { bad "${P}: no running gremion-ui and kernel-api of app-${colour}"; return; }
+
+    # 1. the person and a real token, at both levels
+    uid="$(kt_realm_user "$(admin_addr "$X" rat)")" || uid=""
+    uid_it="$(kt_realm_user "$(admin_addr "$X" it)")" || uid_it=""
+    [[ "$uid" =~ $UUID_RE && "$uid_it" =~ $UUID_RE ]] || { bad "${P}: the two administrators of ${X} have no account in its realm"; return; }
+    pw="$OUT/secrets/admin-rat-pw"; totp="$OUT/secrets/admin-rat-totp"
+    if [[ ! -s "$pw" || ! -s "$totp" ]]; then
+        info "${P}: customer-admins left no sign-in: a password by the admin API, the second factor enrolled at the first sign-in"
+        kt_prepare_admin "$uid" "$pw" "$totp" || { bad "${P}: the administrator's account could not be prepared"; return; }
+    fi
+    cui="$(skc get clients -r "$X" -q clientId=gremion-ui --fields id | jq -r '.[0].id // empty' | tr -d '\r')" || cui=""
+    [[ -n "$cui" ]] || { bad "${P}: realm ${X} has no client gremion-ui"; return; }
+    skc get "clients/${cui}/client-secret" -r "$X" | jq -r '.value // empty' | tr -d '\r' | secret_file ui-client-secret || true
+    [[ -s "$OUT/secrets/ui-client-secret" ]] || { bad "${P}: the client secret of gremion-ui could not be read"; return; }
+    web+=(--user "$(admin_addr "$X" rat)" --password-file "$(host_path "$pw")" --totp-secret-file "$(host_path "$totp")")
+    for level in loa1 loa2; do
+        rm -f "$OUT/secrets/kt-${level}"
+        out="$(kt token "${web[@]}" --client-secret-file "$(host_path "$OUT/secrets/ui-client-secret")" --acr "$level" \
+            --token-out "$(host_path "$OUT/secrets/kt-${level}")" 2> "$OUT/ledger/kernel-token-${level}.err")" \
+            || { tail -n 3 "$OUT/ledger/kernel-token-${level}.err" >&2; out=""; }
+        printf '%s %s %s\n' "$(now)" "$level" "${out:-none}" | ledger kernel-token.log
+        kt_judge_token "${P}: a sign-in asking for ${level}" "$out" "$level" "$realm_url"
+    done
+    low="$OUT/secrets/kt-loa1"; tok="$OUT/secrets/kt-loa2"
+    [[ -s "$low" && -s "$tok" ]] || return 0
+
+    # 2. a read that needs a person, from inside the app container
+    ans="$(kt_call "$app" "$host" "$tok" GET /healthz)" || ans=""
+    kt_judge_answer "${P}: the app container reaches kernel-api (GET /healthz)" "$ans" 200
+    ans="$(kt_call "$app" "$host" "$tok" GET /api/v1/persons/me/preference)" || ans=""
+    kt_judge_answer "${P}: a read as the signed-in person (GET persons/me/preference)" "$ans" 200
+
+    # 3. the writes: the administrator placed, a right given to the other first administrator
+    row="$(q "$db" "SELECT u.body_id, u.org_unit_id, u.app_unit_id FROM idt.org_unit u JOIN idt.body b ON b.body_id = u.body_id WHERE u.state = 'active' AND u.app_unit_id IS NOT NULL AND b.kind_key <> 'verwaltung' ORDER BY u.org_unit_id LIMIT 1")" || row=""
+    IFS='|' read -r body unit app_unit <<< "$row"
+    self="$(kt_person "$db" "$uid")" || self=""
+    other="$(kt_person "$db" "$uid_it")" || other=""
+    [[ -n "$body" && -n "$unit" && -n "$app_unit" && -n "$self" && -n "$other" ]] \
+        || { bad "${P}: no committee, or no active person for one of the administrators (committee '${row}', persons '${self}' '${other}')"; return; }
+    # nobody places or grants themselves, except as a non-voting helper
+    ans="$(kt_call "$app" "$host" "$tok" POST "/api/v1/bodies/${body}/memberships" \
+        "$(jq -cn --arg p "$self" --arg u "$unit" --arg d "$(date -u +%F)" '{personId: $p, orgUnitId: $u, participationKind: "non_voting_helper", voting: false, validFrom: $d}')")" || ans=""
+    kt_judge_answer "${P}: startMembership (the administrator, non-voting, in the first committee)" "$ans" 201
+    mid="$(kt_field "$ans" .id)"
+    out="$(q "$db" "SELECT count(*) FROM idt.membership WHERE membership_id::text = '${mid}' AND person_id = '${self}' AND org_unit_id = '${unit}'")" || out=""
+    kt_judge_rows "${P}: the membership" "$out" 1
+    grant_body="$(jq -cn --arg b "$body" --arg p "$other" --arg u "$unit" '{bodyId: $b, subjectPersonId: $p, grantKind: "role", key: "body_admin", granterRole: "council_admin", resource: {kind: "org_unit", id: $u}}')"
+    grants="SELECT count(*) FROM idt.authz_grant WHERE subject_person_id = '${other}' AND role_key = 'body_admin' AND resource_id = '${unit}' AND state IN ('scheduled', 'active')"
+    ans="$(kt_call "$app" "$host" "$low" POST /api/v1/authz/grants "$grant_body")" || ans=""
+    kt_judge_answer "${P}: issueAuthzGrant without the level is the step-up refusal" "$ans" 401 insufficient-user-authentication
+    out="$(q "$db" "$grants")" || out=""
+    kt_judge_rows "${P}: the refused grant wrote nothing" "$out" 0
+    ans="$(kt_call "$app" "$host" "$tok" POST /api/v1/authz/grants "$grant_body")" || ans=""
+    kt_judge_answer "${P}: issueAuthzGrant with the level (committee admin to the other administrator)" "$ans" 201
+    out="$(q "$db" "$grants")" || out=""
+    kt_judge_rows "${P}: the grant" "$out" 1
+
+    # 5. refusals are refusals, never an outage
+    # without a changed token there is nothing to judge: an empty one is refused too, before any signature check
+    rm -f "$OUT/secrets/kt-bad"
+    if kt tamper --in "$(host_path "$tok")" --out "$(host_path "$OUT/secrets/kt-bad")"; then
+        ans="$(kt_call "$app" "$host" "$OUT/secrets/kt-bad" GET /api/v1/persons/me/preference)" || ans=""
+        kt_judge_answer "${P}: a changed signature is refused" "$ans" 401 unauthorized
+    else bad "${P}: the token could not be changed"; fi
+    ans="$(kt_call "$app" "$other_host" "$tok" GET /api/v1/persons/me/preference)" || ans=""
+    kt_judge_answer "${P}: a token of ${X}'s realm on ${Y}'s host is refused" "$ans" 401 unauthorized
+
+    # 4. the app's own route, as the person presses it: a session, not a token
+    email="$(admin_addr "$X" invited)"
+    jq -cn --arg e "$email" --arg u "$app_unit" '{firstName: "Proof", lastName: "Invited", email: $e, language: "de", unitId: $u, standing: "non_voting", admin: true}' > "$OUT/ledger/kernel-invite.json"
+    ans="$(kt invite "${web[@]}" --body-file "$(host_path "$OUT/ledger/kernel-invite.json")" 2> "$OUT/ledger/kernel-invite.err")" \
+        || { tail -n 3 "$OUT/ledger/kernel-invite.err" >&2; ans=""; }
+    kt_judge_invite "${P}: POST /api/members/invite, signed in through the app" "$ans"
+    out="$(q "$db" "SELECT count(*) FROM idt.membership m JOIN idt.person p ON p.person_id = m.person_id WHERE lower(p.email) = lower('${email}') AND m.org_unit_id = '${unit}'")" || out=""
+    kt_judge_rows "${P}: the invited person's membership" "$out" 1
+    out="$(q "$db" "SELECT count(*) FROM idt.authz_grant g JOIN idt.person p ON p.person_id = g.subject_person_id WHERE lower(p.email) = lower('${email}') AND g.role_key = 'body_admin' AND g.resource_id = '${unit}'")" || out=""
+    kt_judge_rows "${P}: the invited person's committee admin right" "$out" 1
+
+    # 6. the log of every request above
+    kt_judge_logs "${P}: kernel-api's log" "$(docker logs "$kapi" 2>&1)"
+}
+
 phase_customer_after() {
     need_pooled
     trd440 > "$OUT/ledger/trd440-after.txt"
@@ -1925,6 +2091,7 @@ run_phase() {
         customer-structure-repeat) phase_customer_structure_repeat ;;
         customer-structure-check) phase_customer_structure_check ;;
         customer-structure-rerun) phase_customer_structure_rerun ;;
+        customer-kernel-token) phase_customer_kernel_token ;;
         customer-after) phase_customer_after ;;
         rehearsal-up) phase_rehearsal_up ;;
         rehearsal-run) phase_rehearsal_run ;;

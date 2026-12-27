@@ -121,7 +121,10 @@ describe('protocol page: the preview before publishing', () => {
     expect(panel.textContent).toContain('Sitzung im Juni')
     expect(panel.textContent).toContain('Ausschuss für Finanzen')
     expect(panel.textContent).toContain('21.6.2026')
-    expect(panel.textContent).toContain('jeder ohne Anmeldung im Portal lesen')
+    // one sentence: everything in the text becomes public, and where the rest belongs
+    expect(panel.textContent).toContain(
+      'Mit der Freigabe kann jeder ohne Anmeldung im Portal alles lesen, was im Protokolltext steht. Was intern bleiben muss, gehört in den internen Teil.',
+    )
     expect(screen.getByTestId('preview-text').innerHTML).toContain('<p>Was im Portal steht</p>')
     expect(screen.getByRole('link', { name: 'PDF öffnen' }).getAttribute('href')).toBe(
       '/api/protocols/p1/public-preview/pdf',
@@ -439,5 +442,32 @@ describe('protocol page: the preview before publishing', () => {
     viewer.roles = ['member']
     show('submitted', false)
     expect(openButton()).toBeNull()
+  })
+})
+
+describe('protocol page: what stays internal, in the preview', () => {
+  const typed = '<script>alert(1)</script> <b>Personalie</b>\nzweite Zeile'
+
+  it('shows the internal part as text under its own heading, apart from what is left out', async () => {
+    shown = { ...preview, leftOut: { comments: 1, deletions: 0, insertions: 0, struck: 0, hidden: 0, indexes: 0, references: 0 }, internalPart: typed }
+    show('submitted', true)
+    await openPreview()
+
+    const block = screen.getByTestId('preview-internal')
+    expect(block.querySelector('h4')?.textContent).toBe('Das bleibt intern')
+    const text = block.querySelector('p')!
+    expect(text.textContent).toBe(typed)
+    expect(text.children).toHaveLength(0)
+    expect(text.className).toContain('whitespace-pre-wrap')
+    expect(block.textContent).not.toContain('Kommentare')
+    expect(screen.getByTestId('preview-text').textContent).not.toContain('Personalie')
+  })
+
+  it('says nothing about it when there is none', async () => {
+    show('submitted', true)
+    const panel = await openPreview()
+
+    expect(screen.queryByTestId('preview-internal')).toBeNull()
+    expect(panel.textContent).not.toContain('Das bleibt intern')
   })
 })
