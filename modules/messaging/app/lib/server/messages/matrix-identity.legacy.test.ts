@@ -4,7 +4,8 @@
 // alias and room body the app produces is what it was before the namespaced mode existed. These
 // tests were written and run green on the commit before the switch was added; they are the proof
 // that the switch is off by default. The namespaced mode has its own tests (matrix-identity.*.test.ts,
-// tenant-isolation.test.ts).
+// tenant-isolation.test.ts). One thing came later, in both modes: before its first room the bot account
+// is exempted from the chat server's rate limits (bot-rate-limit.ts).
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { runWithTenant, type TenantContext } from '$lib/server/tenant/context'
 
@@ -48,7 +49,7 @@ beforeEach(() => {
     'fetch',
     vi.fn(async (input: string | URL, init?: RequestInit) => {
       calls.push({ method: String(init?.method ?? 'GET'), url: String(input), body: typeof init?.body === 'string' ? init.body : undefined })
-      return Response.json({ access_token: 'mx-1', room_id: '!r:synapse.test', joined_rooms: [] }, { status: 200 })
+      return Response.json({ access_token: 'mx-1', room_id: '!r:synapse.test', joined_rooms: [], user_id: '@bot:synapse.test' }, { status: 200 })
     }),
   )
 })
@@ -56,6 +57,12 @@ afterEach(() => {
   vi.unstubAllGlobals()
   delete process.env.MATRIX_IDENTITY
 })
+
+// The two requests that exempt the bot account, made before the first room of a process.
+const EXEMPTION = [
+  'GET http://synapse.test:8008/_matrix/client/v3/account/whoami',
+  'POST http://synapse.test:8008/_synapse/admin/v1/users/%40bot%3Asynapse.test/override_ratelimit',
+]
 
 describe('legacy identity, MATRIX_IDENTITY unset', () => {
   test('the Matrix token is one JWT login with the Keycloak token and nothing else', async () => {
@@ -77,9 +84,9 @@ describe('legacy identity, MATRIX_IDENTITY unset', () => {
 
   test('createRoom sends this exact body, without any initial state', async () => {
     await as(() => getMatrixClient().createRoom('Vorstand', 'Gruppenraum fuer Vorstand', 'stura-vorstand'))
-    expect(calls).toHaveLength(1)
-    expect(calls[0]!.url).toBe('http://synapse.test:8008/_matrix/client/v3/createRoom')
-    expect(calls[0]!.body).toBe(
+    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([...EXEMPTION, 'POST http://synapse.test:8008/_matrix/client/v3/createRoom'])
+    expect(calls[1]!.body).toBe('{"messages_per_second":0,"burst_count":0}')
+    expect(calls[2]!.body).toBe(
       '{"name":"Vorstand","topic":"Gruppenraum fuer Vorstand","preset":"private_chat","power_level_content_override":{"invite":50,"events":{"org.matrix.msc4143.rtc.member":0,"org.matrix.msc3401.call.member":0,"m.call.member":0,"io.element.call.encryption_keys":0}},"room_alias_name":"stura-vorstand"}',
     )
   })
@@ -114,6 +121,7 @@ describe('legacy identity, MATRIX_IDENTITY=legacy written out', () => {
     await as(() => messagingErasureHook.erase({ tenantId: 'tid-x', subjectId: 'kc-1', db: null } as never))
     expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([
       'POST http://synapse.test:8008/_matrix/client/v3/login',
+      ...EXEMPTION,
       'POST http://synapse.test:8008/_matrix/client/v3/createRoom',
       'POST http://synapse.test:8008/_synapse/admin/v1/deactivate/%40max.mustermann%3Asynapse.test',
       'GET http://synapse.test:8008/_synapse/admin/v1/users/%40max.mustermann%3Asynapse.test/joined_rooms',
@@ -121,6 +129,6 @@ describe('legacy identity, MATRIX_IDENTITY=legacy written out', () => {
       'PUT http://synapse.test:8008/_synapse/admin/v2/users/%40max.mustermann%3Asynapse.test',
     ])
     expect(calls[0]!.body).toBe(JSON.stringify({ type: 'org.matrix.login.jwt', token: jwt }))
-    expect(calls[1]!.body).not.toContain('initial_state')
+    expect(calls[3]!.body).not.toContain('initial_state')
   })
 })
