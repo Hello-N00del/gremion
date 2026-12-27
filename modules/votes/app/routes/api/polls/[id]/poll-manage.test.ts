@@ -31,7 +31,11 @@ vi.mock('$lib/auth', () => {
   }
 })
 
-const locals = (roles: string[]) => ({ accessToken: 'kc-token', auth: async () => ({ user: { id: 'u1', roles } }) })
+// signed in just now, as a delete needs it
+const locals = (roles: string[]) => {
+  const user = { id: 'u1', roles, signInAt: Math.floor(Date.now() / 1000) }
+  return { accessToken: 'kc-token', user, auth: async () => ({ user }) }
+}
 const patch = (id: string, body: unknown, roles: string[]) =>
   PATCH({ params: { id }, request: new Request('http://x', { method: 'PATCH', body: JSON.stringify(body) }), locals: locals(roles) } as never)
 const del = (id: string, roles: string[]) => DELETE({ params: { id }, locals: locals(roles) } as never)

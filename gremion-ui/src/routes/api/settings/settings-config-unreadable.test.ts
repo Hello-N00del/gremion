@@ -27,7 +27,7 @@ const SCHEMA_INVALID = JSON.stringify({ setup_complete: 'yes', org: { name: 'Bei
 
 let dir = ''
 let file = ''
-const locals = { auth: async () => ({ user: { id: 'u1', roles: ['it-admin'] } }) }
+const locals = { user: { id: 'u1', roles: ['it-admin'], signInAt: Math.floor(Date.now() / 1000) }, auth: async () => ({ user: { id: 'u1', roles: ['it-admin'] } }) }
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'settings-unreadable-'))

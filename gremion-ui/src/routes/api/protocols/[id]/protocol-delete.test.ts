@@ -35,8 +35,8 @@ const draft = {
   id: 'p1', committee_id: 'c1', title: 'VV', meeting_date: '2026-04-16', status: 'draft',
   nextcloud_draft_path: null, created_by: 'author', submitted_by: null,
 }
-const ev = (userId: string) => ({
-  locals: { user: { id: userId, roles: [] } },
+const ev = (userId: string, signedInAgo = 5) => ({
+  locals: { user: { id: userId, roles: [], signInAt: Math.floor(Date.now() / 1000) - signedInAgo } },
   params: { id: '123e4567-e89b-12d3-a456-426614174001' },
 }) as unknown as Parameters<typeof DELETE>[0]
 
@@ -130,5 +130,36 @@ describe('DELETE /api/protocols/[id]', () => {
     expect(h.deleteDraftFile).not.toHaveBeenCalled()
     expect(log).toHaveBeenCalledWith(expect.stringContaining('p1'))
     log.mockRestore()
+  })
+})
+
+describe("DELETE /api/protocols/[id] asks for a recent sign-in for another person's draft", () => {
+  beforeEach(() => {
+    Object.values(h).forEach((m) => m.mockReset())
+    h.isAdmin.mockReturnValue(true)
+    h.getProtocol.mockResolvedValue(draft)
+    h.deleteProtocol.mockResolvedValue(undefined)
+    h.port.mockReturnValue(undefined)
+  })
+
+  it.each([
+    ["another person's draft", draft],
+    ['a draft without a recorded author', { ...draft, created_by: null }],
+  ])('%s and an old sign-in: 403 SIGN_IN_AGAIN, nothing deleted', async (_name, protocol) => {
+    h.getProtocol.mockResolvedValue(protocol)
+    const res = await DELETE(ev('admin', 900))
+    expect(res.status).toBe(403)
+    expect((await res.json()).code).toBe('SIGN_IN_AGAIN')
+    expect(h.deleteProtocol).not.toHaveBeenCalled()
+  })
+
+  it("another person's draft and a recent sign-in: deleted", async () => {
+    expect((await DELETE(ev('admin', 5))).status).toBe(200)
+    expect(h.deleteProtocol).toHaveBeenCalledTimes(1)
+  })
+
+  it('the own draft is deleted without being asked, however old the sign-in', async () => {
+    expect((await DELETE(ev('author', 900))).status).toBe(200)
+    expect(h.deleteProtocol).toHaveBeenCalledTimes(1)
   })
 })

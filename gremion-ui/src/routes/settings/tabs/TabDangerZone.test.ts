@@ -96,3 +96,21 @@ describe('TabDangerZone.svelte (K2#9)', () => {
     expect(notice.textContent).not.toMatch(/\[object|null|undefined|7/)
   })
 })
+
+describe('TabDangerZone.svelte: sign in again', () => {
+  it('leaves for /auth/confirm instead of showing an error', async () => {
+    const real = window.location
+    const assign = vi.fn()
+    Object.defineProperty(window, 'location', { configurable: true, value: { assign, pathname: '/settings', search: '?tab=gefahrenzone' } })
+    try {
+      vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ code: 'SIGN_IN_AGAIN' }), { status: 403 })))
+      render(TabDangerZone)
+      await fireEvent.click(screen.getByRole('button', { name: 'Konfiguration zurücksetzen' }))
+      await fireEvent.input(screen.getByLabelText(/Bestätigung/), { target: { value: 'ZURÜCKSETZEN' } })
+      await fireEvent.click(screen.getByRole('button', { name: 'Zurücksetzen' }))
+      await vi.waitFor(() => expect(assign).toHaveBeenCalledWith('/auth/confirm?returnTo=%2Fsettings%3Ftab%3Dgefahrenzone'))
+    } finally {
+      Object.defineProperty(window, 'location', { configurable: true, value: real })
+    }
+  })
+})

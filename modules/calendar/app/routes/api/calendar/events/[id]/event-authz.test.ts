@@ -43,7 +43,9 @@ function event(over: Record<string, unknown> = {}) {
 }
 
 function locals(id: string, roles: Role[]) {
-  return { auth: async () => ({ user: { id, roles } }) }
+  // signed in just now, as deleting another person's event needs it
+  const user = { id, roles, signInAt: Math.floor(Date.now() / 1000) }
+  return { user, auth: async () => ({ user }) }
 }
 
 const JSON_HEADERS = { 'content-type': 'application/json' }

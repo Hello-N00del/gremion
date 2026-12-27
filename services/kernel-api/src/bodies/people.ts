@@ -25,7 +25,7 @@ import { randomBytes } from 'node:crypto'
 import { isPrivilegedCapability } from '../authz/catalogue.ts'
 import { GrantError } from '../authz/errors.ts'
 import { requireStepUpForOffice, roleIsPrivileged } from '../authz/roles.ts'
-import { DERIVED_SOURCES, nowSecondsOf, requireStepUp } from '../authz/shared.ts'
+import { DERIVED_SOURCES, nowSecondsOf, requireRecentSignIn, requireStepUp } from '../authz/shared.ts'
 import { BodiesError } from './errors.ts'
 import { by, expectVersion, one, type Core, type OpCtx, type Written } from './core.ts'
 import { checkBasis, endMembershipRow, endMode, endTenureRow, isCalendarDay, lockCommittee, recordChange, refuseLaterEnd, refuseSelf, requireUnit, today, updateColumns, type Basis, type EndInput, type MembershipEndReason, type TenureEndReason, type TenureRow } from './roster.ts'
@@ -384,6 +384,8 @@ export function peopleOps(c: Core) {
         } else if (m.valid_until !== null && endedOn! > m.valid_until) {
           throw new BodiesError('INVALID', `membership ${membershipId} ends before ${endedOn}: ending a membership never extends it (correct it instead)`)
         }
+        // ending the own membership is the person's own affair
+        if (ctx.confirmRemovals && m.person_id !== ctx.actor.id) requireRecentSignIn(ctx.claims ?? {}, nowSecondsOf(ctx))
         const out = await endMembershipRow(c, tx, ctx, m, { ...(mode === 'now' ? { now: true } : { endedOn: endedOn! }), endReason: i.endReason, basis: i.basis ?? null })
         return { membershipId, rowVersion: out.rowVersion, changeId: out.changeId }
       }),

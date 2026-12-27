@@ -3,6 +3,8 @@
   import Icon from '$lib/components/ui/Icon.svelte'
   import DateFieldDe from './DateFieldDe.svelte'
   import type { CardView, MemberOption, StackOption } from './types'
+  import { deleteRequest } from '$lib/auth/sign-in-again'
+  import { trapFocus } from '$lib/actions/modal'
 
   // Detail editor for one card: title, description, assignee (a member of the board's own
   // committee) and due date. It sends only what the member changed, through the existing PATCH on
@@ -66,7 +68,8 @@
     error = null
     busy = true
     try {
-      const res = await fetch(`/api/board/${boardId}/cards?cardId=${encodeURIComponent(card.id)}`, { method: 'DELETE' })
+      const res = await deleteRequest(`/api/board/${boardId}/cards?cardId=${encodeURIComponent(card.id)}`)
+      if (!res) return
       // A card that is gone already is as good as deleted.
       if (res.ok || res.status === 404) {
         onsaved()
@@ -156,26 +159,8 @@
     return { destroy: () => opener?.isConnected && opener.focus() }
   }
 
-  // aria-modal: Tab must not leave the dialog for the board behind it.
-  const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [href]'
-  function keepFocusInside(e: KeyboardEvent) {
-    if (e.key === 'Escape') {
-      close()
-      return
-    }
-    if (e.key !== 'Tab') return
-    const items = [...(e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>(FOCUSABLE)]
-    if (items.length === 0) return
-    const first = items[0]
-    const last = items[items.length - 1]
-    const at = document.activeElement
-    if (e.shiftKey && (at === first || at === e.currentTarget)) {
-      e.preventDefault()
-      last.focus()
-    } else if (!e.shiftKey && at === last) {
-      e.preventDefault()
-      first.focus()
-    }
+  function closeOnEscape(e: KeyboardEvent) {
+    if (e.key === 'Escape') close()
   }
 </script>
 
@@ -187,7 +172,8 @@
     tabindex="-1"
     aria-modal="true"
     aria-labelledby="card-editor-title"
-    onkeydown={keepFocusInside}
+    use:trapFocus
+    onkeydown={closeOnEscape}
   >
     <div class="dialog-head">
       <div>

@@ -1,5 +1,7 @@
 <script lang="ts">
   import AppShell from '$lib/components/layout/AppShell.svelte'
+  import SignInAgainNotice from '$lib/components/SignInAgainNotice.svelte'
+  import { signInAgainNotice } from '$lib/auth/sign-in-again'
   import { isShellPath } from '$lib/components/layout/shell-route'
   import '../app.css'
   // #177: self-hosted fonts — no third-party Google Fonts dependency (GDPR) and
@@ -47,6 +49,8 @@
   afterNavigate(({ to }) => {
     if (to) syncDocumentLang(document.documentElement, to.route.id)
   })
+  // the sign-in-again notice belongs to the page that asked
+  afterNavigate(() => signInAgainNotice.set(false))
 
   let {
     data,
@@ -132,3 +136,6 @@
 {:else}
   {@render children()}
 {/if}
+
+<!-- After the skip link and the page, so it does not come before them in the tab order. -->
+<SignInAgainNotice />

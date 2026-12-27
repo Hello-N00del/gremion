@@ -354,6 +354,9 @@ drops these to `http://keycloak:8080`), and `AUTH_TRUST_HOST=1`.
 - **Default:** `300`
 - **Used by:** the generic LoA/ACR step-up freshness window — how long a fresh
   LoA-2 elevation stays valid before a re-prompt.
+- **Deletions that ask for a recent sign-in:** the app reads a value above 300 as
+  300, the kernel's own limit, and takes off a margin of 30 seconds, never going
+  below 30: with the default, a sign-in counts for 270 seconds.
 
 ### Database URLs
 

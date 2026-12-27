@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { deleteRequest } from '$lib/auth/sign-in-again'
   import { currentIntlTag } from '$lib/i18n/format'
   import { t } from '$lib/i18n'
   import PageTitle from '$lib/components/PageTitle.svelte'
@@ -205,7 +206,9 @@
   }
 
   async function deleteResolution(id: string) {
-    const res = await fetch(`/api/protocols/${data.protocol.id}/resolutions/${id}`, { method: 'DELETE' })
+    const res = await deleteRequest(`/api/protocols/${data.protocol.id}/resolutions/${id}`)
+    // on the way to sign in again
+    if (res === null) return
     if (res.ok) {
       resolutions = resolutions.filter((r) => r.id !== id)
     } else {
@@ -349,7 +352,8 @@
     deleting = true
     deleteError = null
     try {
-      const res = await fetch(`/api/protocols/${data.protocol.id}`, { method: 'DELETE' })
+      const res = await deleteRequest(`/api/protocols/${data.protocol.id}`)
+      if (res === null) return
       if (res.ok) {
         // the draft is gone: back to the list of the body
         location.assign(`/members/committees/${data.committeeId}/protokolle`)

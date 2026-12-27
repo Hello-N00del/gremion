@@ -122,6 +122,7 @@ function renderWithFetch(
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  sessionStorage.clear()
   roomStore.set({})
   selectedRoomId.set(null)
   syncStatus.set('connecting')
@@ -564,5 +565,35 @@ describe('/messages — a room action whose answer comes after its dialog', () =
 
     expect(held(ACTIVE_ROOM)).toEqual(applied)
     expect(document.querySelector('.dlg-close')).toBeNull()
+  })
+})
+
+describe('/messages: a room action that asks to sign in again', () => {
+  async function withLocation(run: (assign: ReturnType<typeof vi.fn>) => Promise<void>) {
+    const real = window.location
+    const assign = vi.fn()
+    Object.defineProperty(window, 'location', { configurable: true, value: { assign, pathname: '/messages', search: '', origin: real.origin, href: real.href } })
+    try {
+      await run(assign)
+    } finally {
+      Object.defineProperty(window, 'location', { configurable: true, value: real })
+    }
+  }
+
+  it.each(['Archivieren', 'Löschen'])('%s leaves for /auth/confirm', async (action) => {
+    await withLocation(async (assign) => {
+      const base = makeFetchMock([ACTIVE_ROOM])
+      const fetchMock = vi.fn(async (url: string, init?: RequestInit) =>
+        init?.method === 'DELETE' || /\/archive$/.test(url)
+          ? new Response(JSON.stringify({ code: 'SIGN_IN_AGAIN' }), { status: 403 })
+          : base(url, init))
+      const { getByText, findByTitle } = renderWithFetch(Role.ITAdmin, fetchMock)
+      await findByTitle('Einstellungen')
+      await fireEvent.click(getByText('Einstellungen'))
+      await vi.waitFor(() => expect((getByText(action) as HTMLButtonElement).disabled).toBe(false))
+      await fireEvent.click(getByText(action))
+      await fireEvent.click(getByText('Bestätigen'))
+      await vi.waitFor(() => expect(assign).toHaveBeenCalledWith('/auth/confirm?returnTo=%2Fmessages'))
+    })
   })
 })

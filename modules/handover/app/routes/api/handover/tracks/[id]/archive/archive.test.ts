@@ -16,7 +16,8 @@ vi.mock('$lib/server/governance/org-units-db', () => ({ getOrgUnit: async () => 
 
 import { POST } from './+server'
 
-const asUser = (user: unknown) => ({ auth: async () => (user ? { user } : null) })
+const signedIn = (user: unknown) => (user ? { ...(user as object), signInAt: Math.floor(Date.now() / 1000) } : null)
+const asUser = (user: unknown) => ({ user: signedIn(user), auth: async () => (user ? { user } : null) })
 const bob = { id: 'bob', roles: ['member'] }
 const root = { id: 'root', roles: ['it-admin', 'member'] }
 const post = (user: unknown, id = TRACK) =>

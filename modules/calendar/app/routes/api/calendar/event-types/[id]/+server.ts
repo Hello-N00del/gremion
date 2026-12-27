@@ -7,6 +7,7 @@ import type { RequestHandler } from './$types'
 import { hasRole, Role } from '$lib/auth'
 import type { SessionUser } from '$lib/auth/types'
 import { resolveCalendarBackendOr503 } from '$lib/server/calendar/backend/resolve'
+import { requireRecentSignIn } from '$lib/server/auth/recent-sign-in'
 
 export const DELETE: RequestHandler = async ({ params, locals }) => {
   const session = await locals.auth()
@@ -14,6 +15,9 @@ export const DELETE: RequestHandler = async ({ params, locals }) => {
   if (!user || !hasRole(user.roles, Role.CouncilAdmin)) {
     return json({ success: false, error: 'Forbidden' }, { status: 403 })
   }
+
+  const again = requireRecentSignIn(locals)
+  if (again) return again
 
   const resolved = resolveCalendarBackendOr503()
   if (resolved instanceof Response) return resolved

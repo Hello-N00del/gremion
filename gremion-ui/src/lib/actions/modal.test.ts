@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { modal } from './modal'
 
 /**
@@ -118,3 +118,133 @@ describe('modal action', () => {
     expect(document.body.style.overflow).toBe('')
   })
 })
+
+// A companion is something outside the dialog that belongs to it while it is open (the sign-in-again notice). It is marked with
+// data-modal-companion and may appear after the dialog.
+describe('modal action: companions', () => {
+  let dialog: HTMLElement
+  let action: ReturnType<typeof modal>
+
+  const el = (id: string) => document.getElementById(id)!
+
+  function press(key: string, from: Element = document.activeElement!, init: KeyboardEventInit = {}) {
+    const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init })
+    from.dispatchEvent(event)
+    return event
+  }
+  const tab = (from: string) => {
+    el(from).focus()
+    press('Tab')
+    return document.activeElement?.id
+  }
+  const shiftTab = (from: string) => {
+    el(from).focus()
+    press('Tab', el(from), { shiftKey: true })
+    return document.activeElement?.id
+  }
+
+  function addCompanion() {
+    const box = document.createElement('div')
+    box.setAttribute('data-modal-companion', '')
+    box.innerHTML = '<button id="again">again</button><button id="close">close</button>'
+    document.body.appendChild(box)
+    return box
+  }
+
+  beforeEach(() => {
+    document.body.innerHTML = '<button id="page">page</button>'
+    dialog = makeDialog('<button id="a">a</button><button id="b">b</button>').container
+    action = modal(dialog)
+  })
+
+  afterEach(() => {
+    action.destroy()
+    document.body.innerHTML = ''
+  })
+
+  it('without one, Tab goes round inside the dialog', () => {
+    expect(tab('b')).toBe('a')
+    expect(shiftTab('a')).toBe('b')
+  })
+
+  it('takes no focus when one appears', async () => {
+    await Promise.resolve()
+    addCompanion()
+    expect(document.activeElement?.id).toBe('a')
+  })
+
+  it('with one, Tab goes from the dialog into it and back', () => {
+    addCompanion()
+    expect(tab('b')).toBe('again')
+    expect(tab('close')).toBe('a')
+    expect(shiftTab('a')).toBe('close')
+    expect(shiftTab('again')).toBe('b')
+  })
+
+  it('passes over a companion made inert (the nav drawer marks everything outside it inert)', () => {
+    addCompanion().setAttribute('inert', '')
+    expect(tab('b')).toBe('a')
+    expect(shiftTab('a')).toBe('b')
+  })
+
+  it('steps between the controls of the companion', () => {
+    addCompanion()
+    expect(tab('again')).toBe('close')
+    expect(shiftTab('close')).toBe('again')
+  })
+
+  it('brings Tab back into the dialog when the focused control has gone', () => {
+    const box = addCompanion()
+    el('close').focus()
+    box.remove()
+    expect(document.activeElement).toBe(document.body)
+    press('Tab', document.body)
+    expect(document.activeElement?.id).toBe('a')
+  })
+
+  it.each(['again', 'body'])('Escape from %s reaches the dialog, once', (where) => {
+    addCompanion()
+    const onDialog = vi.fn()
+    const onWindow = vi.fn()
+    dialog.addEventListener('keydown', onDialog)
+    window.addEventListener('keydown', onWindow)
+    press('Escape', where === 'body' ? document.body : el(where))
+    expect(onDialog).toHaveBeenCalledTimes(1)
+    expect(onDialog.mock.calls[0][0].key).toBe('Escape')
+    expect(onWindow).toHaveBeenCalledTimes(1)
+    window.removeEventListener('keydown', onWindow)
+  })
+
+  it('leaves keys elsewhere on the page alone', () => {
+    const onDialog = vi.fn()
+    dialog.addEventListener('keydown', onDialog)
+    el('page').focus()
+    expect(press('Tab').defaultPrevented).toBe(false)
+    press('Escape')
+    expect(onDialog).not.toHaveBeenCalled()
+  })
+
+  it('with stacked dialogs only the top one answers', () => {
+    addCompanion()
+    const top = makeDialog('<button id="c">c</button>').container
+    const onBelow = vi.fn()
+    const onTop = vi.fn()
+    dialog.addEventListener('keydown', onBelow)
+    top.addEventListener('keydown', onTop)
+    const above = modal(top)
+    el('again').focus()
+    press('Escape')
+    expect([onBelow.mock.calls.length, onTop.mock.calls.length]).toEqual([0, 1])
+    expect(tab('close')).toBe('c')
+    above.destroy()
+    expect(tab('close')).toBe('a')
+  })
+
+  it('stops listening once the dialog is closed', () => {
+    addCompanion()
+    action.destroy()
+    el('close').focus()
+    expect(press('Tab').defaultPrevented).toBe(false)
+  })
+})
+

@@ -4,7 +4,7 @@
 import type { Sql } from '@gremion/db'
 import { GrantError } from '../authz/errors.ts'
 import { checkBundleChange, checkUnitMemberRole, createRoleInTx, holdsMembershipOpen, holdsSeatOpen, requireStepUpForKeys, requireStepUpForOffice, roleRights, templateRights, updateRoleInTx, type RoleActor, type RoleDeps } from '../authz/roles.ts'
-import { holdsRoleOpen } from '../authz/shared.ts'
+import { holdsRoleOpen, nowSecondsOf, requireRecentSignIn } from '../authz/shared.ts'
 import { BodiesError } from './errors.ts'
 import { by, expectVersion, one, type Core, type OpCtx, type Written } from './core.ts'
 import { endMembershipRow, endTenureRow, requireUnit, updateColumns, type MembershipEndReason, type MembershipRow, type TenureEndReason, type TenureRow } from './roster.ts'
@@ -36,6 +36,20 @@ export function structureOps(c: Core) {
        WHERE customer_id = ${ctx.customerId}::uuid AND org_unit_id = ${unitId}::uuid AND participation_kind = 'initiative_member'
          AND (valid_until IS NULL OR valid_until >= current_date) AND (ended_at IS NULL OR ended_at > now())`
   }
+
+  /** Does archiving the committee end anything of another person (a live or coming membership or office)? An empty one ends nothing of anybody. */
+  const holdsOthers = async (ctx: OpCtx, tx: Sql, unitId: string): Promise<boolean> =>
+    one(
+      await tx<{ others: boolean }[]>`
+        SELECT (
+          EXISTS (SELECT 1 FROM idt.membership WHERE customer_id = ${ctx.customerId}::uuid AND org_unit_id = ${unitId}::uuid AND person_id <> ${ctx.actor.id}::uuid
+                    AND (valid_until IS NULL OR valid_until >= current_date) AND (ended_at IS NULL OR ended_at > now()))
+          OR EXISTS (SELECT 1 FROM idt.tenure t JOIN idt.seat s ON s.seat_id = t.seat_id AND s.customer_id = t.customer_id
+                      WHERE t.customer_id = ${ctx.customerId}::uuid AND s.org_unit_id = ${unitId}::uuid AND t.person_id <> ${ctx.actor.id}::uuid
+                        AND (t.ended_on IS NULL OR t.ended_on >= current_date) AND (t.ended_at IS NULL OR t.ended_at > now()))
+        ) AS others`,
+      'other people in the unit',
+    ).others
 
   /** Ends everything that lives in a committee NOW and retires its seats: nobody stays placed and no derived grant stays open. */
   const emptyUnit = async (ctx: OpCtx, tx: Sql, unitId: string, bodyId: string): Promise<void> => {
@@ -176,7 +190,10 @@ export function structureOps(c: Core) {
         expectVersion(u.row_version, i.expectedVersion, `org unit ${orgUnitId}`)
         const a = by(ctx.actor)
         if (roleChange) await checkMemberRoleChange(ctx, tx, orgUnitId, u.kind_key, u.member_role_key, i.memberRoleKey!)
-        if (i.state === 'archived') await emptyUnit(ctx, tx, orgUnitId, u.body_id)
+        if (i.state === 'archived') {
+          if (ctx.confirmRemovals && (await holdsOthers(ctx, tx, orgUnitId))) requireRecentSignIn(ctx.claims ?? {}, nowSecondsOf(ctx))
+          await emptyUnit(ctx, tx, orgUnitId, u.body_id)
+        }
         const parent = i.parentOrgUnitId === undefined ? u.parent_org_unit_id : i.parentOrgUnitId
         const v = one(
           await tx<{ row_version: number }[]>`

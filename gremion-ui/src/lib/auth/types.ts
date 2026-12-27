@@ -44,5 +44,7 @@ export interface SessionUser {
   loa: number
   /** auth_time (epoch seconds) — the authentication event time, for step-up freshness. */
   authTime: number
+  /** The Keycloak `auth_time` claim of the current sign-in (epoch seconds); absent when the token carried none. */
+  signInAt?: number
   // tokens are server-side only — not part of the client session
 }

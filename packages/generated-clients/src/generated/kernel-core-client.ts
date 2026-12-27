@@ -409,7 +409,7 @@ export interface paths {
         head?: never;
         /**
          * Renames, moves or archives a committee, or sets what the ordinary members of a group may do
-         * @description A person's write, as the person the token's subject belongs to. Asked of the policy decision point for the committee (or the customer) it is about, in the write's own transaction; a refusal writes nothing. Archiving ends every live membership and tenure of the committee now and retires its seats, in the same transaction.
+         * @description A person's write, as the person the token's subject belongs to. Asked of the policy decision point for the committee (or the customer) it is about, in the write's own transaction; a refusal writes nothing. Archiving ends every live membership and tenure of the committee now and retires its seats, in the same transaction. Archiving a committee that holds other people needs a recent sign-in (or a fresh level-2 step-up): else 403 urn:gremion:problem:sign-in-again (sign_in_again).
          */
         patch: operations["updateOrgUnit"];
         trace?: never;
@@ -465,7 +465,7 @@ export interface paths {
         put?: never;
         /**
          * Ends a membership, planned or now
-         * @description A person's write, as the person the token's subject belongs to. Asked of the policy decision point for the committee (or the customer) it is about, in the write's own transaction; a refusal writes nothing. A person may end their own membership.
+         * @description A person's write, as the person the token's subject belongs to. Asked of the policy decision point for the committee (or the customer) it is about, in the write's own transaction; a refusal writes nothing. A person may end their own membership. Ending another person's membership needs a recent sign-in (or a fresh level-2 step-up): else 403 urn:gremion:problem:sign-in-again (sign_in_again).
          */
         post: operations["endMembership"];
         delete?: never;

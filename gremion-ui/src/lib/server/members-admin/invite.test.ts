@@ -567,6 +567,17 @@ describe('a revoke and another run of the same invitation exclude each other', (
     expect([row().state, dir.mails().length, liveMemberships().length]).toEqual(['revoked', 0, 0])
   })
 
+  it.each([
+    ['after other removals of the same revoke, is told as outcome unknown', { admin: true }, true],
+    ['as the first removal, stays a plain request to sign in again', {}, false],
+  ])('a membership end that asks to sign in again, %s', async (_name, over, outcomeUnknown) => {
+    const first = await invite(body(U1, over))
+    h.before.set('endMembership', () => {
+      throw new KernelWriteError('sign_in_again', 403, { problem: 'sign-in-again' })
+    })
+    await expect(revokeInvite(actor, first.inviteId!)).rejects.toMatchObject({ code: 'sign_in_again', outcomeUnknown })
+  })
+
   it('a revoke the kernel refuses gives the row back as it was', async () => {
     const first = await invite()
     h.before.set('endMembership', () => {
@@ -1381,6 +1392,25 @@ describe('taking an invitation back takes the person out of the group, the room 
     h.ext.trace.length = 0
     return { id: first.inviteId!, user: subject() }
   }
+
+  describe('asks the caller to confirm before the first removal', () => {
+    const again = () => new Response(null, { status: 403 })
+
+    it('a confirmation that answers stops the revoke: nothing is removed and the invitation stays open', async () => {
+      const { id } = await invited()
+      const before = row().state
+      await expect(revokeInvite(actor, id, 'site', again)).rejects.toMatchObject({ name: 'InviteSignInAgain' })
+      expect(row().state).toBe(before)
+      expect(liveMemberships()).toHaveLength(1)
+      expect(h.ext.trace).toEqual([])
+    })
+
+    it('a confirmation that passes lets it go on', async () => {
+      const { id } = await invited()
+      await revokeInvite(actor, id, 'site', () => null)
+      expect(liveMemberships()).toHaveLength(0)
+    })
+  })
 
   it('the removal is queued before the membership ends and carried out after it', async () => {
     const { id, user } = await invited()

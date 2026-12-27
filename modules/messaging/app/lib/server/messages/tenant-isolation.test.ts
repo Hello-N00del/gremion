@@ -476,7 +476,8 @@ const route = (tenant: TenantContext, h: Handler, e: never) => as(tenant, () => 
 
 const ALICE = user('alice')
 const BOB = user('bob')
-const ADMIN_A = user('admin-a', [Role.CouncilAdmin, Role.ITAdmin])
+// signed in just now, as deleting a room needs it
+const ADMIN_A = { ...user('admin-a', [Role.CouncilAdmin, Role.ITAdmin]), signInAt: Math.floor(Date.now() / 1000) }
 const ROOM_A = '!room-a:synapse.test'
 const ROOM_B = '!room-b:synapse.test'
 

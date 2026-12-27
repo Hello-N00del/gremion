@@ -60,9 +60,18 @@ export class InviteStepUp extends Error {
   override name = 'InviteStepUp'
 }
 
+/** The person has to sign in again before this is carried out: nothing was done, `response` is that answer. */
+export class InviteSignInAgain extends Error {
+  override name = 'InviteSignInAgain'
+  constructor(readonly response: Response) {
+    super('sign in again')
+  }
+}
+
 /** The answer for whatever the flow threw; null for an error that is none of the known ones (the route rethrows it). */
 export function inviteErrorResponse(err: unknown): Response | null {
   if (err instanceof InviteStepUp) return stepUpRequired()
+  if (err instanceof InviteSignInAgain) return err.response
   if (err instanceof InviteRefusal) {
     if (!(err.code in TEXT)) return failure(err.code, err.status)
     return json({ success: false, code: err.code, error: inviteText(err.code), ...(err.inviteId ? { inviteId: err.inviteId } : {}) }, { status: err.status })

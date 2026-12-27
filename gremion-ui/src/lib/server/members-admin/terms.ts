@@ -54,7 +54,7 @@ const hasReason = (basis: unknown): boolean => {
   return typeof note === 'string' && note.trim() !== ''
 }
 
-export async function endBulkFlow(site: string, e: Entered, event: Ev, raw: Record<string, unknown>): Promise<Response> {
+export async function endBulkFlow(site: string, e: Entered, event: Ev, raw: Record<string, unknown>, confirm?: () => Response | null): Promise<Response> {
   // the shape the lookup needs, before any lookup: a list of ids, within the kernel's maximum. A caller who may end offices nowhere learns nothing of that
   // shape (403, and no entry: the request was not well formed); the right proper is asked below, committee by committee
   const ids = raw.tenureIds
@@ -88,6 +88,8 @@ export async function endBulkFlow(site: string, e: Entered, event: Ev, raw: Reco
   const parsed = schema.safeParse(raw)
   if (denied !== null) return refuse(e, 'office.end', denied, [`n${unique.length}`], parsed.success)
   if (!parsed.success) return failure('bad_request', 400)
+  const again = confirm?.()
+  if (again) return again
   const b = parsed.data
   const scopeId = await customerScopeId()
 
