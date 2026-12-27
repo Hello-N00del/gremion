@@ -2,6 +2,8 @@
 // by postMessage, for what it needs from the Matrix room. VideoCallPip.svelte checks where a message comes
 // from and hands it here; this file holds no DOM, so two hosts can be run against each other in a test.
 
+import { CALL_MEMBER_STATE, type CallEvent } from './call-events'
+
 export interface MatrixCredentials {
   userId: string
   matrixBaseUrl: string
@@ -24,9 +26,16 @@ export interface CallHostDeps {
   fetch: typeof fetch
 }
 
+/** What the call host reads of a batch of the chat stream. */
+export interface CallBatch {
+  rooms: ReadonlyArray<{ roomId: string; callEvents?: CallEvent[] }>
+}
+
 export interface CallHost {
   /** A `fromWidget` message of the call window; `post` sends into that window. */
   handle(message: unknown, post: (message: unknown) => void): void
+  /** A batch of the chat stream; `first` on the first batch of a stream, before which events may be missing. */
+  takeBatch(batch: CallBatch, first: boolean): Promise<void>
 }
 
 // All capabilities element-call needs for MatrixRTC widget mode.
@@ -41,6 +50,11 @@ export const ELEMENT_CALL_CAPABILITIES = [
   'org.matrix.msc2762.send.state.event:org.matrix.msc3401.call',
   'org.matrix.msc2762.receive.state.event:org.matrix.msc3401.call.member',
   'org.matrix.msc2762.send.state.event:org.matrix.msc3401.call.member',
+  // the room state the window reads at its start, and is told of when it changes
+  'org.matrix.msc2762.receive.state.event:m.room.create',
+  'org.matrix.msc2762.receive.state.event:m.room.name',
+  'org.matrix.msc2762.receive.state.event:m.room.member',
+  'org.matrix.msc2762.receive.state.event:m.room.encryption',
   'org.matrix.msc2762.receive.event:io.element.call.encryption_keys',
   'org.matrix.msc2762.send.event:io.element.call.encryption_keys',
   // In-call emoji reactions
@@ -58,6 +72,12 @@ export const ELEMENT_CALL_CAPABILITIES = [
   'm.always_on_screen',
 ]
 
+/** The event types of one kind the window was granted to receive. */
+const granted = (kind: string): ReadonlySet<string> =>
+  new Set(ELEMENT_CALL_CAPABILITIES.filter((c) => c.startsWith(kind)).map((c) => c.slice(kind.length)))
+const RECEIVED_STATE = granted('org.matrix.msc2762.receive.state.event:')
+const RECEIVED_EVENTS = granted('org.matrix.msc2762.receive.event:')
+
 export function createCallHost(deps: CallHostDeps): CallHost {
   let post: (message: unknown) => void = () => {}
 
@@ -71,6 +91,63 @@ export function createCallHost(deps: CallHostDeps): CallHost {
       action,
       data,
     })
+  }
+
+  // ── What OTHERS do while the call runs ──
+  // The window reads the room once, at its start (the host advertises no msc2762_update_state, so the
+  // window's client reads each state type). Every later change reaches it only from here, as a `send_event`
+  // with the whole event; a state event among them updates the window's state.
+  let windowHasRead = false // the window has read who is in the call: what follows may be sent
+  let held: CallEvent[] = []
+  const seen = new Set<string>()
+  const stateTime = new Map<string, number>()
+  const stateOf = (e: CallEvent) => `${e.type}|${e.state_key}`
+
+  /** Takes note of an event the window now has; false for one it has already, or a state older than that. */
+  function note(e: CallEvent): boolean {
+    if (seen.has(e.event_id)) return false
+    if (e.state_key !== undefined) {
+      if (e.origin_server_ts < (stateTime.get(stateOf(e)) ?? 0)) return false
+      stateTime.set(stateOf(e), e.origin_server_ts)
+    }
+    seen.add(e.event_id)
+    return true
+  }
+
+  function forward(events: CallEvent[]): void {
+    for (const e of events) {
+      if (e.room_id !== deps.roomId()) continue
+      if (!(e.state_key === undefined ? RECEIVED_EVENTS : RECEIVED_STATE).has(e.type)) continue
+      if (!note(e)) continue
+      const redacts = e.redacts ?? e.content.redacts
+      sendToWidget('send_event', e.type === 'm.room.redaction' && typeof redacts === 'string' ? { ...e, redacts } : e)
+    }
+  }
+
+  async function readState(roomId: string, type: string): Promise<CallEvent[]> {
+    try {
+      const res = await deps.fetch('/api/video/matrix-widget-action', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'read_events', roomId, type, stateKey: '*' }),
+      })
+      return ((await res.json()) as { events?: CallEvent[] }).events ?? []
+    } catch {
+      return [] // the next new stream reads again
+    }
+  }
+
+  async function takeBatch(batch: CallBatch, first: boolean): Promise<void> {
+    const events = batch.rooms.filter((r) => r.roomId === deps.roomId()).flatMap((r) => r.callEvents ?? [])
+    if (!windowHasRead) {
+      held.push(...events)
+      return
+    }
+    forward(events)
+    if (!first) return
+    // a new stream starts at "now": what changed while there was none is in the room's state
+    const roomId = deps.roomId()
+    for (const type of ['m.room.member', CALL_MEMBER_STATE]) forward(await readState(roomId, type))
   }
 
   function handle(message: unknown, into: (message: unknown) => void): void {
@@ -101,6 +178,11 @@ export function createCallHost(deps: CallHostDeps): CallHost {
       // Respond immediately, then proactively send our capability grant so
       // element-call can proceed with MatrixRTC without waiting (v0.0.1 flow).
       case 'content_loaded':
+        // a window that loads knows nothing yet
+        windowHasRead = false
+        held = []
+        seen.clear()
+        stateTime.clear()
         respond({})
         sendToWidget('capabilities', { capabilities: ELEMENT_CALL_CAPABILITIES })
         break
@@ -169,6 +251,9 @@ export function createCallHost(deps: CallHostDeps): CallHost {
             } else if (result.eventId) {
               const eventResponse = { room_id: d.room_id ?? deps.roomId(), event_id: result.eventId }
               respond(eventResponse, eventResponse)
+              // the stream brings this event back: a timeline event must not arrive twice. A state
+              // event may, the stream's order then settles what the state is.
+              if (d.state_key === undefined) seen.add(result.eventId)
               const creds = deps.credentials()
               if (typeof d.state_key === 'string' && creds) {
                 // State event: push via update_state so element-call's RoomWidgetClient
@@ -242,10 +327,18 @@ export function createCallHost(deps: CallHostDeps): CallHost {
           }),
         })
           .then((r) => r.json())
-          .then((result: { events?: unknown[]; error?: string }) => {
-            respond({ events: result.events ?? [] })
+          .then((result: { events?: CallEvent[]; error?: string }) => {
+            const events = result.events ?? []
+            for (const e of events) note(e)
+            respond({ events })
           })
           .catch(() => respond({ events: [] }))
+          .finally(() => {
+            if (d.type !== CALL_MEMBER_STATE) return
+            windowHasRead = true
+            forward(held)
+            held = []
+          })
         break
       }
 
@@ -287,5 +380,5 @@ export function createCallHost(deps: CallHostDeps): CallHost {
     }
   }
 
-  return { handle }
+  return { handle, takeBatch }
 }

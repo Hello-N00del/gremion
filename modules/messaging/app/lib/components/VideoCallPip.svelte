@@ -7,7 +7,8 @@
   import { env } from '$env/dynamic/public'
   import { isShowableName } from './messaging/sender-label'
   import { pageOrigin as readPageOrigin } from './page-origin'
-  import { createCallHost, type MatrixCredentials } from './call-host'
+  import { createCallHost, type CallBatch, type MatrixCredentials } from './call-host'
+  import { joinChatStream } from '$lib/stores/chat-stream'
   import type { SessionUser } from '$lib/auth/types'
 
   let { user }: { user: SessionUser | undefined } = $props()
@@ -296,6 +297,24 @@
     setCredentials: (c) => (matrixCreds = c),
     hangUp: endCall,
     fetch: (input, init) => fetch(input, init),
+  })
+
+  // While the call runs, the chat stream says what the others in the room do; the host hands it to the window.
+  const inRoomCall = $derived(callStore.status !== 'idle' && callStore.matrixRoomId.startsWith('!'))
+  $effect(() => {
+    if (!inRoomCall) return
+    return joinChatStream({
+      message: (data, first) => {
+        let batch: CallBatch
+        try {
+          batch = JSON.parse(data) as CallBatch
+        } catch {
+          console.error('[call] a batch of the chat stream was not read')
+          return
+        }
+        void host.takeBatch(batch, first)
+      },
+    })
   })
 
   function handleWidgetMessage(event: MessageEvent): void {

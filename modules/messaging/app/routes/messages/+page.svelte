@@ -10,6 +10,7 @@
   import { roomStore, selectedRoomId, syncStatus } from '$lib/stores/matrix'
   import type { MatrixMessage, RoomState, Gap } from '$lib/stores/matrix'
   import { callStore, startRoomCall } from '$lib/stores/call-store.svelte'
+  import { joinChatStream } from '$lib/stores/chat-stream'
   import { hasRole, Role, type SessionUser } from '$lib/auth'
   import { resolveBrand } from '$lib/brand'
   import { deriveHue, deriveAbbr } from '$lib/governance/committee-color'
@@ -85,7 +86,7 @@
 
   let messageInput = $state('')
   let sending = $state(false)
-  let eventSource: EventSource | null = null
+  let leaveStream: (() => void) | null = null
   // One toast per outage, not one per reconnect attempt.
   let syncErrorNotified = false
   // MEDIUM (house review, TASK-009 fix round 2): a failed loadRooms() fetch
@@ -422,79 +423,81 @@
     // Left while the rooms were loading: a stream opened now would never be closed.
     if (left) return
 
-    eventSource = new EventSource('/api/messages/sync')
-    eventSource.onopen = () => {
-      // Every stream that opens, the first one and each reconnect, starts with a first snapshot.
-      awaitingFirstSnapshot = true
-      if (streamBroke) {
-        streamBroke = false
-        streamReopened++
-      }
-      syncStatus.set('live')
-    }
-    eventSource.onerror = () => {
-      streamBroke = true
-      syncStatus.set('error')
-    }
-    // Server-side sync failure. It arrives as a NAMED event so it never reaches
-    // onmessage below, whose parser only understands the { nextBatch, rooms }
-    // snapshot shape — an error object there was silently dropped. The server
-    // closes the stream right after sending this, so EventSource reconnects on
-    // its own retry interval (onopen then restores "live").
-    eventSource.addEventListener('sync-error', () => {
-      syncStatus.set('error')
-      if (!syncErrorNotified) {
-        syncErrorNotified = true
-        toast.error($t('messages.matrixSyncInterruptedConnection'))
-      }
-    })
-    eventSource.onmessage = (e) => {
-      try {
-        const sync = JSON.parse(e.data as string) as {
-          nextBatch: string
-          rooms: Array<{
-            roomId: string; events: MatrixMessage[]; unreadCount: number; redactions?: string[]; pollUpdates?: string[]; cutOffAt?: string
-          }>
+    // fresh: the first batch of the stream is what fills the rooms
+    leaveStream = joinChatStream({
+      open: () => {
+        // Every stream that opens, the first one and each reconnect, starts with a first snapshot.
+        awaitingFirstSnapshot = true
+        if (streamBroke) {
+          streamBroke = false
+          streamReopened++
         }
-        // Real data flowed again — re-arm the outage toast. Deliberately NOT on
-        // onopen: a permanently failing sync reconnects every 15 s, and re-arming
-        // there would toast on every cycle.
-        syncErrorNotified = false
-        for (const r of sync.rooms) for (const eventId of r.redactions ?? []) deletedIds.add(eventId)
-        for (const r of sync.rooms) for (const pollId of r.pollUpdates ?? []) pollChanges[pollId] = (pollChanges[pollId] ?? 0) + 1
-        roomStore.update((store) => {
-          const updated = { ...store }
-          for (const r of sync.rooms) {
-            if (updated[r.roomId]) {
-              updated[r.roomId] = {
-                ...updated[r.roomId],
-                ...placesAfter(updated[r.roomId]!, r),
-                messages: mergeMessages(updated[r.roomId].messages, r.events, deletedIds),
-                unreadCount: r.unreadCount
+        syncStatus.set('live')
+      },
+      error: () => {
+        streamBroke = true
+        syncStatus.set('error')
+      },
+      // Server-side sync failure. It arrives as a NAMED event so it never reaches
+      // onmessage below, whose parser only understands the { nextBatch, rooms }
+      // snapshot shape — an error object there was silently dropped. The server
+      // closes the stream right after sending this, so EventSource reconnects on
+      // its own retry interval (onopen then restores "live").
+      syncError: () => {
+        syncStatus.set('error')
+        if (!syncErrorNotified) {
+          syncErrorNotified = true
+          toast.error($t('messages.matrixSyncInterruptedConnection'))
+        }
+      },
+      message: (data) => {
+        try {
+          const sync = JSON.parse(data) as {
+            nextBatch: string
+            rooms: Array<{
+              roomId: string; events: MatrixMessage[]; unreadCount: number; redactions?: string[]; pollUpdates?: string[]; cutOffAt?: string
+            }>
+          }
+          // Real data flowed again — re-arm the outage toast. Deliberately NOT on
+          // onopen: a permanently failing sync reconnects every 15 s, and re-arming
+          // there would toast on every cycle.
+          syncErrorNotified = false
+          for (const r of sync.rooms) for (const eventId of r.redactions ?? []) deletedIds.add(eventId)
+          for (const r of sync.rooms) for (const pollId of r.pollUpdates ?? []) pollChanges[pollId] = (pollChanges[pollId] ?? 0) + 1
+          roomStore.update((store) => {
+            const updated = { ...store }
+            for (const r of sync.rooms) {
+              if (updated[r.roomId]) {
+                updated[r.roomId] = {
+                  ...updated[r.roomId],
+                  ...placesAfter(updated[r.roomId]!, r),
+                  messages: mergeMessages(updated[r.roomId].messages, r.events, deletedIds),
+                  unreadCount: r.unreadCount
+                }
               }
             }
+            return updated
+          })
+          if (awaitingFirstSnapshot) {
+            awaitingFirstSnapshot = false
+            askedForSnapshot.clear()
+            // A room that is not in the list got none of its entries.
+            snapshotEntries = new Map(
+              sync.rooms.filter((r) => $roomStore[r.roomId]).map((r) => [r.roomId, r.events.length])
+            )
           }
-          return updated
-        })
-        if (awaitingFirstSnapshot) {
-          awaitingFirstSnapshot = false
-          askedForSnapshot.clear()
-          // A room that is not in the list got none of its entries.
-          snapshotEntries = new Map(
-            sync.rooms.filter((r) => $roomStore[r.roomId]).map((r) => [r.roomId, r.events.length])
-          )
+        } catch (err) {
+          // The kind of error only: its message can quote what the batch held.
+          console.error('[messages] a batch of the stream was not taken in', { error: err instanceof Error ? err.name : 'unknown error' })
         }
-      } catch (err) {
-        // The kind of error only: its message can quote what the batch held.
-        console.error('[messages] a batch of the stream was not taken in', { error: err instanceof Error ? err.name : 'unknown error' })
-      }
-    }
+      },
+    }, { fresh: true })
   })
 
   onDestroy(() => {
     left = true
     narrowQuery?.removeEventListener('change', onNarrowChange)
-    eventSource?.close()
+    leaveStream?.()
     if (clockTimer !== null) clearInterval(clockTimer)
   })
 

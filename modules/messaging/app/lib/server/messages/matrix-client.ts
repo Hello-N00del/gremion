@@ -1,3 +1,4 @@
+import { callEventsOf, type CallEvent } from '$lib/components/call-events'
 import { env } from '$env/dynamic/private'
 import { error } from '@sveltejs/kit'
 import { currentTenantId, getTenant } from '$lib/server/tenant/context'
@@ -193,6 +194,8 @@ function updatedPollIds(events: RawTimelineEvent[]): string[] {
 
 export interface SyncResponse {
   nextBatch: string
+  /** Rooms the person left or was removed from since the batch before. */
+  leftRooms?: string[]
   rooms: {
     roomId: string
     events: MatrixMessage[]
@@ -200,6 +203,8 @@ export interface SyncResponse {
     /** Ids of events redacted in this batch, empty when there is none. */
     redactions: string[]
     /** Ids of polls with a vote or an end in this batch, empty when there is none. */
+    /** Events a running call window may be told about, on live batches only (components/call-events.ts). */
+    callEvents?: CallEvent[]
     pollUpdates: string[]
     /** Set only when the chat server cut this timeline off (more happened than the batch holds): where the
      *  history before the batch begins, a `from` for the history. */
@@ -608,7 +613,9 @@ class MatrixClient {
         join?: Record<string, {
           timeline?: { events?: RawTimelineEvent[]; limited?: boolean; prev_batch?: string }
           unread_notifications?: { notification_count?: number }
+          state?: { events?: RawTimelineEvent[] }
         }>
+        leave?: Record<string, unknown>
       }
     }
 
@@ -619,18 +626,25 @@ class MatrixClient {
     const rooms: SyncResponse['rooms'] = []
     for (const [roomId, room] of Object.entries(raw.rooms?.join ?? {})) {
       const timeline = room.timeline?.events ?? []
+      // Not on the first batch: it names the whole state, and the call window reads that itself.
+      const callEvents = since ? callEventsOf(roomId, [...(room.state?.events ?? []), ...timeline]) : []
       rooms.push({
         roomId,
         events: timeline.flatMap(toEntries),
         unreadCount: messageUnread.get(roomId) ?? 0,
         redactions: redactedIds(timeline),
         pollUpdates: updatedPollIds(timeline),
+        ...(callEvents.length > 0 ? { callEvents } : {}),
         ...(room.timeline?.limited && room.timeline.prev_batch ? { cutOffAt: room.timeline.prev_batch } : {})
       })
     }
-    return degraded
-      ? { nextBatch: raw.next_batch, rooms, countsDegraded: true }
-      : { nextBatch: raw.next_batch, rooms }
+    const leftRooms = Object.keys(raw.rooms?.leave ?? {})
+    return {
+      nextBatch: raw.next_batch,
+      rooms,
+      ...(leftRooms.length > 0 ? { leftRooms } : {}),
+      ...(degraded ? { countsDegraded: true } : {}),
+    }
   }
 
   async getMessages(
