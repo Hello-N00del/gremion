@@ -1664,7 +1664,7 @@ signin_judge() {   # <word of signin_look> <whose page>
 }
 
 check_signin() {
-    local host realm verdict base="https://${PLATFORM_DOMAIN}"
+    local host realm verdict
     while read -r host realm; do
         [[ -n "$host" ]] || continue
         verdict="$(signin_look "$host" "$EDGE_HTTPS_PORT" "$EDGE_BIND_IP" "$realm" gremion-ui \
@@ -1680,9 +1680,9 @@ check_signin() {
         info "no router for the operators' realm on this edge: its sign-in page was not asked for"
         return 0
     fi
-    [[ "$EDGE_HTTPS_PORT" == 443 ]] || base="${base}:${EDGE_HTTPS_PORT}"
+    # the realm's own address is fixed and carries no port, whatever port the edge listens on
     verdict="$(signin_look "$PLATFORM_DOMAIN" "$EDGE_HTTPS_PORT" "$EDGE_BIND_IP" platform account-console \
-        "${base}/auth/realms/platform/account/" "$HTTP_TIMEOUT" -k)"
+        "https://${PLATFORM_DOMAIN}/auth/realms/platform/account/" "$HTTP_TIMEOUT" -k)"
     if [[ "$verdict" == http_404 ]]; then
         notchecked "the operators' sign-in page: the operators' realm is not there (404); gremion-tenant init makes it"
     else
