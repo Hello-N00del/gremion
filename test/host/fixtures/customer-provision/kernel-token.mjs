@@ -8,7 +8,7 @@
 //     The authorization code flow of the client gremion-ui at the customer's own realm, through the edge: PKCE,
 //     the level asked by acr_values (loa2 with a fresh login), the sign-in pages as a browser fills them, the code
 //     taken from the redirect to the app's callback (never sent there) and exchanged with the client secret.
-//     Without --totp-secret-file's file, a CONFIGURE_TOTP page enrols it and the file is written. The access token
+//     A CONFIGURE_TOTP page enrols a second factor and writes --totp-secret-file, also over one on file. The access token
 //     goes to --token-out (0600); printed are only its acr, iss, azp, aud, lifetime and whether it has auth_time.
 //
 //   invite --app <https://host> --realm-url ... --user ... --password-file F --totp-secret-file F --body-file F
@@ -38,7 +38,8 @@ async function signInPages(b, app, authorize, o) {
     password: readSecret(need(o, 'password-file')),
     totpSecret: t.secret,
     totpUsedAt: t.usedAt,
-    totpSecretOut: t.secret ? undefined : totpFile,
+    // written whenever a page enrols one: a value left by an unfinished enrolment is not what Keycloak holds
+    totpSecretOut: totpFile,
     lastName: 'Admin',
     until: (u) => onAppPage(app.hostname, u),
   })

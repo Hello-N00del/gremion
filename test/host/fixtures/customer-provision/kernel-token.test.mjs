@@ -25,6 +25,9 @@ const USER = 'roles+proof-x-rat@proof.test'
 const TYPED = `Stub-Aa1!-${randomUUID()}`
 const CLIENT_SECRET = `stub-${randomUUID()}`
 const TOTP_SECRET = 'AAAABBBBCCCCDDDD'
+// the value a later enrolment page offers, and the one an unfinished enrolment left on file
+const NEXT_TOTP = 'EEEEFFFFEEEEFFFF'
+const LEFT_TOTP = 'ZZZZZZZZZZZZZZZZ'
 
 const seen = { authorize: [], tokenPosts: [], invite: null, enrolled: 0, otp: 0 }
 const codes = new Map()
@@ -68,14 +71,14 @@ async function stub(req, res) {
   const done = () => {
     const code = `code-${q.get('sid')}`
     codes.set(code, flow)
-    return redirect(res, `${flow.redirect_uri}?code=${code}&state=${flow.state ?? ''}`)
+    return redirect(res, `${flow.redirect_uri}?code=${code}&state=${seen.otherState ?? flow.state ?? ''}`)
   }
   if (u.pathname === `${kc}/login-actions/password`) {
     const f = new URLSearchParams(await body(req))
     if (f.get('username') !== USER || f.get('password') !== TYPED) return page(res, 'refused')
     if (flow.acr_values === 'loa2') return page(res, `<form action="${form('otp')}" method="post"><input name="otp"></form>`)
     // the first sign-in of an account without a second factor: the required action
-    if (seen.wantEnrol) return page(res, `<form action="${form('totp')}" method="post"><input name="totpSecret" value="${TOTP_SECRET}"><input name="totp"></form>`)
+    if (seen.wantEnrol) return page(res, `<form action="${form('totp')}" method="post"><input name="totpSecret" value="${seen.enrolValue ?? TOTP_SECRET}"><input name="totp"></form>`)
     return done()
   }
   if (u.pathname === `${kc}/login-actions/totp`) {
@@ -207,6 +210,35 @@ describe('kernel-token token', () => {
     assert.match(r.stderr, /unauthorized_client/)
     assert.ok(!existsSync(file('token-refused')))
     assert.ok(!r.stderr.includes('not-the-secret'))
+  })
+})
+
+describe('kernel-token token, what it refuses and what it keeps', () => {
+  it('takes no code that comes back with another state', async () => {
+    seen.otherState = 'not-of-this-request'
+    const before = seen.tokenPosts.length
+    const args = tokenArgs('loa1')
+    args[args.indexOf('--token-out') + 1] = file('token-other-state')
+    const r = await run(TOKEN_SCRIPT, args)
+    seen.otherState = undefined
+    assert.equal(r.status, 1)
+    assert.match(r.stderr, /without a code of this request/)
+    assert.equal(seen.tokenPosts.length, before, 'the code was exchanged')
+    assert.ok(!existsSync(file('token-other-state')))
+  })
+
+  it('keeps the value it enrols, in place of one an unfinished enrolment left on file', async () => {
+    writeFileSync(file('left-totp'), `${LEFT_TOTP}\n`)
+    seen.wantEnrol = true
+    seen.enrolValue = NEXT_TOTP
+    const args = tokenArgs('loa1')
+    args[args.indexOf('--totp-secret-file') + 1] = file('left-totp')
+    args[args.indexOf('--token-out') + 1] = file('token-enrolled-again')
+    const r = await run(TOKEN_SCRIPT, args)
+    seen.enrolValue = undefined
+    assert.equal(r.status, 0, r.stderr)
+    assert.equal(readFileSync(file('left-totp'), 'utf8').trim(), NEXT_TOTP)
+    assert.ok(!r.stdout.includes(NEXT_TOTP) && !r.stderr.includes(NEXT_TOTP))
   })
 })
 

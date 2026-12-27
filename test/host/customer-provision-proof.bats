@@ -578,7 +578,7 @@ EOF
     command -v node >/dev/null || skip "node not on PATH"
     run node --test "$REPO_ROOT/test/host/fixtures/customer-provision/kernel-token.test.mjs"
     [ "$status" -eq 0 ] || { printf '%s\n' "$output" | tail -30; return 1; }
-    [[ "$output" =~ pass\ ([0-9]+) ]] && [ "${BASH_REMATCH[1]}" -ge 9 ]
+    [[ "$output" =~ pass\ ([0-9]+) ]] && [ "${BASH_REMATCH[1]}" -ge 11 ]
 }
 
 # judged <one judge call> -- prints the judge's line and RED=0|1
@@ -699,10 +699,11 @@ kt_call() { # <container> <host> <token file> <method> <path> [body]
 kernel_story() { # <KT_BAD>
     export KT_BAD="$1"
     mkdir -p "${BATS_TEST_TMPDIR}/root/runtime"; echo blue > "${BATS_TEST_TMPDIR}/root/runtime/active-colour"
-    rm -f "${PROOF_OUT:?}/granted" "${PROOF_OUT:?}/kt.log" "${PROOF_OUT:?}/calls.log" "${PROOF_OUT:?}/skc.log"
+    rm -f "${PROOF_OUT:?}/granted" "${PROOF_OUT:?}/kt.log" "${PROOF_OUT:?}/calls.log" "${PROOF_OUT:?}/skc.log" "${PROOF_OUT:?}/docker.argv" "${PROOF_OUT:?}/docker.stdin"
     local line='{"msg":"kernel-api: token refused"}'
     [[ "$1" != ca ]] || line='{"msg":"kernel-api: identity provider unavailable"}'
-    printf '#!/usr/bin/env bash\ncase " $* " in *" -i "*) cat > /dev/null ;; *" logs "*) echo %q ;; esac\n' "$line" > "${BATS_TEST_TMPDIR}/bin/docker"
+    # the fake docker keeps its arguments and, apart from them, what it was given on stdin
+    printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "$PROOF_OUT/docker.argv"\ncase " $* " in *" -i "*) cat >> "$PROOF_OUT/docker.stdin" ;; *" logs "*) echo %q ;; esac\n' "$line" > "${BATS_TEST_TMPDIR}/bin/docker"
     run_cp "$kernel_world"'; phase_customer_kernel_token; echo "RED=$RED CHECKS=$CHECKS"'
 }
 
@@ -714,7 +715,14 @@ kernel_story() { # <KT_BAD>
     [[ "$output" != *the-client-secret* && "$output" != *tok-loa* ]] || { echo "a secret is in the output" >&2; return 1; }
     # without customer-admins' credentials the phase prepares the account itself, then signs in at both levels
     grep -q 'requiredActions=\["CONFIGURE_TOTP"\]' "$PROOF_OUT/skc.log"
-    grep -q -- '--acr loa1' "$PROOF_OUT/kt.log" && grep -q -- '--acr loa2' "$PROOF_OUT/kt.log"
+    grep -q -- '--acr loa1' "$PROOF_OUT/kt.log"
+    grep -q -- '--acr loa2' "$PROOF_OUT/kt.log"
+    # the prepared password reaches kcadm on stdin, never on an argument
+    local pw; pw="$(cat "$PROOF_OUT/secrets/admin-rat-pw")"
+    [ -n "$pw" ]
+    grep -q 'reset-password' "$PROOF_OUT/docker.argv"
+    grep -qF "$pw" "$PROOF_OUT/docker.stdin"
+    ! grep -qF "$pw" "$PROOF_OUT/docker.argv" "$PROOF_OUT/skc.log" || { echo "the password is on an argument" >&2; return 1; }
     # the other customer's host got the first customer's good token
     grep -q '^cid-gremion-ui rat.proof-y.proof.example.org tok-loa2 GET ' "$PROOF_OUT/calls.log"
 }
