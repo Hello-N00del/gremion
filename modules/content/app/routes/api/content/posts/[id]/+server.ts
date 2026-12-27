@@ -21,6 +21,7 @@ import {
 } from '$lib/server/content/route-auth'
 import { resolveContentBackendOr503 } from '$lib/server/content/backend/resolve'
 import { requireContentId } from '$lib/server/content/ids'
+import { requireRecentSignIn } from '$lib/server/auth/recent-sign-in'
 import { sanitizeRichHtml } from '$lib/server/security/html-sanitize'
 import type { ChannelId } from '$lib/server/content/types'
 
@@ -156,6 +157,12 @@ export const DELETE: RequestHandler = async (event) => {
   const id = requireContentId(event.params.id)
   const post = await backend.getPost(id)
   if (!post) throw error(404, 'Not found')
+
+  // A post somebody else wrote goes only right after a sign-in.
+  if (post.created_by !== event.locals.user?.id) {
+    const again = requireRecentSignIn(event.locals)
+    if (again) return again
+  }
 
   await backend.deletePost(id)
   return json({ ok: true })

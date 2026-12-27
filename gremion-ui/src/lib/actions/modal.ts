@@ -6,7 +6,9 @@
  *    container itself) and restores focus to the previously focused element
  *    (the trigger) on close/unmount;
  *  - traps Tab / Shift+Tab within the dialog so keyboard focus cannot escape
- *    to the page behind it;
+ *    to the page behind it (trapFocus, also usable on its own). Elements marked
+ *    `data-modal-companion` outside the dialog belong to the round, and Escape
+ *    pressed in one of them reaches the dialog;
  *  - locks background scrolling: it freezes the document body and the app's
  *    main scroll container, and swallows wheel/touchmove that would otherwise
  *    bleed through to content behind the scrim. A gesture over something that
@@ -34,6 +36,8 @@ function isVisible(el: HTMLElement): boolean {
   // Skip elements explicitly hidden via the `hidden` attribute or display/visibility.
   // (offsetParent / getClientRects aren't reliable in jsdom, so we read computed style.)
   if (el.hidden || el.closest('[hidden]')) return false
+  // An inert element cannot take focus (the nav drawer makes everything outside it inert).
+  if (el.closest('[inert]')) return false
   const style = typeof window !== 'undefined' ? window.getComputedStyle(el) : null
   if (style && (style.display === 'none' || style.visibility === 'hidden')) return false
   return true
@@ -41,6 +45,78 @@ function isVisible(el: HTMLElement): boolean {
 
 function getFocusable(container: HTMLElement): HTMLElement[] {
   return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(isVisible)
+}
+
+/** Marks something outside the dialog that stays usable while it is open (the sign-in-again notice). It takes no focus by itself. */
+const COMPANION_SELECTOR = '[data-modal-companion]'
+
+/** The open focus traps, the top one last. */
+const traps: HTMLElement[] = []
+
+/**
+ * Svelte action: Tab and Shift+Tab go round the dialog and then its companions. A dialog that brings its own scroll handling and focus on open
+ * can use this alone; `modal` includes it.
+ */
+export function trapFocus(node: HTMLElement) {
+  traps.push(node)
+
+  function onTab(event: KeyboardEvent) {
+    const inside = getFocusable(node)
+    // looked up on each Tab: a companion may appear while the dialog is open
+    const companions = Array.from(document.querySelectorAll<HTMLElement>(COMPANION_SELECTOR)).flatMap(getFocusable)
+    if (inside.length === 0 && companions.length === 0) {
+      // Nothing focusable inside — keep focus on the container itself.
+      event.preventDefault()
+      node.focus()
+      return
+    }
+    const back = event.shiftKey
+    const current = document.activeElement as HTMLElement
+    const at = companions.indexOf(current)
+    let target: HTMLElement | undefined
+    if (at !== -1) {
+      target = back ? (companions[at - 1] ?? inside.at(-1) ?? companions.at(-1)) : (companions[at + 1] ?? inside[0] ?? companions[0])
+    } else if (current === node || !node.contains(current)) {
+      target = back ? (inside.at(-1) ?? companions.at(-1)) : (inside[0] ?? companions[0])
+    } else if (back && current === inside[0]) {
+      target = companions.at(-1) ?? inside.at(-1)
+    } else if (!back && current === inside.at(-1)) {
+      target = companions[0] ?? inside[0]
+    }
+    // anywhere else in the dialog the browser's own step is right
+    if (!target) return
+    event.preventDefault()
+    target.focus()
+  }
+
+  function onKeydown(event: KeyboardEvent) {
+    if (event.key === 'Tab') onTab(event)
+  }
+
+  // A key pressed in a companion, or after the focused control has gone, does not pass through the dialog.
+  function onOutsideKeydown(event: KeyboardEvent) {
+    if (traps.at(-1) !== node) return
+    const from = event.target
+    if (from !== document.body && !(from instanceof Element && from.closest(COMPANION_SELECTOR))) return
+    if (event.key === 'Tab') {
+      onTab(event)
+    } else if (event.key === 'Escape') {
+      event.stopPropagation()
+      node.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    }
+  }
+
+  node.addEventListener('keydown', onKeydown)
+  document.addEventListener('keydown', onOutsideKeydown)
+
+  return {
+    destroy() {
+      const i = traps.lastIndexOf(node)
+      if (i !== -1) traps.splice(i, 1)
+      node.removeEventListener('keydown', onKeydown)
+      document.removeEventListener('keydown', onOutsideKeydown)
+    },
+  }
 }
 
 // Reference-count the scroll lock so stacked dialogs don't clobber each other's
@@ -126,38 +202,14 @@ export function modal(node: HTMLElement, options: ModalActionOptions = {}) {
   // Element that had focus before the dialog opened — restored on close.
   const previouslyFocused = document.activeElement as HTMLElement | null
 
-  function onKeydown(event: KeyboardEvent) {
-    if (event.key !== 'Tab') return
-    const focusable = getFocusable(node)
-    if (focusable.length === 0) {
-      // Nothing focusable inside — keep focus on the container itself.
-      event.preventDefault()
-      node.focus()
-      return
-    }
-    const first = focusable[0]
-    const last = focusable[focusable.length - 1]
-    const current = document.activeElement
-
-    if (event.shiftKey) {
-      if (current === first || current === node || !node.contains(current)) {
-        event.preventDefault()
-        last.focus()
-      }
-    } else {
-      if (current === last || current === node || !node.contains(current)) {
-        event.preventDefault()
-        first.focus()
-      }
-    }
-  }
+  let trap: ReturnType<typeof trapFocus> | undefined
 
   function activate() {
     if (active) return
     active = true
     openDialogs.add(node)
     lockScroll()
-    node.addEventListener('keydown', onKeydown)
+    trap = trapFocus(node)
     // Move focus into the dialog: first focusable element, else the container.
     const focusable = getFocusable(node)
     const target = focusable[0] ?? node
@@ -169,7 +221,7 @@ export function modal(node: HTMLElement, options: ModalActionOptions = {}) {
     if (!active) return
     active = false
     openDialogs.delete(node)
-    node.removeEventListener('keydown', onKeydown)
+    trap?.destroy()
     unlockScroll()
     // Restore focus to the trigger if it's still in the DOM.
     if (previouslyFocused && document.contains(previouslyFocused)) {

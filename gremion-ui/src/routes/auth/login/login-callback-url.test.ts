@@ -21,6 +21,23 @@ const open = (callbackUrl: string | null, extra = '') => {
 
 beforeEach(() => signIn.mockReset())
 
+describe('/auth/login after signing out', () => {
+  test('forgets the way back from signing in again', () => {
+    sessionStorage.setItem('gremion.sign-in-again', 'x')
+    open(null, '?loggedOut=1')
+    render(Page)
+    expect(sessionStorage.getItem('gremion.sign-in-again')).toBeNull()
+  })
+
+  test('an ordinary visit keeps it', () => {
+    sessionStorage.setItem('gremion.sign-in-again', 'x')
+    open(null)
+    render(Page)
+    expect(sessionStorage.getItem('gremion.sign-in-again')).toBe('x')
+    sessionStorage.clear()
+  })
+})
+
 describe('/auth/login callbackUrl', () => {
   test.each([
     ['/finance', '/finance'],

@@ -21,6 +21,7 @@ import {
   forbiddenCommitteeTags,
   loadEventAuthzContext,
 } from '$lib/server/calendar/event-authz'
+import { requireRecentSignIn } from '$lib/server/auth/recent-sign-in'
 import { m } from '$lib/i18n/paraglide/messages.js'
 
 const recurrenceSchema = z.object({
@@ -222,6 +223,12 @@ export const DELETE: RequestHandler = async ({ params, locals }) => {
   }
   if (!canManageEvent(await loadEventAuthzContext(user), existing)) {
     return json({ success: false, error: 'Forbidden' }, { status: 403 })
+  }
+
+  // An event somebody else created goes only right after a sign-in.
+  if (existing.createdBy !== user.id) {
+    const again = requireRecentSignIn(locals)
+    if (again) return again
   }
 
   const caldavUid = await backend.deleteEvent(params.id!)

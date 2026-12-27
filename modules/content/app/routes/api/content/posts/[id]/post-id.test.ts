@@ -54,7 +54,7 @@ const PID = '0b7c6f1e-4a8e-4c51-9f3a-2d1e8c7b6a50'
 type Ev = Parameters<typeof PATCH>[0]
 
 function makeEvent(opts: {
-  user?: { roles: string[]; groups: string[]; id: string } | null
+  user?: { roles: string[]; groups: string[]; id: string; signInAt?: number } | null
   body?: unknown
   id?: string
 }): Ev {
@@ -265,7 +265,7 @@ describe('/api/content/posts/[id]', () => {
 
   it('DELETE 200s for a content.author', async () => {
     const res = await DELETE(
-      makeEvent({ user: { roles: ['member'], groups: ['admin'], id: 'u1' } }),
+      makeEvent({ user: { roles: ['member'], groups: ['admin'], id: 'u1', signInAt: Math.floor(Date.now() / 1000) } }),
     )
     expect(res.status).toBe(200)
     expect(mockDelete).toHaveBeenCalledWith(PID)

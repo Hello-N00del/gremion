@@ -57,6 +57,7 @@ const PROBLEM_CODES = {
   'voting-not-allowed': 'voting_not_allowed',
   'unit-required': 'unit_required',
   constraint: 'constraint',
+  'sign-in-again': 'sign_in_again',
   // the wrapper's own types (handlers/write.ts, tenancy/hook.ts)
   'no-person': 'no_person',
   conflict: 'conflict',
@@ -128,6 +129,8 @@ export class KernelWriteError extends Error {
  */
 export function kernelWriteErrorBody(err: KernelWriteError): Record<string, unknown> {
   if (err.stepUp) return { error: STEP_UP_REQUIRED, requiredLoa: LOA.STEP_UP }
+  // the same answer as the app's own check (lib/server/auth/recent-sign-in.ts): the page goes to /auth/confirm. A write done in part is told below.
+  if (err.code === 'sign_in_again' && !err.outcomeUnknown) return { success: false, code: 'SIGN_IN_AGAIN', error: 'SIGN_IN_AGAIN' }
   return { success: false, code: err.code, error: err.code, ...(err.outcomeUnknown ? { outcomeUnknown: true } : {}) }
 }
 

@@ -22,6 +22,17 @@ describe('privileged capabilities (TRD-090: a capability grant is a step-up gran
     expect(CAPABILITIES.filter((c) => guarded.includes(c.key) && !c.privileged).map((c) => c.key)).toEqual([])
     expect(CAPABILITIES.filter((c) => guarded.includes(c.key)).map((c) => c.key).sort()).toEqual([...guarded].sort())
   })
+  // Every idt.*.manage right is privileged unless it is named here, each with its reason.
+  const NOT_PRIVILEGED: Readonly<Record<string, string>> = {
+    'idt.settings.manage': 'Its deletions ask for a recent sign-in at the route; granting it stays a normal grant until the operator decides otherwise.',
+    'idt.portal.manage': 'Its deletions ask for a recent sign-in at the route; granting it stays a normal grant until the operator decides otherwise.',
+    'idt.groups.manage': 'Its deletions ask for a recent sign-in at the route; granting it stays a normal grant until the operator decides otherwise.',
+    'idt.beschluesse.manage': 'Its deletions ask for a recent sign-in at the route; granting it stays a normal grant until the operator decides otherwise.',
+  }
+  it('every idt.*.manage right is privileged, apart from the named exceptions', () => {
+    const unflagged = CAPABILITIES.filter((c) => /^idt\..*\.manage$/.test(c.key) && !c.privileged).map((c) => c.key)
+    expect(unflagged.sort()).toEqual(Object.keys(NOT_PRIVILEGED).sort())
+  })
 })
 
 describe('roleIncludes with the scope of the body the grant is made in', () => {

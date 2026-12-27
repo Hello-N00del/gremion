@@ -49,7 +49,8 @@ vi.mock('$lib/server/governance/org-units-db', () => ({ isMemberOf: vi.fn(async 
 
 import { POST, PATCH, DELETE } from './[id]/cards/+server'
 
-const member = { auth: async () => ({ user: { id: 'person-id-private', roles: ['member'] } }) } as never
+const signedIn = { id: 'person-id-private', roles: ['member'], signInAt: Math.floor(Date.now() / 1000) }
+const member = { user: signedIn, auth: async () => ({ user: signedIn }) } as never
 let warn: ReturnType<typeof vi.spyOn>
 
 beforeEach(() => {

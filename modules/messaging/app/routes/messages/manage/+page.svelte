@@ -12,6 +12,7 @@
   import { hasRole, Role, type SessionUser } from '$lib/auth'
   import { toast } from 'svelte-sonner'
   import type { PageData } from './$types'
+  import { deleteRequest, goToSignInAgain, needsSignInAgain } from '$lib/auth/sign-in-again'
 
   let { data }: { data: PageData } = $props()
 
@@ -135,6 +136,10 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ orgUnitId: unitId }),
       })
+      if (await needsSignInAgain(res)) {
+        goToSignInAgain()
+        return
+      }
       if (!res.ok) {
         toast.error($t('messages.roomCouldNotBe2'))
         return
@@ -184,10 +189,10 @@
   async function deleteRoom(rowKey: string, unitId: string, roomId: string) {
     busyKey = rowKey
     try {
-      const res = await fetch(
+      const res = await deleteRequest(
         `/api/messages/rooms/${encodeURIComponent(roomId)}?orgUnitId=${encodeURIComponent(unitId)}`,
-        { method: 'DELETE' },
       )
+      if (!res) return
       if (!res.ok) {
         toast.error($t('messages.roomCouldNotBe'))
         return

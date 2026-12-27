@@ -6,6 +6,7 @@
   import { createTrackClient, type CallResult, type TrackClient } from '$lib/handover/track-client'
   import BindingPicker from './BindingPicker.svelte'
   import ModuleSelection from './ModuleSelection.svelte'
+  import { goToSignInAgain, signInAgainDone } from '$lib/auth/sign-in-again'
 
   // The admin's controls for one track: the countersignature switch, the offices it applies to, the modules that
   // contribute, and archiving (one way, so it asks first). Every change goes through the track routes, which are
@@ -49,6 +50,10 @@
     try {
       const result = await call()
       if (!result.ok) {
+        if (result.code === 'SIGN_IN_AGAIN') {
+          goToSignInAgain()
+          return false
+        }
         message = { kind: 'error', text: errorLabel(result.code) }
         return false
       }
@@ -106,7 +111,7 @@
     {#if confirming}
       <p class="admin-confirm">{$t('handover.admin.archiveConfirm')}</p>
       <p class="admin-actions">
-        <button type="button" class="btn btn-danger admin-btn" disabled={busy} onclick={() => run(() => client.archive(track.id), () => (confirming = false))}>{$t('handover.admin.archiveYes')}</button>
+        <button type="button" class="btn btn-danger admin-btn" disabled={busy} onclick={() => run(() => client.archive(track.id), () => { signInAgainDone(); confirming = false })}>{$t('handover.admin.archiveYes')}</button>
         <button type="button" class="btn admin-btn" disabled={busy} onclick={() => (confirming = false)}>{$t('handover.common.cancel')}</button>
       </p>
     {:else}
