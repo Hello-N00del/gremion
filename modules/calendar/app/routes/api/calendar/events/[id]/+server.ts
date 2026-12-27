@@ -3,6 +3,10 @@
 // Single-event read/update/delete. Non-manual sources (helios, holiday) are
 // read-only from the UI's perspective: PATCH and DELETE reject them with 403.
 // Minutes-sourced events are still user-created and remain editable.
+// An event the person may not see (lib/server/calendar/event-visibility.ts) is answered like an unknown id by
+// all three. When the committees or the memberships cannot be read and that leaves it open, all three answer
+// 503 "try again" instead. An election's date is everybody's to see and read-only: PATCH and DELETE say so
+// without a look-up.
 // F1-FIX-08 (S3#29): PATCH/DELETE also require the creator, a member of one of
 // the event's committees, or CouncilAdmin (see lib/server/calendar/event-authz).
 
@@ -14,12 +18,14 @@ import type { SessionUser } from '$lib/auth/types'
 import { resolveCalendarBackendOr503 } from '$lib/server/calendar/backend/resolve'
 import type { DbEvent, DbRecurrence } from '$lib/server/calendar/backend'
 import { expandRecurringEvents } from '$lib/server/calendar/recurrence-expand'
+import { visibleEvent } from '$lib/server/calendar/event-visibility'
 import { endBeforeStartMessage, endsBeforeStart } from '$lib/server/calendar/event-validation'
 import {
   canManageEvent,
   canPublishEvent,
   forbiddenCommitteeTags,
   loadEventAuthzContext,
+  type EventAuthzContext,
 } from '$lib/server/calendar/event-authz'
 import { requireRecentSignIn } from '$lib/server/auth/recent-sign-in'
 import { m } from '$lib/i18n/paraglide/messages.js'
@@ -47,6 +53,25 @@ const updateSchema = z.object({
   recurrence: recurrenceSchema.nullable().optional(),
 })
 
+const notFound = () => json({ success: false, error: 'Not found' }, { status: 404 })
+const unchecked = () => json({ success: false, error: m['calendar.dateCheckFailed']() }, { status: 503 })
+const readOnly = () => json({ success: false, error: 'Event is read-only (automation source)' }, { status: 403 })
+
+/** What the person may change, when they see `event`; or the answer that ends the request. */
+async function authorizeWrite(user: SessionUser, event: DbEvent): Promise<EventAuthzContext | Response> {
+  let authz: EventAuthzContext
+  try {
+    authz = await loadEventAuthzContext(user)
+  } catch (err) {
+    // Without the memberships the rule for changing cannot be decided either.
+    console.error('[calendar] the membership look-up failed:', err instanceof Error ? err.name : typeof err)
+    return unchecked()
+  }
+  const seen = await visibleEvent(user, event, { memberOf: authz.memberUnitIds })
+  if (seen === 'unchecked') return unchecked()
+  return seen ? authz : notFound()
+}
+
 export const GET: RequestHandler = async ({ params, locals }) => {
   const session = await locals.auth()
   const user = session?.user as SessionUser | undefined
@@ -56,8 +81,9 @@ export const GET: RequestHandler = async ({ params, locals }) => {
   const resolved = resolveCalendarBackendOr503()
   if (resolved instanceof Response) return resolved
   const backend = resolved
-  const ev = await backend.getEvent(params.id!)
-  if (!ev) return json({ success: false, error: 'Not found' }, { status: 404 })
+  const ev = await visibleEvent(user, await backend.getEvent(params.id!))
+  if (ev === 'unchecked') return unchecked()
+  if (!ev) return notFound()
   return json({ success: true, data: ev })
 }
 
@@ -73,13 +99,11 @@ export const PATCH: RequestHandler = async ({ params, request, locals }) => {
   const backend = resolved
 
   const existing = await backend.getEvent(params.id!)
-  if (!existing) return json({ success: false, error: 'Not found' }, { status: 404 })
-  if (existing.readOnly) {
-    return json(
-      { success: false, error: 'Event is read-only (automation source)' },
-      { status: 403 },
-    )
-  }
+  if (!existing) return notFound()
+  if (existing.source === 'helios') return readOnly()
+  const authz = await authorizeWrite(user, existing)
+  if (authz instanceof Response) return authz
+  if (existing.readOnly) return readOnly()
 
   let body: unknown
   try {
@@ -107,7 +131,6 @@ export const PATCH: RequestHandler = async ({ params, request, locals }) => {
 
   // S3#29: creator, committee member or CouncilAdmin only; publishing and
   // committee tagging need committee membership or CouncilAdmin.
-  const authz = await loadEventAuthzContext(user)
   if (!canManageEvent(authz, existing)) {
     return json({ success: false, error: 'Forbidden' }, { status: 403 })
   }
@@ -214,14 +237,12 @@ export const DELETE: RequestHandler = async ({ params, locals }) => {
   const backend = resolved
 
   const existing = await backend.getEvent(params.id!)
-  if (!existing) return json({ success: false, error: 'Not found' }, { status: 404 })
-  if (existing.readOnly) {
-    return json(
-      { success: false, error: 'Event is read-only (automation source)' },
-      { status: 403 },
-    )
-  }
-  if (!canManageEvent(await loadEventAuthzContext(user), existing)) {
+  if (!existing) return notFound()
+  if (existing.source === 'helios') return readOnly()
+  const authz = await authorizeWrite(user, existing)
+  if (authz instanceof Response) return authz
+  if (existing.readOnly) return readOnly()
+  if (!canManageEvent(authz, existing)) {
     return json({ success: false, error: 'Forbidden' }, { status: 403 })
   }
 
