@@ -4,6 +4,8 @@
 //   - at least one of its committees is one the person may see: open to all members (guests read the dates of
 //     open committees too), or one on whose roster the person is, or the person sees all governance;
 //   - it is marked public (isPublic: somebody put it into the shared calendar);
+//   - the election automation entered it (source 'helios'): people outside the committee may be entitled to
+//     vote. No request body sets the source; the type and the title, which a person chooses, count for nothing;
 //   - the person made it.
 // An event of an open and a closed committee is shown whole: the list of committees names the closed one anyway.
 // Without a signed-in person the answer is empty.
@@ -14,6 +16,7 @@
 import { getOrgUnitIdsForUser, listOrgUnits } from '$lib/server/governance/org-units-db'
 import { canSeeOrgUnit, seesAllGovernance, type OrgUnitVisibility } from '$lib/server/governance/visibility'
 import type { Role } from '$lib/auth'
+import type { EventSource } from './backend/port'
 
 /** The signed-in person, as visibility.ts takes one. Declared here because the lint run over modules/ cannot
  *  resolve the kernel's types, and a union with an unresolved one is an error to it. */
@@ -27,6 +30,7 @@ export interface AudienceEvent {
   readonly committeeIds: readonly string[]
   readonly isPublic: boolean
   readonly createdBy: string
+  readonly source: EventSource
 }
 
 export interface VisibleEventsOptions {
@@ -49,7 +53,7 @@ interface Audience {
 }
 
 function maySee(viewer: EventViewer, event: AudienceEvent, audience: Audience): boolean {
-  if (event.committeeIds.length === 0 || event.isPublic === true) return true
+  if (event.committeeIds.length === 0 || event.isPublic === true || event.source === 'helios') return true
   if (seesAllGovernance(viewer) || event.createdBy === viewer.id) return true
   return event.committeeIds.some((id) => {
     // A committee the list does not name counts as closed.
@@ -142,8 +146,8 @@ export async function readableCommittees(
   if (seesAllGovernance(viewer)) return unitIds
   const committees = await lookUp('committee', readCommittees, null)
   const existing = committees ? unitIds.filter((id) => committees.has(id)) : unitIds
-  // One event per committee that nothing but the committee could show: not public, made by nobody.
-  const asked = existing.map((id) => ({ committeeIds: [id], isPublic: false, createdBy: '' }))
+  // One event per committee that nothing but the committee could show: not public, entered by hand, made by nobody.
+  const asked = existing.map((id) => ({ committeeIds: [id], isPublic: false, createdBy: '', source: 'manual' as const }))
   const seen = await visibleEvents(viewer, asked, { committees: committees ?? new Map() })
   return seen.length === asked.length ? existing : null
 }

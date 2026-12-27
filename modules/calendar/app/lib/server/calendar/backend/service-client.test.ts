@@ -373,6 +373,15 @@ describe('ServiceCalendarClient — method routing', () => {
     }
   })
 
+  // The app decides from the source who may see the date: an election's date is everybody's.
+  it('reads the source as the leaf sends it', async () => {
+    const client = new ServiceCalendarClient()
+    for (const source of ['manual', 'helios']) {
+      resetStub({ body: makeEventBody({ source }) })
+      expect((await withTenant(() => client.getEvent('ev-1')))!.source).toBe(source)
+    }
+  })
+
   it('createEvent → POST /api/v1/events', async () => {
     resetStub({ firstStatus: 201, body: makeEventBody() })
     const client = new ServiceCalendarClient()

@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=README.md sha256=68846b5641385c8d9e243b0ba6d7e9d23217c2f42e186f86daf4358ac1c03bed -->
+<!-- i18n-sync: source=README.md sha256=9ae606138c4ef639320146fca2df36321f5108584fd636adcd8d390f358eac65 -->
 [English](./README.md) | **Deutsch**
 
 # calendar
@@ -32,8 +32,12 @@ Status: **unterstützt** ([docs/modules.de.md](../../docs/modules.de.md)).
 Eine angemeldete Person sieht einen Termin, wenn eines davon gilt: Er nennt kein Gremium; mindestens eines
 seiner Gremien ist für alle Mitglieder offen (diese Termine sehen auch Gäste), führt die Person in seiner
 Mitgliederliste, oder die Person ist Rats- oder IT-Administrator:in; der Termin ist als öffentlich
-markiert (`isPublic`, damit steht er im geteilten Kalender); oder die Person hat ihn angelegt. Die Termine
-eines nicht öffentlichen Gremiums sehen also seine Mitglieder und die Administratoren. Einen Termin eines
+markiert (`isPublic`, damit steht er im geteilten Kalender); eine Wahl hat ihn eingetragen (`source` ist
+`helios`); oder die Person hat ihn angelegt. Die Termine eines nicht öffentlichen Gremiums sehen also seine
+Mitglieder und die Administratoren, außer den Terminen, die eine Wahl einträgt: Die sehen alle
+Angemeldeten, auch Gäste, weil auch Personen außerhalb des Gremiums wahlberechtigt sein können. Diese
+Quelle setzt nur die Wahl-Automatik; ein solcher Termin ist schreibgeschützt und nicht als öffentlich
+markiert. Ein von Hand angelegter Termin der Art „Wahl“ folgt der Regel des Gremiums. Einen Termin eines
 offenen und eines nicht öffentlichen Gremiums sehen alle Angemeldeten. Die App wendet das auf jedem Weg an,
 auf dem ein Termin sie verlässt
 ([`event-visibility.ts`](./app/lib/server/calendar/event-visibility.ts)): Termin-API, Einladungsseite samt
@@ -50,8 +54,10 @@ die Person als in keiner Mitgliederliste geführt. Für einen deshalb ausgelasse
 Termin-API und Einladungsseite mit „bitte noch einmal versuchen“ (503) statt „nicht gefunden“. Terminliste,
 Kalenderseite und Übersicht sagen bei jedem fehlgeschlagenen Nachschlagen, dass Termine fehlen können,
 gleich was der gezeigte Zeitraum enthält; Administratoren, für die nichts nachzuschlagen ist, bekommen den
-Hinweis nicht. Sind die Mitgliedschaften nicht lesbar, antworten auch das Ändern und das Löschen eines
-Termins mit 503, außer für Administratoren.
+Hinweis nicht. Die Übersicht sagt es auch, wenn sich der Kalender gar nicht lesen lässt; ein
+ausgeschalteter Kalender zeigt dort nichts. Sind die Mitgliedschaften nicht lesbar, antworten auch das
+Ändern und das Löschen eines Termins mit 503, außer für Administratoren und bei einem Termin aus einer
+Wahl, der wie immer „schreibgeschützt“ antwortet.
 
 ## Routen und API-Oberfläche
 

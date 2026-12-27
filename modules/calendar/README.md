@@ -30,9 +30,12 @@ audit log over HTTP from a transactional outbox. Status: **supported** ([docs/mo
 A signed-in person sees an event when one of these holds: it names no committee; at least one of its
 committees is open to all members (guests see these dates too), has the person on its roster, or the
 person is a council or IT administrator; the event is marked public (`isPublic`, which puts it into the
-shared calendar); or the person made it. So the dates of a committee that is not public are seen by its
-roster and the administrators. An event of an open and a closed committee is shown to everybody signed
-in. The app applies this on every way an event leaves it
+shared calendar); an election entered it (`source` is `helios`); or the person made it. So the dates of a
+committee that is not public are seen by its roster and the administrators, except the dates an election
+enters: everybody signed in sees those, guests too, because people outside the committee may be entitled
+to vote. Only the election automation sets that source, and such a date is read-only and not marked public.
+A date of the type "Wahl" that a person enters by hand follows the committee's rule. An event of an open
+and a closed committee is shown to everybody signed in. The app applies this on every way an event leaves it
 ([`event-visibility.ts`](./app/lib/server/calendar/event-visibility.ts)): the event API, the invite page
 and its `.ics`, the dashboard, the command palette and the handover section. The leaf service answers the
 app, not people, and does not filter. A handover section is refused as a whole to an actor who may not
@@ -43,8 +46,10 @@ A failed look-up never shows more. When the committees cannot be read, every com
 public; when the memberships cannot be read, the person counts as on no roster. For an event left out for
 that reason the event API and the invite page answer "try again" (503), not "not found". The event list,
 the calendar page and the dashboard say that dates may be missing whenever a look-up fails, whatever the
-period shown holds; they do not say it to an administrator, who needs no look-up. When the memberships
-cannot be read, changing or deleting an event answers 503 too, except for administrators.
+period shown holds; they do not say it to an administrator, who needs no look-up. The dashboard also says
+it when the calendar cannot be read at all; a calendar that is switched off shows nothing there. When the
+memberships cannot be read, changing or deleting an event answers 503 too, except for administrators and
+for a date an election entered, which answers "read-only" as always.
 
 ## Routes and API surface
 

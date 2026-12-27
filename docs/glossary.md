@@ -172,8 +172,9 @@ with the old and the new value. `POST /api/governance/committees` keeps `all_mem
 that names none.
 
 The calendar dates of a `committee_only` unit are seen by its roster and the council and IT
-administrators, those of an `all_members` unit by everybody signed in. A date marked public, and one
-the person made, is seen whatever the unit: [who sees a date](../modules/calendar/README.md#who-sees-a-date).
+administrators, those of an `all_members` unit by everybody signed in. A date marked public, a date an
+election entered, and one the person made, is seen whatever the unit:
+[who sees a date](../modules/calendar/README.md#who-sees-a-date).
 
 ### Org unit kind
 

@@ -250,7 +250,8 @@ export type BoardOrgUnitCleanup =
 export interface DataProviderContract {
   /** Calendar: the upcoming events in [from, to) that `viewer` may see (dashboard loadCommon). Without a
    *  viewer the answer is empty. `onViewerLookupFailed` is called when the viewer's memberships or the
-   *  committees could not be read, whatever the window holds: events may then be missing. */
+   *  committees could not be read, whatever the window holds: events may then be missing. A calendar that
+   *  cannot be read rejects. */
   'calendar:upcoming-events': (q: {
     from: Date
     to: Date

@@ -10,6 +10,10 @@ import {
 // 30 days for the tiles and the featured meeting, and the card showed the first rows of that whole list. The card
 // now gets its own list, cut at the Berlin midnight after the seventh day; the 30-day list, the counts and the
 // featured meeting stay as they were.
+vi.mock('$lib/server/config', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('$lib/server/config')>()),
+  readConfig: () => ({ modules: { calendar: true } }),
+}))
 vi.mock('$lib/server/governance/org-units-db', () => ({
   getOrgUnitIdsForUser: async () => [] as readonly string[],
   getOrgUnitIdsWithOfficesForUser: async () => ['ou-vorstand'] as readonly string[],

@@ -66,6 +66,13 @@ describe('/calendar/invite/[uid]', () => {
     expect((await open('no-such-event')).status).toBe(404)
   })
 
+  it('gives everybody signed in the page and the .ics of a date an election entered, also while nothing can be checked', async () => {
+    h.getEvent.mockResolvedValue({ ...event, source: 'helios' })
+    h.listOrgUnits.mockRejectedValue(new Error('down'))
+    h.getOrgUnitIdsForUser.mockRejectedValue(new Error('down'))
+    expect((await open('ev')).page?.event.icsData).toContain('SUMMARY:Klausur')
+  })
+
   it('gives a person on the roster the page and the .ics', async () => {
     h.getOrgUnitIdsForUser.mockResolvedValue([CLOSED])
     expect((await open('ev')).page?.event.icsData).toContain('SUMMARY:Klausur')

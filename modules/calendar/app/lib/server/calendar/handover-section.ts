@@ -3,8 +3,8 @@
 // occurrences, read through the routed calendar backend (the kernel tables or the calendar leaf).
 //
 // The answer is for the units in the request and no others: the backend is asked per unit, and an event that
-// carries none of those units is dropped. Unlike 'calendar:upcoming-events' a failure is NOT turned into an empty
-// answer: it rejects, and the caller records the section as unavailable instead of reading "nothing planned".
+// carries none of those units is dropped. A failure is NOT turned into an empty answer: it rejects, and the
+// caller records the section as unavailable instead of reading "nothing planned".
 // WHO MAY READ is decided per requested unit, before any event is read, by the rule for who sees the date of an
 // event (event-visibility.ts), for the actor the answer is fetched for: a unit that is not public only for
 // somebody on its roster or an administrator. The result has no way to say "withheld", so any other actor gets a

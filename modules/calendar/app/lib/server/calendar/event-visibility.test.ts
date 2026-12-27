@@ -43,11 +43,12 @@ for (const role of Object.keys(ROLES) as (keyof typeof ROLES)[]) {
   }
 }
 
-const event = (over: Partial<{ id: string; committeeIds: string[]; isPublic: boolean; createdBy: string }> = {}) => ({
+const event = (over: Partial<{ id: string; committeeIds: string[]; isPublic: boolean; createdBy: string; source: 'manual' | 'helios' }> = {}) => ({
   id: 'ev',
   committeeIds: [CLOSED],
   isPublic: false,
   createdBy: 'kc-maker',
+  source: 'manual' as const,
   ...over,
 })
 const viewer = (roles: Role[], id = 'kc-viewer'): Viewer => ({ id, roles })
@@ -122,6 +123,39 @@ describe('visibleEvents', () => {
     const got = await visibleEvents(MEMBER, events, { onLookupFailed })
     expect(got.map((e) => e.id)).toEqual(['own-unit', 'none'])
     expect(onLookupFailed).toHaveBeenCalledTimes(1)
+  })
+})
+
+// Who is entitled to vote can be outside the committee, so an election's dates are not the committee's alone.
+describe("a date the election automation entered (source 'helios')", () => {
+  const election = event({ id: 'election', source: 'helios' })
+
+  beforeEach(() => {
+    h.listOrgUnits.mockReset().mockResolvedValue(UNITS)
+    h.getOrgUnitIdsForUser.mockReset().mockResolvedValue([])
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+  })
+
+  it.each(Object.entries(ROLES))('is seen by everybody signed in, on no roster: %s', async (_role, roles) => {
+    expect(await visibleEvents(viewer(roles), [election])).toEqual([election])
+  })
+
+  it('needs no look-up, and is seen while both look-ups fail', async () => {
+    h.listOrgUnits.mockRejectedValue(new Error('down'))
+    h.getOrgUnitIdsForUser.mockRejectedValue(new Error('down'))
+    expect(await visibleEvent(MEMBER, election)).toBe(election)
+    expect(h.listOrgUnits).not.toHaveBeenCalled()
+    expect(h.getOrgUnitIdsForUser).not.toHaveBeenCalled()
+  })
+
+  it('is told by its source alone: a date of the type "Wahl" entered by hand follows the committee', async () => {
+    const byHand = { ...event({ id: 'by-hand' }), title: 'Wahl — Abstimmung beginnt', eventTypeName: 'Wahl' }
+    expect(await visibleEvents(viewer(ROLES.guest), [byHand])).toEqual([])
+    expect(await visibleEvents(MEMBER, [byHand, election])).toEqual([election])
+  })
+
+  it('is not answered without a viewer', async () => {
+    expect(await visibleEvents(null, [election])).toEqual([])
   })
 })
 

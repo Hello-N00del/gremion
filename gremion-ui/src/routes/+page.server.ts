@@ -4,7 +4,9 @@ import { hasRole, Role } from '$lib/auth'
 import type { SessionUser } from '$lib/auth/types'
 import { getOrgUnitIdsWithOfficesForUser } from '$lib/server/governance/org-units-db'
 import { deriveHue } from '$lib/governance/committee-color'
-import { getDataProvider, type DashBudgetSummary } from '$lib/server/modules/runtime-registry'
+import { getDataProvider, type DashBudgetSummary, type UpcomingEventRow } from '$lib/server/modules/runtime-registry'
+import { moduleStateForCurrentTenant } from '$lib/server/module-gate'
+import type { Viewer } from '$lib/server/governance/visibility'
 import { weekWindowEnd } from '$lib/components/dashboard/week-window'
 import { councilAdminNames } from './unplaced.server'
 
@@ -40,15 +42,41 @@ interface DashCommon {
   upcomingCount: number
   /** Events in the window that sit in a body the user belongs to (roster or office). */
   myEventCount: number
-  /** Who may see the events could not be checked, so some may be missing. */
+  /** The calendar, or who may see its events, could not be read, so events may be missing. */
   eventsPartial: boolean
   nextMeeting: DashUpcoming | null
   budgetSummary: DashBudgetSummary | null
 }
 
+/** The events of [from, to) that `viewer` may see, and whether some may be missing. A calendar that is switched
+ *  off is not asked: it shows nothing, and nothing is missing from it. One that cannot be read, or whose switch
+ *  cannot be read, is not an empty one. `memo` is the request's locals (module-gate.ts). */
+async function readUpcoming(
+  viewer: Viewer | null,
+  from: Date,
+  to: Date,
+  memo: object,
+): Promise<{ events: UpcomingEventRow[]; eventsPartial: boolean }> {
+  const calendar = await moduleStateForCurrentTenant('calendar', memo)
+  if (!calendar.served) return { events: [], eventsPartial: calendar.reason === 'unavailable' }
+  let eventsPartial = false
+  const onViewerLookupFailed = () => {
+    eventsPartial = true
+  }
+  try {
+    // Without the calendar module nothing is registered: no events, and none missing.
+    const events = await getDataProvider('calendar:upcoming-events')?.({ from, to, viewer, onViewerLookupFailed })
+    return { events: events ?? [], eventsPartial }
+  } catch (err) {
+    console.error('[dashboard] the upcoming events could not be read:', err instanceof Error ? err.name : typeof err)
+    return { events: [], eventsPartial: true }
+  }
+}
+
 async function loadCommon(
   user: SessionUser | undefined,
   fetchFn: typeof fetch,
+  memo: object,
 ): Promise<DashCommon> {
   const now = new Date()
   const horizon = new Date(now)
@@ -56,19 +84,11 @@ async function loadCommon(
 
   // Calendar — next 30 days, via the calendar data provider (Session-A
   // inversion A3a — the kernel dashboard route no longer imports calendar-db). DB
-  // unavailability (provider absent OR a throw) degrades to no events (empty
-  // state), never an error page.
+  // unavailability never makes an error page: readUpcoming says that dates may be missing.
   // Only what this person may see: the provider applies the calendar's own rule, so every count below is of
   // events the person sees.
   const viewer = user ? { id: user.id, roles: user.roles } : null
-  let eventsPartial = false
-  const onViewerLookupFailed = () => {
-    eventsPartial = true
-  }
-  const events = await (
-    getDataProvider('calendar:upcoming-events')?.({ from: now, to: horizon, viewer, onViewerLookupFailed }) ??
-    Promise.resolve([])
-  ).catch(() => [])
+  const { events, eventsPartial } = await readUpcoming(viewer, now, horizon, memo)
 
   // "mine" = the event touches an org-unit the user belongs to, by roster row or by a
   // live office (display union; authorisation keeps reading the roster alone).
@@ -109,8 +129,8 @@ async function loadCommon(
   // internals (no '/api/finance/summary' fetch, which 404s once finance is
   // carved out): a finance module registers 'finance:dashboard-summary' and owns
   // the request-scoped fetch + 403/empty-state handling. Provider absent OR a
-  // throw both degrade to null (no finance panel), matching the calendar
-  // provider's degrade above — never a 404, never an error page.
+  // throw both degrade to null (no finance panel) — never a 404, never an
+  // error page.
   const budgetSummary: DashBudgetSummary | null = await (
     getDataProvider('finance:dashboard-summary')?.({ fetch: fetchFn }) ?? Promise.resolve(null)
   ).catch(() => null)
@@ -154,7 +174,7 @@ export const load: PageServerLoad = async ({ locals, fetch, parent }) => {
     }
   }
 
-  const common = await loadCommon(user, fetch)
+  const common = await loadCommon(user, fetch, locals)
 
   // Non-approvers get the elections card instead — no need to hit the approvals
   // endpoint.

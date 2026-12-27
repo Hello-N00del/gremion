@@ -183,6 +183,14 @@ describe('DELETE /api/v1/events/:id, when another call removed the event meanwhi
 })
 
 describe('GET /api/v1/events/:id', () => {
+  // The app decides from the source too: an election's date is everybody's to see.
+  it('carries the source as the row says', async () => {
+    for (const source of ['manual', 'helios']) {
+      const { answer } = await request(`/api/v1/events/${ID}`, [], { method: 'GET', stored: { id: ID, source } })
+      expect(answer).toHaveProperty('source', source)
+    }
+  })
+
   // The app decides from this flag who may see the date, so the answer has to carry it.
   it('carries isPublic as the row says', async () => {
     for (const is_public of [true, false]) {
@@ -221,6 +229,19 @@ describe('PATCH /api/v1/events/:id', () => {
     // The update statement alone, which matched no row: no queue entry, no message.
     expect(writes(transaction).map((s) => s.text.split(' ').slice(0, 2).join(' '))).toEqual(['UPDATE calendar_events'])
     expect(writes(pool)).toEqual([])
+  })
+
+  it('changes no source, whatever the body says', async () => {
+    const { status, transaction } = await request(`/api/v1/events/${ID}`, [{ caldav_uid: 'uid-1' }], {
+      method: 'PATCH',
+      body: { title: 'Neu', source: 'helios' },
+      event: [{ id: ID, source: 'manual' }],
+    })
+
+    expect(status).toBe(200)
+    const update = transaction.find((s) => s.text.startsWith('UPDATE calendar_events'))!
+    expect(update.text).not.toMatch(/\bsource\b/)
+    expect(update.values).not.toContain('helios')
   })
 
   it('queues and announces the change of an event that is there', async () => {

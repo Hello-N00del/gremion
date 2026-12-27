@@ -11,6 +11,7 @@ const h = vi.hoisted(() => ({
     kind: 'inprocess' as const,
     listEvents: vi.fn(),
     getEvent: vi.fn(),
+    createEvent: vi.fn(),
     updateEvent: vi.fn(),
     deleteEvent: vi.fn(),
   },
@@ -23,7 +24,7 @@ vi.mock('$lib/server/governance/org-units-db', () => ({
   getOrgUnitIdsForUser: h.getOrgUnitIdsForUser,
 }))
 
-import { GET as list } from './+server'
+import { GET as list, POST } from './+server'
 import { GET as read, PATCH, DELETE } from './[id]/+server'
 
 function stored(id: string, committeeIds: string[], over: Record<string, unknown> = {}) {
@@ -237,6 +238,16 @@ describe('while the committees or the memberships cannot be read', () => {
     expect(await del('no-such-event', OUTSIDER())).toEqual(NOT_FOUND)
   })
 
+  it('PATCH and DELETE treat an event the person may see for another reason (own) as always while only the committee list cannot be read', async () => {
+    noCommittees()
+    h.backend.updateEvent.mockResolvedValue(stored('closed', [CLOSED]))
+    h.backend.deleteEvent.mockResolvedValue(null)
+    expect((await patch('closed', OWN())).status).toBe(200)
+    expect((await del('closed', OWN())).status).toBe(200)
+    expect(h.backend.updateEvent).toHaveBeenCalledWith('closed', expect.objectContaining({ title: 'x' }))
+    expect(h.backend.deleteEvent).toHaveBeenCalledWith('closed')
+  })
+
   it.each([
     ['memberships', noRosters],
     ['committees', noCommittees],
@@ -247,5 +258,71 @@ describe('while the committees or the memberships cannot be read', () => {
     expect(await del('closed', OUTSIDER())).toEqual(UNAVAILABLE)
     expect(h.backend.updateEvent).not.toHaveBeenCalled()
     expect(h.backend.deleteEvent).not.toHaveBeenCalled()
+  })
+})
+
+// An election's dates, entered by the election automation, are everybody's to see and nobody's to change.
+describe("an election's date of a closed committee", () => {
+  const ELECTION = stored('election', [CLOSED], { source: 'helios', readOnly: true })
+  const READ_ONLY = { status: 403, body: { success: false, error: 'Event is read-only (automation source)' } }
+  const FAILING: [string, () => void][] = [
+    ['nothing', () => {}],
+    ['memberships', () => h.getOrgUnitIdsForUser.mockRejectedValue(new Error('down'))],
+    ['committees', () => h.listOrgUnits.mockRejectedValue(new Error('down'))],
+  ]
+
+  beforeEach(() => {
+    h.backend.listEvents.mockResolvedValue([ELECTION, stored('closed', [CLOSED])])
+    h.backend.getEvent.mockResolvedValue(ELECTION)
+  })
+
+  it.each(FAILING)('is listed and read by somebody outside the committee, also while this cannot be read: %s', async (_what, fail) => {
+    fail()
+    expect(await listed(OUTSIDER())).toEqual(['election'])
+    expect(await listed(locals('kc-guest', [Role.Guest]))).toEqual(['election'])
+    expect((await one('election', locals('kc-guest', [Role.Guest]))).status).toBe(200)
+  })
+
+  it.each(FAILING)('PATCH and DELETE answer "read-only", not "not found", and change nothing; failing: %s', async (_what, fail) => {
+    fail()
+    for (const who of [OUTSIDER(), locals('kc-admin', [Role.CouncilAdmin])]) {
+      expect(await patch('election', who)).toEqual(READ_ONLY)
+      expect(await del('election', who)).toEqual(READ_ONLY)
+    }
+    expect(h.backend.updateEvent).not.toHaveBeenCalled()
+    expect(h.backend.deleteEvent).not.toHaveBeenCalled()
+  })
+})
+
+// Only the election automation enters a date with the source 'helios': a request body cannot set the source.
+describe('the source of a date made or changed over the API', () => {
+  const BODY = {
+    title: 'Wahl — Abstimmung beginnt',
+    startAt: '2026-11-02T17:00:00.000Z',
+    endAt: '2026-11-02T18:00:00.000Z',
+    source: 'helios',
+    externalId: 'from-the-body',
+    createdBy: 'kc-somebody-else',
+  }
+
+  it('POST enters a manual date of the caller, whatever the body says', async () => {
+    h.backend.createEvent.mockResolvedValue(stored('new', []))
+    const request = new Request('http://x/api/calendar/events', { method: 'POST', body: JSON.stringify(BODY) })
+    // @ts-expect-error partial RequestEvent
+    expect((await POST({ request, locals: OUTSIDER() })).status).toBe(201)
+    expect(h.backend.createEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ source: 'manual', externalId: null, createdBy: 'kc-outsider' }),
+    )
+  })
+
+  it('PATCH passes no source on to the store', async () => {
+    h.backend.getEvent.mockResolvedValue(stored('none', [], { source: 'manual' }))
+    h.backend.updateEvent.mockResolvedValue(stored('none', []))
+    expect((await patch('none', locals('kc-maker', [Role.Member]), JSON.stringify(BODY))).status).toBe(200)
+    const [, changes] = h.backend.updateEvent.mock.calls[0]!
+    expect(changes).toMatchObject({ title: BODY.title })
+    expect(changes).not.toHaveProperty('source')
+    expect(changes).not.toHaveProperty('externalId')
+    expect(changes).not.toHaveProperty('createdBy')
   })
 })

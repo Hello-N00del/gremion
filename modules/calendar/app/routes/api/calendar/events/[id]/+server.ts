@@ -5,7 +5,8 @@
 // Minutes-sourced events are still user-created and remain editable.
 // An event the person may not see (lib/server/calendar/event-visibility.ts) is answered like an unknown id by
 // all three. When the committees or the memberships cannot be read and that leaves it open, all three answer
-// 503 "try again" instead.
+// 503 "try again" instead. An election's date is everybody's to see and read-only: PATCH and DELETE say so
+// without a look-up.
 // F1-FIX-08 (S3#29): PATCH/DELETE also require the creator, a member of one of
 // the event's committees, or CouncilAdmin (see lib/server/calendar/event-authz).
 
@@ -54,6 +55,7 @@ const updateSchema = z.object({
 
 const notFound = () => json({ success: false, error: 'Not found' }, { status: 404 })
 const unchecked = () => json({ success: false, error: m['calendar.dateCheckFailed']() }, { status: 503 })
+const readOnly = () => json({ success: false, error: 'Event is read-only (automation source)' }, { status: 403 })
 
 /** What the person may change, when they see `event`; or the answer that ends the request. */
 async function authorizeWrite(user: SessionUser, event: DbEvent): Promise<EventAuthzContext | Response> {
@@ -98,14 +100,10 @@ export const PATCH: RequestHandler = async ({ params, request, locals }) => {
 
   const existing = await backend.getEvent(params.id!)
   if (!existing) return notFound()
+  if (existing.source === 'helios') return readOnly()
   const authz = await authorizeWrite(user, existing)
   if (authz instanceof Response) return authz
-  if (existing.readOnly) {
-    return json(
-      { success: false, error: 'Event is read-only (automation source)' },
-      { status: 403 },
-    )
-  }
+  if (existing.readOnly) return readOnly()
 
   let body: unknown
   try {
@@ -240,14 +238,10 @@ export const DELETE: RequestHandler = async ({ params, locals }) => {
 
   const existing = await backend.getEvent(params.id!)
   if (!existing) return notFound()
+  if (existing.source === 'helios') return readOnly()
   const authz = await authorizeWrite(user, existing)
   if (authz instanceof Response) return authz
-  if (existing.readOnly) {
-    return json(
-      { success: false, error: 'Event is read-only (automation source)' },
-      { status: 403 },
-    )
-  }
+  if (existing.readOnly) return readOnly()
   if (!canManageEvent(authz, existing)) {
     return json({ success: false, error: 'Forbidden' }, { status: 403 })
   }

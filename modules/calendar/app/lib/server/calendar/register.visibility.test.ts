@@ -71,6 +71,11 @@ describe('calendar:upcoming-events', () => {
     expect(await upcoming()({ ...range } as never)).toEqual([])
   })
 
+  it('rejects when the calendar cannot be read, and does not answer "no events"', async () => {
+    h.listEvents.mockRejectedValue(new Error('down'))
+    await expect(upcoming()({ ...range, viewer })).rejects.toThrow('down')
+  })
+
   it('tells the caller when a look-up failed, whatever the window holds, and only then', async () => {
     const onViewerLookupFailed = vi.fn()
     await upcoming()({ ...range, viewer, onViewerLookupFailed })
@@ -83,6 +88,16 @@ describe('calendar:upcoming-events', () => {
     expect(onViewerLookupFailed).toHaveBeenCalledTimes(2)
     await upcoming()({ ...range, viewer: { id: 'kc-admin', roles: [Role.CouncilAdmin] }, onViewerLookupFailed })
     expect(onViewerLookupFailed).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('a date an election entered', () => {
+  const election = { ...ev('wahl', 1, [CLOSED]), source: 'helios' }
+
+  it('is among the upcoming events and the search hits of somebody outside the committee', async () => {
+    h.listEvents.mockResolvedValue([election, ev('c2', 2, [CLOSED])])
+    expect(ids(await upcoming()({ ...range, viewer }))).toEqual(['wahl'])
+    expect(ids(await search()({ query: 'plenum', limit: 5, viewer }))).toEqual(['wahl'])
   })
 })
 
