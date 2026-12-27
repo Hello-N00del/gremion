@@ -950,7 +950,8 @@ cd_colour_isolation_record() {
 # of TREE. REPORT-ONLY until CD_VERIFY_ENFORCE=1: with 0 a failure is logged (history
 # event verify_report, counts only) and 0 is returned; with 1 the exit of the program
 # is told apart as in _cd_colour_child_rc (1, 2 or 4: the program documents 0, 1 and 2). The program's output goes to a
-# 0600 file under logs/.
+# 0600 file under logs/. A wrong sign-in page is reported there and not counted
+# (GREMION_VERIFY_SIGNIN=report): one that was wrong before a release must not stop it.
 cd_colour_verify() {
     local colour="${1:-}" tree="${2:-}" prog log ledger enf rc=0
     [[ "$#" -eq 2 ]] || { _cd_colour_err "cd_colour_verify: usage: COLOUR TREE"; return 2; }
@@ -962,9 +963,9 @@ cd_colour_verify() {
     ledger="${tree}/docs/ops/release-1-waivers.md"
     log="$(_cd_colour_logfile verify)" || return 2
     if [[ -f "$ledger" ]]; then
-        GREMION_WAIVER_LEDGER="$ledger" timeout -k 10 "$(_cd_colour_int "${CD_COLOUR_VERIFY_TIMEOUT_S:-}" 600)" "$prog" --colour "$colour" >"$log" 2>&1 </dev/null || rc=$?
+        GREMION_VERIFY_SIGNIN=report GREMION_WAIVER_LEDGER="$ledger" timeout -k 10 "$(_cd_colour_int "${CD_COLOUR_VERIFY_TIMEOUT_S:-}" 600)" "$prog" --colour "$colour" >"$log" 2>&1 </dev/null || rc=$?
     else
-        timeout -k 10 "$(_cd_colour_int "${CD_COLOUR_VERIFY_TIMEOUT_S:-}" 600)" "$prog" --colour "$colour" >"$log" 2>&1 </dev/null || rc=$?
+        GREMION_VERIFY_SIGNIN=report timeout -k 10 "$(_cd_colour_int "${CD_COLOUR_VERIFY_TIMEOUT_S:-}" 600)" "$prog" --colour "$colour" >"$log" 2>&1 </dev/null || rc=$?
     fi
     [[ "$rc" -eq 0 ]] && return 0
     if declare -F cd_hist >/dev/null 2>&1; then
