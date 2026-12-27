@@ -1,0 +1,23 @@
+name: Proof (the sign-in pages in two languages)
+on:
+  push:
+    branches: [proof/login-pages]
+permissions:
+  contents: read
+jobs:
+  pages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Read every page
+        run: |
+          set -euo pipefail
+          IMG="$(sed -nE 's/^ *image: (quay\.io\/keycloak\/keycloak:[^ ]+).*/\1/p' docker-compose.yml | head -n1)"; [ -n "$IMG" ]; echo "$IMG"
+          export KC_BOOTSTRAP_ADMIN_PASSWORD="$(openssl rand -hex 16)"; echo "::add-mask::$KC_BOOTSTRAP_ADMIN_PASSWORD"
+          mkdir sink-out; docker network create rq >/dev/null
+          docker run -d --name sink --network rq --user "$(id -u)" -v "$PWD/sink-out:/out" -v "$PWD/test/host/fixtures/customer-provision/smtp-sink.mjs:/sink.mjs:ro" node:22-alpine node /sink.mjs >/dev/null
+          docker run -d --name kc --network rq -p 127.0.0.1:8080:8080 -e KC_BOOTSTRAP_ADMIN_USERNAME=admin -e KC_BOOTSTRAP_ADMIN_PASSWORD -e KC_HOSTNAME_STRICT=false -e KC_HTTP_RELATIVE_PATH=/auth -e KC_HTTP_ENABLED=true -v "$PWD/docker/keycloak/themes:/opt/keycloak/themes:ro" "$IMG" start-dev >/dev/null
+          node test/proof/login-pages.mjs || { docker logs kc 2>&1 | grep -E "ERROR" | cut -c1-300 | tail -20; exit 1; }
