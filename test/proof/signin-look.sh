@@ -17,8 +17,8 @@ look() { # <what> <ok> <fail> <not checked>
   if [ "$GOOD $FAILED $NOT" = "$2 $3 $4" ]; then echo "  as wanted: ok $GOOD, fail $FAILED, not checked $NOT"; else echo "  BAD: ok $GOOD, fail $FAILED, not checked $NOT, wanted $2 $3 $4"; BAD=1; fi
 }
 look "as it is" 3 0 0
-A="$(mktemp -d)"; mv docker/keycloak/themes/* "$A/"; sleep 3
+A="$(mktemp -d)"; mv docker/keycloak/themes/* "$A/"; sleep 8 # the service answers from memory for five seconds
 look "without the folder of the pages" 0 3 0
 GREMION_VERIFY_SIGNIN=report; look "the same, in a release run" 0 0 0; unset GREMION_VERIFY_SIGNIN
-mv "$A"/* docker/keycloak/themes/; sleep 3; look "with the folder again" 3 0 0
+mv "$A"/* docker/keycloak/themes/; sleep 8; look "with the folder again" 3 0 0
 exit "$BAD"
