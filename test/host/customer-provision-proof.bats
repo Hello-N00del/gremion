@@ -972,7 +972,7 @@ session() {
         activate)
             echo NEWSECRET > "$totp_out"
             [[ "$RS_BAD" != link ]] || { echo "{\"kinds\":[\"update-password\"],\"ended\":\"keycloak\"}"; return 1; }
-            echo "{\"kinds\":[\"update-password\",\"configure-totp\"],\"ended\":\"keycloak\"}" ;;
+            echo "{\"kinds\":[\"configure-totp\",\"update-password\"],\"ended\":\"keycloak\"}" ;;
         factor) echo "{\"otp\":\"accepted\"}" ;;
         *) echo "fake session: unhandled $verb" >&2; return 1 ;;
     esac
