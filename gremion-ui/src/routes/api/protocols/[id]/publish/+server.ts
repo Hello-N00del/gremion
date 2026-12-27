@@ -8,6 +8,7 @@ import {
   type ProtocolResolution,
 } from '$lib/server/protocols/protocol-db'
 import { requireUuidParams } from '$lib/server/protocols/route-ids'
+import { internalPartDigest } from '$lib/server/protocols/protocol-internal-db'
 import { evaluateApprover, APPROVAL_MESSAGES } from '$lib/governance/protocol-approval'
 import { convertOdtToPdf } from '$lib/server/documents/collabora-convert'
 import { previewHash, publicText, readPublicBody, readPublicSource } from '$lib/server/protocols/public-rendition'
@@ -119,7 +120,11 @@ export async function POST(event: RequestEvent) {
   // file is converted or moved.
   const committee = await readPublicBody(protocol.committee_id)
   const source = await readPublicSource(protocol, event.locals)
-  if (previewHash({ protocol, body: committee, source, resolutions }) !== previewed) refuseOutdatedPreview()
+  // Publish holds a digest of the internal part, never its text: nothing here can put it into a document.
+  const internalDigest = await internalPartDigest(protocol.id)
+  if (previewHash({ protocol, body: committee, source, resolutions, internalPartDigest: internalDigest }) !== previewed) {
+    refuseOutdatedPreview()
+  }
 
   let bodyHtml = ''
   let publishedDir: string | undefined
@@ -187,7 +192,11 @@ export async function POST(event: RequestEvent) {
       await assertAdoptable(protocol.id, current, tx)
       // The title, the resolutions and the body (name, public or not) can change while the files are
       // converted: what this transaction reads must still be what was previewed. A refusal rolls back.
-      const now = { protocol: row, body: await readPublicBody(protocol.committee_id, tx) }
+      const now = {
+        protocol: row,
+        body: await readPublicBody(protocol.committee_id, tx),
+        internalPartDigest: await internalPartDigest(protocol.id, tx),
+      }
       if (previewHash({ ...now, source, resolutions: current }) !== previewed) {
         refuseOutdatedPreview()
       }

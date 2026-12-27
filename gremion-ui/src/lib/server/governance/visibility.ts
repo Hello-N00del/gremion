@@ -87,6 +87,20 @@ export function canSeeProtocol(
   return canSeeOrgUnit(viewer, unit, isUnitMember) || unit.visibility === 'all_members'
 }
 
+/** The internal part of the minutes: people on the unit's roster and those who see all
+ *  governance, before and after publishing. Narrower than canSeeOrgUnit: a Member outside the
+ *  unit does not read it, whatever the unit's visibility. For drafts it gives the same answer
+ *  as canSeeProtocol; the two are separate rules. */
+export function canReadInternalPart(viewer: Viewer | null | undefined, isUnitMember: boolean): boolean {
+  return !!viewer && (seesAllGovernance(viewer) || isUnitMember)
+}
+
+/** canReadInternalPart with its membership query, run only when it can change the answer. */
+export async function viewerCanReadInternalPart(viewer: Viewer | null | undefined, unitId: string): Promise<boolean> {
+  if (!viewer) return false
+  return seesAllGovernance(viewer) || canReadInternalPart(viewer, await isMemberOf(unitId, viewer.id))
+}
+
 /** True when unit membership could change the answer for this viewer and row,
  *  i.e. the membership query is worth running. */
 function membershipMatters(viewer: Viewer, unit: UnitVisibilityInfo, status: GovernanceStatus): boolean {

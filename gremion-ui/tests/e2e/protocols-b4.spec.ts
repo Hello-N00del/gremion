@@ -39,7 +39,7 @@ test.describe('B4 — Meeting Minutes', () => {
     await page.getByLabel('Ja', { exact: true }).fill('0')
     await page.getByLabel('Nein', { exact: true }).fill('0')
     await page.getByLabel('Enthaltung', { exact: true }).fill('0')
-    await page.click('text=Speichern')
+    await page.getByRole('button', { name: 'Speichern', exact: true }).click()
     await expect(page.getByText('Testbeschluss: noch ohne Abstimmung')).toBeVisible()
     await page.click('text=✕')
     await expect(page.getByText('Testbeschluss: noch ohne Abstimmung')).not.toBeVisible()
@@ -63,7 +63,7 @@ test.describe('B4 — Meeting Minutes', () => {
     await page.getByLabel('Ja', { exact: true }).fill('999')
     await page.getByLabel('Nein', { exact: true }).fill('0')
     await page.getByLabel('Enthaltung', { exact: true }).fill('0')
-    await page.click('text=Speichern')
+    await page.getByRole('button', { name: 'Speichern', exact: true }).click()
     await expect(page.getByRole('alert')).toContainText(/Nicht beschlussfähig|übersteigen/)
     // No verdict next to the refusal, and no request that stored the decision.
     await expect(page.getByText('Angenommen')).not.toBeVisible()
