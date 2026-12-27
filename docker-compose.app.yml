@@ -777,7 +777,6 @@ services:
       NATS_SECRETS_DIR: /run/secrets/nats
       # The realm keys that a person's token is checked against are fetched from https://keycloak:8443 (the customer's row names the
       # address): the internal CA signs that certificate (scripts/check-pooled-stack.mjs, INTERNAL_KC_CLIENTS).
-      NODE_EXTRA_CA_CERTS: /etc/ssl/internal/internal-ca.pem
     volumes:
       # Each customer's kernel database credential is a file: ref under
       # /run/secrets/tenants (read-only, like gremion-ui's mount).
