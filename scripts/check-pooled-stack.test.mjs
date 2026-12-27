@@ -11,6 +11,7 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
 
 import { bindRefusesMissingHostDir, readEnvFile } from './compose-edge.mjs'
 import {
@@ -20,6 +21,8 @@ import {
   portBindViolations,
   leafViolations,
   enablementReaderViolations,
+  internalCaViolations,
+  INTERNAL_KC_CLIENTS,
   tenantMountsExposeGovernance,
   limitsViolations,
   statePurityViolations,
@@ -128,6 +131,53 @@ test('the synthetic good renders are clean under every rule (the RED cases below
   }
   for (const { id, render } of allRenders()) assert.deepEqual(portBindViolations(render, id), [], id)
   assert.deepEqual(isolationViolations(allRenders(), STACK), [])
+})
+
+// ── internal Keycloak: every client trusts the internal CA ─────────────────
+
+const CA = '/etc/ssl/internal/internal-ca.pem'
+const caClient = (over = {}) => ({
+  environment: { NODE_EXTRA_CA_CERTS: CA },
+  volumes: [{ type: 'bind', source: '/repo/docker/keycloak/certs/internal-ca.pem', target: CA, read_only: true }],
+  ...over,
+})
+const caRender = (over = {}) => ({ services: { ...Object.fromEntries(INTERNAL_KC_CLIENTS.map((n) => [n, caClient()])), ...over } })
+
+test('internal CA: every client of the internal Keycloak has the variable and the read-only mount', () => {
+  assert.deepEqual(internalCaViolations(caRender(), 'x'), [])
+  for (const name of INTERNAL_KC_CLIENTS) {
+    for (const [bad, said] of [
+      [{ environment: {} }, /without NODE_EXTRA_CA_CERTS/],
+      [{ environment: { NODE_EXTRA_CA_CERTS: '' } }, /without NODE_EXTRA_CA_CERTS/],
+      [{ volumes: [] }, /is not the mounted/],
+      [{ volumes: [{ type: 'bind', source: '/repo/other.pem', target: CA, read_only: true }] }, /is not the mounted/],
+      [{ volumes: [{ type: 'bind', source: '/repo/docker/keycloak/certs/internal-ca.pem', target: CA }] }, /mounted writable/],
+    ]) {
+      const out = internalCaViolations(caRender({ [name]: caClient(bad) }), 'x')
+      assert.equal(out.length, 1, `${name}: ${out.join('; ')}`)
+      assert.match(out[0], said)
+      assert.match(out[0], new RegExp(`^x/${name}:`))
+    }
+  }
+})
+
+test('internal CA: a service whose environment names the internal Keycloak has to be a known client', () => {
+  const out = internalCaViolations(caRender({ newcomer: { environment: { KC: 'https://keycloak:8443/auth' } } }), 'x')
+  assert.deepEqual(out, ['x/newcomer: calls the internal Keycloak but is not in INTERNAL_KC_CLIENTS'])
+})
+
+test('internal CA: every service that verifies customer tokens (@gremion/service-auth) is a known client', () => {
+  const users = ['services', 'apps', 'modules'].flatMap((dir) =>
+    readdirSync(new URL(`../${dir}/`, import.meta.url), { withFileTypes: true })
+      .filter((d) => d.isDirectory() && existsSync(new URL(`../${dir}/${d.name}/package.json`, import.meta.url)))
+      .filter((d) => {
+        const pkg = JSON.parse(readFileSync(new URL(`../${dir}/${d.name}/package.json`, import.meta.url), 'utf8'))
+        return '@gremion/service-auth' in { ...pkg.dependencies, ...pkg.devDependencies }
+      })
+      .map((d) => d.name),
+  )
+  assert.deepEqual(users, ['kernel-api'], 'a new user of @gremion/service-auth needs the internal CA: add its service to INTERNAL_KC_CLIENTS and here')
+  for (const name of users) assert.ok(INTERNAL_KC_CLIENTS.includes(name), name)
 })
 
 // ── 1. limits (TRD-177) ────────────────────────────────────────────────────
