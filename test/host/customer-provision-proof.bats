@@ -904,7 +904,7 @@ imap_ready() { :; }
 imap_uids() { [[ "$RS_BAD" != mailbox ]] || return 1; echo "mailbox read" >> "$PROOF_OUT/session.log"; cat "$PROOF_OUT/mailbox"; }
 imap_get() { echo "mail $1" > "$2"; }
 svc() { echo "cid-$2"; }
-reset_subject() { echo "Passwort zurücksetzen"; }
+reset_subject() { [[ "$RS_BAD" != subject ]] || return 0; echo "Passwort zurücksetzen"; }
 deliver() {
     local n into="$PROOF_OUT/mailbox"; n="$(cat "$into" "$PROOF_OUT/underway" 2>/dev/null | tail -n1 || true)"
     [[ -z "${RS_SLOW:-}" ]] || into="$PROOF_OUT/underway"
@@ -985,6 +985,17 @@ reset_story() { # <RS_BAD> [code run instead of the phase]
     grep '^mail-link ' "$PROOF_OUT/session.log" | grep -q -F -- '--from kc-proof_x@proof.example.org '
     grep '^mail-link ' "$PROOF_OUT/session.log" | grep -q -F -- '--from kc-proof_y@proof.example.org '
     [ "$(grep -c '^mail-link .* --subject Passwort zurücksetzen ' "$PROOF_OUT/session.log")" -eq 4 ]
+    # every mail is held to the address of the account asked about, also where a user name was typed
+    local stem to
+    while read -r stem to; do
+        grep -q "^mail-link .*/${stem}\.eml .* --to ${to}@proof\.example\.org " "$PROOF_OUT/session.log" \
+            || { echo "${stem}: not held to ${to}" >&2; return 1; }
+    done <<'EOT'
+reset-it roles+proof-x-it
+reset-rat roles+proof-x-rat
+reset-signed-in roles+proof-x-it
+reset-pending roles+proof-y-it
+EOT
     grep -q '^reset-ask .* --ask n-7f3a ' "$PROOF_OUT/session.log"
     grep -q '^reset-ask .* --link-text Passwort vergessen? ' "$PROOF_OUT/session.log"
     grep -q '^reset-ask --app https://rat.proof-y.proof.example.org .*--resolve rat.proof-y.proof.example.org=https://127.0.0.1:' "$PROOF_OUT/session.log"
@@ -1012,6 +1023,9 @@ reset_red() {
 @test "customer-reset is RED when the page says nothing of a mail, and when the mailed link sets no password" {
     cp_unit_setup "$SHA_A"
     reset_red silent '"says":false'
+    # each case that judges the sentence says so itself, not only one of them
+    grep -q '^  FAIL customer-reset: case 1, by e-mail address: .*"says":false' <<< "$output" || { echo "$output" >&2; return 1; }
+    grep -q '^  FAIL customer-reset: case 4: a signed-in person saw: .*"says":false' <<< "$output" || { echo "$output" >&2; return 1; }
     reset_red link 'did not set a new password'
 }
 
@@ -1050,6 +1064,12 @@ reset_red() {
     reset_red through 'has been through its first mail'
     reset_red sender '<address>'
     [[ "$output" != *@* && "$output" != *://* && "$output" == *'<link>'* ]] || { echo "$output" >&2; return 1; }
+}
+
+@test "customer-reset asks for no mail when it cannot tell what subject the mail will have" {
+    cp_unit_setup "$SHA_A"
+    reset_red subject 'subject of the reset mail could not be read'
+    [ "$(grep -c -E '^(reset-ask|mail-link) ' "$PROOF_OUT/session.log")" -eq 0 ]
 }
 
 @test "customer-reset says why a question could not be put at all" {
