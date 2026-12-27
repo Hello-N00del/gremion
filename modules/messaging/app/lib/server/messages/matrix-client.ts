@@ -10,6 +10,7 @@ import { isShowableName } from '$lib/components/messaging/sender-label'
 import { chatUnavailable, TENANT_MARKER_TYPE, matrixIdentityMode, matrixLocalpart } from './matrix-namespace'
 import { __resetChatIdentityGuardForTests, assertNamespacedChatReady, refuseExpiredLogin } from './chat-identity-guard'
 import { getSynapseAdmin } from './synapse-admin'
+import { __resetBotRateLimitForTests, forgetBotRateLimit, liftBotRateLimit } from './bot-rate-limit'
 import { parseFiles, type MessageFile, type StoredFile } from './files/file-events'
 import { findOwn, findSent, SEND_ID } from './send-once'
 import {
@@ -439,6 +440,7 @@ class MatrixClient {
       body.initial_state = [{ type: TENANT_MARKER_TYPE, state_key: '', content: { tenant_id: opts.tenantId } }]
     }
 
+    await liftBotRateLimit(this.baseUrl, this.adminToken)
     const res = await fetch(this.baseUrl + '/_matrix/client/v3/createRoom', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${this.adminToken}` },
@@ -458,6 +460,7 @@ class MatrixClient {
           return existing
         }
       }
+      if (res.status === 429) forgetBotRateLimit(this.baseUrl, this.adminToken)
       throw new Error(`Matrix POST /_matrix/client/v3/createRoom → ${res.status}: ${err.error ?? ''}`)
     }
     return (await res.json() as { room_id: string }).room_id
@@ -1043,6 +1046,7 @@ export const matrixClient = new Proxy({} as MatrixClient, {
 /** Test-only: clear the per-tenant client registry + token/inflight caches. */
 export function __resetMatrixCachesForTests(): void {
   __resetChatIdentityGuardForTests()
+  __resetBotRateLimitForTests()
   _clientByTenant.clear()
   matrixTokenCache.clear()
   matrixTokenInflight.clear()
