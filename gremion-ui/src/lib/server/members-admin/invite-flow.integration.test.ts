@@ -13,7 +13,6 @@ import { portDeps } from '$lib/server/roster/kernel-port'
 import { kernelRead } from '$lib/server/roster/kernel-read'
 import { projectRealmRoles } from '$lib/server/roster/realm-projection'
 import { kernelWrite } from '$lib/server/roster/system-writer'
-import { TENANT_HOST } from '$lib/server/roster/testing/port-world'
 import { startRightsWorld, type Person, type RightsWorld, type Unit } from './testing/world'
 import { inviteDeps, type InviteKc } from './invite'
 
