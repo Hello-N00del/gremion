@@ -891,3 +891,225 @@ EOF
     [ "$status" -eq 2 ]
     [[ "$output" == *"scratch"* && "$output" != *reached* ]]
 }
+
+# The phase customer-reset against fakes. RS_BAD names the one thing that goes wrong; empty is a system that behaves.
+# The mailbox is a file of UIDs: a request that mails somebody appends one.
+reset_world='
+sleep() { :; }
+imap_ready() { :; }
+imap_uids() { [[ "$RS_BAD" != mailbox ]] || return 1; cat "$PROOF_OUT/mailbox"; }
+imap_get() { echo "mail $1" > "$2"; }
+svc() { echo "cid-$2"; }
+reset_subject() { echo "Passwort zurücksetzen"; }
+deliver() { local n; n="$(tail -n1 "$PROOF_OUT/mailbox")"; echo "$((n + 1))" >> "$PROOF_OUT/mailbox"; }
+skc() {
+    case "$*" in
+        *"-r proof-x -q email=roles+proof-x-it@"*) echo "[{\"id\":\"u-it\"}]" ;;
+        *"-r proof-x -q email=roles+proof-x-rat@"*) echo "[{\"username\":\"${RS_NAME:-n-7f3a}\"}]" ;;
+        *"-r proof-x -q email=roles+proof-x-nobody@"*) if [[ "$RS_BAD" == somebody ]]; then echo "[{\"id\":\"u-n\"}]"; else echo "[]"; fi ;;
+        *"users/u-it/credentials -r proof-x"*) echo "[{\"type\":\"password\"},{\"type\":\"otp\",\"userLabel\":\"proof\"}]" ;;
+        *"-r proof-y -q email=roles+proof-y-it@"*) if [[ "$RS_BAD" == through ]]; then echo "[{\"requiredActions\":[]}]"; else echo "[{\"requiredActions\":[\"UPDATE_PASSWORD\"]}]"; fi ;;
+        *) echo "fake skc: unhandled: $*" >&2; return 1 ;;
+    esac
+}
+session() {
+    printf "%s\n" "$*" >> "$PROOF_OUT/session.log"
+    local verb="$1" i asked="" expect="" pw="" signed="" totp_out=""; shift
+    local -a a=("$@")
+    for ((i = 0; i < ${#a[@]}; i++)); do
+        case "${a[i]}" in
+            --ask) asked="${a[i + 1]}" ;; --expect) expect="${a[i + 1]}" ;; --password-file) pw="${a[i + 1]}" ;;
+            --signed-in-user) signed=1 ;; --totp-secret-out) totp_out="${a[i + 1]}" ;;
+        esac
+    done
+    case "$verb" in
+        signin)
+            if [[ -n "$expect" ]]; then
+                [[ "$RS_BAD" != oldpw ]] || { echo "{\"refused\":false}"; return 1; }
+                echo "{\"refused\":true}"
+            else
+                [[ "$RS_BAD" != stale || "$pw" != */admin-it-pw ]] || { echo "[panel-session] FAILED: the password form came back" >&2; return 1; }
+                [[ "$RS_BAD" != newpw || "$pw" != */admin-it-reset-pw ]] || { echo "[panel-session] FAILED: the password form came back" >&2; return 1; }
+                echo "{\"path\":\"/\",\"kinds\":[\"password\"],\"authorize\":\"a\"}"
+            fi ;;
+        reset-ask)
+            local name=true says=true page=abc
+            case "$asked" in
+                *-nobody@*)
+                    [[ "$RS_BAD" != nobodymail ]] || deliver
+                    [[ "$RS_BAD" != otherpage ]] || page=zzz ;;
+                *) [[ "$RS_BAD" == nomail ]] || deliver
+                    [[ "$RS_BAD" != two ]] || deliver ;;
+            esac
+            if [[ -n "$signed" && "$RS_BAD" != asked ]]; then name=false; fi
+            [[ "$RS_BAD" != silent ]] || says=false
+            echo "{\"nameForm\":${name},\"status\":200,\"path\":\"/p\",\"ended\":\"keycloak\",\"alert\":\"success\",\"says\":${says},\"page\":\"${page}\"}" ;;
+        mail-link)
+            [[ "$RS_BAD" != sender ]] || { echo "[panel-session] FAILED: the message has sender someone@d.example.org, want https://h.example.org/x" >&2; return 1; }
+            echo "{}" ;;
+        activate)
+            echo NEWSECRET > "$totp_out"
+            [[ "$RS_BAD" != link ]] || { echo "{\"kinds\":[\"update-password\"],\"ended\":\"keycloak\"}"; return 1; }
+            echo "{\"kinds\":[\"update-password\",\"configure-totp\"],\"ended\":\"keycloak\"}" ;;
+        factor) echo "{\"otp\":\"accepted\"}" ;;
+        *) echo "fake session: unhandled $verb" >&2; return 1 ;;
+    esac
+}'
+
+reset_story() { # <RS_BAD> [code run instead of the phase]
+    export RS_BAD="$1"
+    mkdir -p "$PROOF_OUT/secrets"
+    rm -f "$PROOF_OUT/session.log" "$PROOF_OUT/ledger/reset-factors.log" "$PROOF_OUT/secrets/admin-it-reset-pw"
+    seq 1 7 > "$PROOF_OUT/mailbox"
+    echo 'Admin-first-Aa1!' > "$PROOF_OUT/secrets/admin-it-pw"
+    echo FIRSTSECRET > "$PROOF_OUT/secrets/admin-it-totp"
+    run_cp "$reset_world"'; '"${2:-phase_customer_reset}"'; echo "RED=$RED CHECKS=$CHECKS"'
+}
+
+@test "customer-reset runs through on a system that behaves, and names no address, link or password" {
+    cp_unit_setup "$SHA_A"
+    reset_story ""
+    [ "$status" -eq 0 ] || { echo "$output" >&2; return 1; }
+    [[ "$output" == *"RED=0 CHECKS=14"* ]] || { echo "$output" >&2; return 1; }
+    [[ "$output" != *@* && "$output" != *://* && "$output" != *Admin-* ]] || { echo "$output" >&2; return 1; }
+    # the customer's own sender and, for the account that never finished its first mail, the other customer's
+    grep '^mail-link ' "$PROOF_OUT/session.log" | grep -q -F -- '--from kc-proof_x@proof.example.org '
+    grep '^mail-link ' "$PROOF_OUT/session.log" | grep -q -F -- '--from kc-proof_y@proof.example.org '
+    [ "$(grep -c '^mail-link .* --subject Passwort zurücksetzen ' "$PROOF_OUT/session.log")" -eq 4 ]
+    grep -q '^reset-ask .* --ask n-7f3a ' "$PROOF_OUT/session.log"
+    grep -q '^reset-ask .* --link-text Passwort vergessen? ' "$PROOF_OUT/session.log"
+    grep -q '^reset-ask --app https://rat.proof-y.proof.example.org .*--resolve rat.proof-y.proof.example.org=https://127.0.0.1:' "$PROOF_OUT/session.log"
+    # the kinds of pages are recorded, in the ledger
+    grep -q 'update-password' "$PROOF_OUT/ledger/reset-pages.log"
+    [ -s "$PROOF_OUT/ledger/reset-factors.log" ]
+    [[ "$output" != *factor* && "$output" != *configure-totp* ]] || { echo "$output" >&2; return 1; }
+    # the old password is tried, and the new one is not the old one
+    [ "$(cat "$PROOF_OUT/secrets/admin-it-reset-pw")" != "$(cat "$PROOF_OUT/secrets/admin-it-pw")" ]
+    grep -q '^signin .*admin-it-pw .*--expect password-refused' "$PROOF_OUT/session.log"
+}
+
+# reset_red <RS_BAD> <what the red line names>
+reset_red() {
+    reset_story "$1"
+    [[ "$output" == *"FAIL customer-reset: "*"$2"* && "$output" == *"RED=1 "* ]] || { echo "$1: $output" >&2; return 1; }
+}
+
+@test "customer-reset is RED when no mail comes, and when two come" {
+    cp_unit_setup "$SHA_A"
+    reset_red nomail 'no new mail'
+    reset_red two '2 new mails'
+}
+
+@test "customer-reset is RED when the page says nothing of a mail, and when the mailed link sets no password" {
+    cp_unit_setup "$SHA_A"
+    reset_red silent '"says":false'
+    reset_red link 'did not set a new password'
+}
+
+@test "customer-reset is RED when the new password does not sign in, and when the old one still does" {
+    cp_unit_setup "$SHA_A"
+    reset_red newpw 'the new password does not sign in'
+    reset_red oldpw 'the old password is not refused'
+}
+
+@test "customer-reset is RED when an address nobody has gets a mail, or another page" {
+    cp_unit_setup "$SHA_A"
+    reset_red nobodymail 'a mail went out for an address nobody has'
+    reset_red otherpage 'not the page an account gets'
+}
+
+@test "customer-reset is RED when the address meant for nobody is taken, and when a signed-in person is asked for a name" {
+    cp_unit_setup "$SHA_A"
+    reset_red somebody 'an account holds the address'
+    reset_red asked '"nameForm":true'
+}
+
+@test "customer-reset is RED when the unfinished account is finished, and prints no address of a mail it turns down" {
+    cp_unit_setup "$SHA_A"
+    reset_red through 'has been through its first mail'
+    reset_red sender '<address>'
+    [[ "$output" != *@* && "$output" != *://* && "$output" == *'<link>'* ]] || { echo "$output" >&2; return 1; }
+}
+
+@test "customer-reset without a name of the account's own asks nothing under its address twice" {
+    cp_unit_setup "$SHA_A"
+    export RS_NAME=roles+proof-x-rat@proof.example.org
+    reset_story ""
+    [[ "$output" == *"FAIL customer-reset: case 2: "*"no user name of its own"* ]] || { echo "$output" >&2; return 1; }
+    [[ "$output" != *@* ]]
+    [ "$(grep -c '^reset-ask .* --ask roles+proof-x-rat@' "$PROOF_OUT/session.log")" -eq 0 ]
+}
+
+@test "customer-reset run again on the same customer stops before it asks for any mail" {
+    cp_unit_setup "$SHA_A"
+    reset_story stale
+    [[ "$output" == *"FAIL customer-reset: "*"once per customer"* && "$output" == *"RED=1 CHECKS=1"* ]] || { echo "$output" >&2; return 1; }
+    ! grep -q '^reset-ask ' "$PROOF_OUT/session.log" || { echo "a mail was asked for" >&2; return 1; }
+}
+
+@test "customer-reset asks for no mail when the mailbox cannot be read or customer-admins left no sign-in" {
+    cp_unit_setup "$SHA_A"
+    reset_story mailbox
+    [[ "$output" == *"FAIL customer-reset: "*"the mailbox could not be read"* && "$output" == *"RED=1 "* ]] || { echo "$output" >&2; return 1; }
+    ! grep -q '^reset-ask ' "$PROOF_OUT/session.log"
+    reset_story "" 'rm "$OUT/secrets/admin-it-pw"; phase_customer_reset'
+    [[ "$output" == *"FAIL customer-reset: "*"customer-admins left no sign-in"* && "$output" == *"RED=1 CHECKS=1"* ]] || { echo "$output" >&2; return 1; }
+    [ ! -e "$PROOF_OUT/session.log" ]
+}
+
+@test "a new mail is one above the mark, and a search that fails or lost the marked mail is no empty answer" {
+    cp_unit_setup "$SHA_A"
+    local world='imap_ready() { IMAP_DOM=d.example.org; }; imap_request() { printf "%s" "$ANSWER"; return "${RC:-0}"; }'
+    export ANSWER=$'* SEARCH 3 5 9\r\n'
+    run_cp "$world"'; echo "mark=$(imap_mark)"; echo "new=$(imap_new 5 | tr "\n" " ")"'
+    [[ "$output" == *"mark=9"* && "$output" == *"new=9 "* ]] || { echo "$output" >&2; return 1; }
+    run_cp "$world"'; if out="$(imap_new 9)"; then echo "none=[${out}]"; else echo unread; fi'
+    [ "$output" = 'none=[]' ] || { echo "$output" >&2; return 1; }
+    local answer rc
+    while IFS='|' read -r answer rc; do
+        export ANSWER="$answer" RC="$rc"
+        run_cp "$world"'; if imap_new 9 >/dev/null; then echo read; else echo unread; fi'
+        [ "$output" = unread ] || { echo "'${answer}' ${rc}: $output" >&2; return 1; }
+    done <<'EOT'
+* SEARCH 3 5 9|1
+|0
+* SEARCH|0
+* SEARCH 3 5|0
+EOT
+}
+
+@test "customer-reset is wired into the dispatch and the header, and refuses anything but a scratch stack" {
+    grep -q '^        customer-reset) phase_customer_reset ;;$' "$PROOF"
+    grep -q '^#   customer-reset ' "$PROOF"
+    cp_unit_setup "$SHA_A"
+    PROOF_GREMION_ROOT=/opt/gremion run_cp 'phase_customer_reset; echo reached'
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"scratch"* && "$output" != *reached* ]]
+}
+
+@test "the text of a theme line is read from the gremion theme" {
+    cp_unit_setup "$SHA_A"
+    run_cp 'theme_line login doForgotPassword; echo; theme_line login emailSentMessage'
+    [[ "$output" == *"Passwort vergessen?"* && "$output" == *"E-Mail"* ]] || { echo "$output" >&2; return 1; }
+}
+
+@test "imap_fetch still takes the newest message to the address" {
+    cp_unit_setup "$SHA_A"
+    local world='imap_ready() { IMAP_DOM=d.example.org; }; sleep() { :; }
+        imap_request() { printf "%s\n" "$1" >> "$PROOF_OUT/imap.log"; if [[ "$1" == *"UID SEARCH TO"* ]]; then printf "* SEARCH 4 11\r\n"; else echo "the message"; fi; }'
+    run_cp "$world"'; imap_fetch roles+x@d.example.org "$PROOF_OUT/m.eml"; cat "$PROOF_OUT/m.eml"'
+    [ "$status" -eq 0 ] && [ "$output" = "the message" ] || { echo "$output" >&2; return 1; }
+    grep -q 'UID SEARCH TO \\"roles+x@d.example.org\\"' "$PROOF_OUT/imap.log"
+    grep -q 'INBOX;UID=11"' "$PROOF_OUT/imap.log"
+}
+
+@test "the subject of the reset mail comes from the served sign-in service, and an empty read is none" {
+    cp_unit_setup "$SHA_A"
+    local world='svc() { echo cid; }; docker() { printf "%s" "$JAR"; }; session() { echo "asked: $*"; }; mkdir -p "$OUT/ledger"'
+    export JAR=jar-bytes
+    run_cp "$world"'; reset_subject'
+    [[ "$output" == "asked: theme-text --jar-file "*" --kind email --key passwordResetSubject --theme-file "*"/themes/gremion/email/messages/messages_de.properties" ]] || { echo "$output" >&2; return 1; }
+    export JAR=
+    run_cp "$world"'; if reset_subject; then echo read; else echo none; fi'
+    [ "$output" = none ] || { echo "$output" >&2; return 1; }
+}
