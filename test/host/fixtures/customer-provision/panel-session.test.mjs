@@ -8,8 +8,16 @@
 // realm URL on its own host (Q16); and the TOTP of a first sign-in waits for a
 // time step the enrolment did not use.
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
 import { describe, it } from 'node:test'
-import { actionLinkFromMail, decodeQuotedPrintable, mailFromAddress, msUntilFreshTotpStep, totp } from './panel-session.mjs'
+import { fileURLToPath } from 'node:url'
+import { actionLinkFromMail, decodeHeaderWords, decodeQuotedPrintable, mailFromAddress, mailSubject, mailToAddresses, msUntilFreshTotpStep, totp } from './panel-session.mjs'
+
+const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'panel-session.mjs')
+const cli = (args) => spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8' })
 
 const REALM = 'https://rat.proof-x.proof.example.org/auth/realms/proof-x'
 const FROM = 'kc-proof_x@proof.example.org'
@@ -123,5 +131,119 @@ describe('msUntilFreshTotpStep', () => {
     const key = Buffer.from('JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP', 'utf8')
     const now = 1_790_811_490_000
     assert.notEqual(totp(key, now), totp(key, now + msUntilFreshTotpStep(now - 1_000, now)))
+  })
+})
+
+describe('the headers of a message', () => {
+  it('decodes RFC 2047 words, Q and B, and joins adjacent ones across a fold', () => {
+    assert.equal(decodeHeaderWords('=?UTF-8?Q?Passwort_zur=C3=BCcksetzen?='), 'Passwort zurücksetzen')
+    assert.equal(decodeHeaderWords(`=?utf-8?B?${Buffer.from('Zurücksetzen', 'utf8').toString('base64')}?=`), 'Zurücksetzen')
+    assert.equal(decodeHeaderWords('=?UTF-8?Q?Passwort_zur=C3?= =?UTF-8?Q?=BCcksetzen?='), 'Passwort zurücksetzen')
+    assert.equal(decodeHeaderWords('Ohne Kodierung'), 'Ohne Kodierung')
+  })
+  it('reads the subject of a folded header, decoded', () => {
+    assert.equal(mailSubject('Subject: =?UTF-8?Q?Passwort_?=\r\n =?UTF-8?Q?zur=C3=BCcksetzen?=\r\n\r\nx'), 'Passwort zurücksetzen')
+    assert.equal(mailSubject('From: a@b.example\r\n\r\nx'), null)
+  })
+  it('reads every address of the To header, lower-cased', () => {
+    assert.deepEqual(mailToAddresses('To: "A, B" <Roles+A@D.example.org>, roles+b@d.example.org\r\n\r\nx'), ['roles+a@d.example.org', 'roles+b@d.example.org'])
+    assert.deepEqual(mailToAddresses('From: a@b.example\r\n\r\nx'), [])
+  })
+})
+
+describe('mail-link for the mail somebody asked for', () => {
+  const TO = 'roles+proof-x-it@proof.example.org'
+  const run = (extra, mail = kcMail()) => {
+    const dir = mkdtempSync(join(tmpdir(), 'mail-link-'))
+    try {
+      writeFileSync(join(dir, 'm.eml'), mail)
+      const r = cli(['mail-link', '--mail-file', join(dir, 'm.eml'), '--from', FROM, '--realm-url', REALM, '--link-out', join(dir, 'link'), ...extra])
+      return { code: r.status, out: r.stdout, err: r.stderr, link: existsSync(join(dir, 'link')) ? readFileSync(join(dir, 'link'), 'utf8').trim() : null }
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }
+  it('writes the link of a message with the wanted recipient and subject', () => {
+    const r = run(['--to', TO.toUpperCase(), '--subject', 'Kontoaktualisierung'])
+    assert.equal(r.code, 0, r.err)
+    assert.equal(r.link, LINK)
+    assert.ok(!r.out.includes(KEY) && !r.out.includes(TO), r.out)
+  })
+  it('refuses a message addressed to somebody else, naming no address, and writes no link', () => {
+    const r = run(['--to', 'roles+proof-x-rat@proof.example.org'])
+    assert.equal(r.code, 1)
+    assert.equal(r.link, null)
+    assert.match(r.err, /not addressed to/)
+    assert.ok(!r.err.includes('@'), r.err)
+  })
+  it('refuses another subject and writes no link', () => {
+    const r = run(['--subject', 'Passwort zurücksetzen'])
+    assert.equal(r.code, 1)
+    assert.equal(r.link, null)
+    assert.match(r.err, /subject "Kontoaktualisierung", want "Passwort zurücksetzen"/)
+  })
+  it("keeps refusing a wrong sender and a wrong host", () => {
+    assert.match(run(['--to', TO], kcMail({ from: 'platform@proof.example.org' })).err, /sender/)
+    const apex = LINK.replace('https://rat.proof-x.proof.example.org', 'https://proof.example.org')
+    assert.equal(run(['--to', TO], kcMail({ text: `x\n${apex}\n`, html: `<a href="${apex}">x</a>` })).link, null)
+  })
+})
+
+/** A zip of stored entries, as far as readZip reads one. */
+function zip(entries) {
+  const locals = []
+  const central = []
+  let at = 0
+  for (const [name, text] of Object.entries(entries)) {
+    const n = Buffer.from(name)
+    const data = Buffer.from(text, 'utf8')
+    const l = Buffer.alloc(30)
+    l.writeUInt32LE(0x04034b50, 0)
+    l.writeUInt32LE(data.length, 18)
+    l.writeUInt32LE(data.length, 22)
+    l.writeUInt16LE(n.length, 26)
+    const c = Buffer.alloc(46)
+    c.writeUInt32LE(0x02014b50, 0)
+    c.writeUInt32LE(data.length, 20)
+    c.writeUInt32LE(data.length, 24)
+    c.writeUInt16LE(n.length, 28)
+    c.writeUInt32LE(at, 42)
+    locals.push(l, n, data)
+    central.push(c, n)
+    at += 30 + n.length + data.length
+  }
+  const cd = Buffer.concat(central)
+  const end = Buffer.alloc(22)
+  end.writeUInt32LE(0x06054b50, 0)
+  end.writeUInt16LE(Object.keys(entries).length, 10)
+  end.writeUInt32LE(cd.length, 12)
+  end.writeUInt32LE(at, 16)
+  return Buffer.concat([...locals, cd, end])
+}
+
+describe('theme-text: what the served sign-in service writes for a key', () => {
+  const jar = zip({
+    'theme/base/email/messages/messages_de.properties': 'passwordResetSubject=Aus der Basis\neventSubject=Ereignis\n',
+    'theme/keycloak/email/messages/messages_de.properties': 'eventSubject=Aus keycloak\n',
+  })
+  const run = (key, theme) => {
+    const dir = mkdtempSync(join(tmpdir(), 'theme-'))
+    try {
+      writeFileSync(join(dir, 'themes.jar'), jar)
+      writeFileSync(join(dir, 'theme.properties'), theme)
+      return cli(['theme-text', '--jar-file', join(dir, 'themes.jar'), '--theme-file', join(dir, 'theme.properties'), '--kind', 'email', '--key', key])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }
+  it("the theme's own line wins, else the nearest parent's", () => {
+    assert.equal(run('passwordResetSubject', 'passwordResetSubject=Eigene Zeile\n').stdout, 'Eigene Zeile\n')
+    assert.equal(run('passwordResetSubject', 'other=x\n').stdout, 'Aus der Basis\n')
+    assert.equal(run('eventSubject', 'other=x\n').stdout, 'Aus keycloak\n')
+  })
+  it('a key nobody writes fails', () => {
+    const r = run('noSuchKey', 'other=x\n')
+    assert.equal(r.status, 1)
+    assert.equal(r.stdout, '')
   })
 })
