@@ -118,7 +118,12 @@ describe('deleteEvent', () => {
 async function request(
   path: string,
   locked: object[],
-  { method = 'DELETE', body, event = [] }: { method?: string; body?: object; event?: object[] } = {},
+  {
+    method = 'DELETE',
+    body,
+    event = [],
+    stored = { id: ID, source: 'manual' },
+  }: { method?: string; body?: object; event?: object[]; stored?: object } = {},
 ) {
   const pool = recorder([])
   const transaction = recorder(locked, event)
@@ -126,7 +131,7 @@ async function request(
     (strings: TemplateStringsArray, ...values: unknown[]) => {
       const rows = pool.tag(strings, ...values)
       // The read the route makes before its transaction.
-      return pool.statements.at(-1)!.text.startsWith('SELECT e.*') ? Promise.resolve([{ id: ID, source: 'manual' }]) : rows
+      return pool.statements.at(-1)!.text.startsWith('SELECT e.*') ? Promise.resolve([stored]) : rows
     },
     { begin: async (work: (tx: Sql) => Promise<unknown>) => work(transaction.sql) },
   ) as unknown as Sql
@@ -174,6 +179,20 @@ describe('DELETE /api/v1/events/:id, when another call removed the event meanwhi
     // The app's client reads this text, and only this one, as a missing event.
     expect(answer).toEqual({ success: false, error: 'not found' })
     expect(writes(transaction)).toEqual([])
+  })
+})
+
+describe('GET /api/v1/events/:id', () => {
+  // The app decides from this flag who may see the date, so the answer has to carry it.
+  it('carries isPublic as the row says', async () => {
+    for (const is_public of [true, false]) {
+      const { status, answer } = await request(`/api/v1/events/${ID}`, [], {
+        method: 'GET',
+        stored: { id: ID, source: 'manual', is_public },
+      })
+      expect(status).toBe(200)
+      expect(answer).toHaveProperty('isPublic', is_public)
+    }
   })
 })
 

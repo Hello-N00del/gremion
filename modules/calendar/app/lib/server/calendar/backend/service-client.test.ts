@@ -365,6 +365,14 @@ describe('ServiceCalendarClient — method routing', () => {
     expect(result!.id).toBe('ev-1')
   })
 
+  it('reads the public flag, and anything but true as not public', async () => {
+    const client = new ServiceCalendarClient()
+    for (const [sent, read] of [[true, true], [false, false], [undefined, false], ['true', false]] as const) {
+      resetStub({ body: { ...makeEventBody(), isPublic: sent } })
+      expect((await withTenant(() => client.getEvent('ev-1')))!.isPublic).toBe(read)
+    }
+  })
+
   it('createEvent → POST /api/v1/events', async () => {
     resetStub({ firstStatus: 201, body: makeEventBody() })
     const client = new ServiceCalendarClient()

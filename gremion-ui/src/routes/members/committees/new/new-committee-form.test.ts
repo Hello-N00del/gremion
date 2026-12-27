@@ -89,10 +89,10 @@ describe('new unit form: who may see the committee', () => {
   it('says under each choice what it means, and that the name of a closed committee stays visible', () => {
     mount()
     const text = choice().textContent!.replace(/\s+/g, ' ')
-    expect(text).toContain('Nur Mitglieder des Gremiums und Administratoren sehen Protokolle, Beschlüsse und Mitgliederliste.')
+    expect(text).toContain('Nur Mitglieder des Gremiums und Administratoren sehen Termine, Protokolle, Beschlüsse und Mitgliederliste.')
     expect(text).toContain('Alle Mitglieder sehen das Gremium und seine Mitgliederliste. Name, Beschreibung und veröffentlichte Protokolle stehen im öffentlichen Portal.')
     expect(text).toContain('Auch bei „Nicht öffentlich“ sehen alle, die angemeldet sind, in der App den Namen, die Beschreibung, die Mitgliederzahl und, falls geführt, den Haushaltsansatz des Gremiums.')
     const described = (name: string) => document.getElementById(radio(name).getAttribute('aria-describedby')!)?.textContent?.trim()
-    expect(described('Nicht öffentlich')).toBe('Nur Mitglieder des Gremiums und Administratoren sehen Protokolle, Beschlüsse und Mitgliederliste.')
+    expect(described('Nicht öffentlich')).toBe('Nur Mitglieder des Gremiums und Administratoren sehen Termine, Protokolle, Beschlüsse und Mitgliederliste.')
   })
 })

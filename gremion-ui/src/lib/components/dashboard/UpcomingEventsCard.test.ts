@@ -25,6 +25,12 @@ describe('UpcomingEventsCard', () => {
     expect(screen.queryByText(/30 Tagen/)).toBeNull()
   })
 
+  it.each([true, false])('keeps the dates on screen beside the sentence that some may be missing: member %s', (isMember) => {
+    render(UpcomingEventsCard, { props: { isMember, upcoming: [inThreeDays], week: [inThreeDays], partial: true } })
+    expect(screen.getByText('Sitzung in 3 Tagen')).toBeTruthy()
+    expect(screen.getByText('Gerade fehlen möglicherweise Termine. Bitte lade die Seite später erneut.')).toBeTruthy()
+  })
+
   it('staff: keeps the 30-day preview and its empty text', () => {
     render(UpcomingEventsCard, { props: { isMember: false, upcoming: [inThreeDays, inEightDays], week: [inThreeDays] } })
     expect(screen.getByRole('heading', { name: 'Anstehend' })).toBeTruthy()

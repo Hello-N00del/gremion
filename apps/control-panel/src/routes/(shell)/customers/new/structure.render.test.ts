@@ -145,7 +145,7 @@ describe('a taken list', () => {
   it('says how a committee starts and what of a closed one stays visible', () => {
     const t = text(page({ start: 'stura' }))
     expect(t).toContain('Jedes Gremium unter dem obersten beginnt „Nicht öffentlich“')
-    expect(t).toContain('Auch von einem nicht öffentlichen Gremium sehen alle angemeldeten Personen den Namen und die Termine im Kalender.')
+    expect(t).toContain('Auch von einem nicht öffentlichen Gremium sehen alle angemeldeten Personen den Namen; seine Termine im Kalender sehen nur seine Mitglieder und die Administratoren.')
   })
 
   it('says at the top committee that it stays public, and why', () => {

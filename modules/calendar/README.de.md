@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=README.md sha256=54f9e28ed8ee1bf748756bc192f5e8310442244f11f790dcd2f2542e4f7023bf -->
+<!-- i18n-sync: source=README.md sha256=68846b5641385c8d9e243b0ba6d7e9d23217c2f42e186f86daf4358ac1c03bed -->
 [English](./README.md) | **Deutsch**
 
 # calendar
@@ -27,6 +27,32 @@ Status: **unterstützt** ([docs/modules.de.md](../../docs/modules.de.md)).
 | `scripts/` | `build-migration-manifest.mjs` (läuft als `prebuild`), `backfill.ts`, eine einmalige Kopie von Kalenderzeilen aus einer Mandantendatenbank des Kernels in die Lebenszyklus-Datenbank des Mandanten (ein reiner Verifizierungsmodus ist verfügbar), und `move-to-lifecycle-db.mjs`, das Betreiberskript, das eine frühere `calendar_<slug>`-Datenbank in die Lebenszyklus-Datenbank verschiebt. |
 | `test/` | Unit- und Integrationstests des Leaf. |
 
+## Wer einen Termin sieht
+
+Eine angemeldete Person sieht einen Termin, wenn eines davon gilt: Er nennt kein Gremium; mindestens eines
+seiner Gremien ist für alle Mitglieder offen (diese Termine sehen auch Gäste), führt die Person in seiner
+Mitgliederliste, oder die Person ist Rats- oder IT-Administrator:in; der Termin ist als öffentlich
+markiert (`isPublic`, damit steht er im geteilten Kalender); oder die Person hat ihn angelegt. Die Termine
+eines nicht öffentlichen Gremiums sehen also seine Mitglieder und die Administratoren. Einen Termin eines
+offenen und eines nicht öffentlichen Gremiums sehen alle Angemeldeten. Die App wendet das auf jedem Weg an,
+auf dem ein Termin sie verlässt
+([`event-visibility.ts`](./app/lib/server/calendar/event-visibility.ts)): Termin-API, Einladungsseite samt
+`.ics`, Übersicht, Befehlspalette und Übergabe-Abschnitt. Der Leaf-Dienst antwortet der App, nicht
+Personen, und filtert nicht. Ein Übergabe-Abschnitt wird einer Person, die die Termine eines seiner
+Gremien nicht sehen darf, als Ganzes verweigert; ein Gremium, das es nicht mehr gibt, ist kein Grund zur
+Verweigerung. Nach CalDAV gehen nur als öffentlich markierte Termine. Das
+Terminformular hat dafür kein Bedienelement; die Markierung wird über die API gesetzt, von einem Mitglied
+eines Gremiums des Termins oder von Administratoren.
+
+Schlägt ein Nachschlagen fehl, sieht dadurch niemand mehr Termine als sonst. Lassen sich die Gremien
+nicht lesen, gilt jedes Gremium als nicht öffentlich; lassen sich die Mitgliedschaften nicht lesen, gilt
+die Person als in keiner Mitgliederliste geführt. Für einen deshalb ausgelassenen Termin antworten
+Termin-API und Einladungsseite mit „bitte noch einmal versuchen“ (503) statt „nicht gefunden“. Terminliste,
+Kalenderseite und Übersicht sagen bei jedem fehlgeschlagenen Nachschlagen, dass Termine fehlen können,
+gleich was der gezeigte Zeitraum enthält; Administratoren, für die nichts nachzuschlagen ist, bekommen den
+Hinweis nicht. Sind die Mitgliedschaften nicht lesbar, antworten auch das Ändern und das Löschen eines
+Termins mit 503, außer für Administratoren.
+
 ## Routen und API-Oberfläche
 
 Kernel-App (`app/routes/`):
@@ -48,7 +74,7 @@ Kernel-App (`app/routes/`):
 Kalender ein. Die Protokollseite bietet die Termine aus dem Text und die Fälligkeiten offener Aufgaben
 an, und zwar einem Admin oder einem stimmberechtigten Mitglied des Gremiums. Eingetragen wird nur, was
 diese Person bestätigt, mit dem Titel und Ort, den sie stehen lässt; Uhrzeiten gelten als
-Europe/Berlin. Kalendereinträge sehen alle angemeldeten Personen. Vor dem Eintragen sucht die App jeden
+Europe/Berlin. Die Einträge sind Termine des Gremiums ([wer einen Termin sieht](#wer-einen-termin-sieht)). Vor dem Eintragen sucht die App jeden
 Termin und überspringt einen, der schon da ist. Das ist eine Prüfung in der App, keine
 Eindeutigkeitsbedingung in der Datenbank. Vorhandene Termine werden nicht geändert. Angeboten werden
 die frühesten 50 Termine, und die Seite sagt, wenn es mehr sind.

@@ -40,6 +40,8 @@ interface DashCommon {
   upcomingCount: number
   /** Events in the window that sit in a body the user belongs to (roster or office). */
   myEventCount: number
+  /** Who may see the events could not be checked, so some may be missing. */
+  eventsPartial: boolean
   nextMeeting: DashUpcoming | null
   budgetSummary: DashBudgetSummary | null
 }
@@ -56,8 +58,16 @@ async function loadCommon(
   // inversion A3a — the kernel dashboard route no longer imports calendar-db). DB
   // unavailability (provider absent OR a throw) degrades to no events (empty
   // state), never an error page.
+  // Only what this person may see: the provider applies the calendar's own rule, so every count below is of
+  // events the person sees.
+  const viewer = user ? { id: user.id, roles: user.roles } : null
+  let eventsPartial = false
+  const onViewerLookupFailed = () => {
+    eventsPartial = true
+  }
   const events = await (
-    getDataProvider('calendar:upcoming-events')?.({ from: now, to: horizon }) ?? Promise.resolve([])
+    getDataProvider('calendar:upcoming-events')?.({ from: now, to: horizon, viewer, onViewerLookupFailed }) ??
+    Promise.resolve([])
   ).catch(() => [])
 
   // "mine" = the event touches an org-unit the user belongs to, by roster row or by a
@@ -105,7 +115,7 @@ async function loadCommon(
     getDataProvider('finance:dashboard-summary')?.({ fetch: fetchFn }) ?? Promise.resolve(null)
   ).catch(() => null)
 
-  return { upcomingEvents, weekEvents, upcomingCount, myEventCount, nextMeeting, budgetSummary }
+  return { upcomingEvents, weekEvents, upcomingCount, myEventCount, eventsPartial, nextMeeting, budgetSummary }
 }
 
 export const load: PageServerLoad = async ({ locals, fetch, parent }) => {
@@ -137,6 +147,7 @@ export const load: PageServerLoad = async ({ locals, fetch, parent }) => {
         weekEvents: [],
         upcomingCount: 0,
         myEventCount: 0,
+        eventsPartial: false,
         nextMeeting: null,
         budgetSummary: null,
       }

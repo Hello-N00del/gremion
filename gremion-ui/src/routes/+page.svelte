@@ -142,7 +142,7 @@
 
     <!-- Two columns: upcoming + (approvals | votes), when either module runs -->
     <div class="grid-2" class:one-col={!showSecondCard}>
-      <UpcomingEventsCard {isMember} {upcoming} {week} />
+      <UpcomingEventsCard {isMember} {upcoming} {week} partial={data.eventsPartial} />
 
       {#if showApprovals && approvalsHref}
         <MyApprovalsCard {myApprovals} {myApprovalsCount} href={approvalsHref} />

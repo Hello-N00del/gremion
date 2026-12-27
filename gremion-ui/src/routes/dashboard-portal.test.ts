@@ -52,3 +52,15 @@ describe('dashboard portal card (finding 9)', () => {
     expect(container.textContent).toMatch(/stura\.example\.org/)
   })
 })
+
+describe('dashboard upcoming events', () => {
+  const NOTE = 'Gerade fehlen möglicherweise Termine. Bitte lade die Seite später erneut.'
+
+  it.each([
+    [true, true],
+    [false, false],
+  ])('says that dates may be missing when the loader says so: %s', (eventsPartial, said) => {
+    const { queryByText } = render(Page, { props: { data: { ...DATA, eventsPartial } } as never })
+    expect(queryByText(NOTE) !== null).toBe(said)
+  })
+})

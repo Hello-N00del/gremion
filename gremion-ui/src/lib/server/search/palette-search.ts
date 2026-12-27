@@ -9,8 +9,9 @@
 //             anybody who is not in it (canSeeOrgUnit).
 //   people    the Member directory /members, through searchMembers (the directory's own rule; no e-mail
 //             address and no match on one for a non-admin).
-//   events    the calendar page, open to a Guest; the calendar module's own provider answers, and only when
-//             the customer has the module on (the route decides that).
+//   events    the calendar page, open to a Guest; the calendar module's own provider answers with the events
+//             this person may see, before the cap, and only when the customer has the module on (the route
+//             decides that).
 // Everything reads through the caller's tenant: the database through getDb() (the request's tenant scope)
 // and Keycloak through the client the caller built from locals.tenant.
 import { canAccess, hasRole, Role } from '$lib/auth'
@@ -157,10 +158,10 @@ async function findPeople(query: string, viewer: Viewer, kc: KeycloakAdminClient
   }))
 }
 
-async function findEvents(query: string): Promise<SearchHit[]> {
+async function findEvents(query: string, viewer: Viewer, partial: SearchKind[]): Promise<SearchHit[]> {
   const provider = getDataProvider('calendar:search-events')
   if (!provider) return []
-  const rows = await provider({ query, limit: RESULT_CAP })
+  const rows = await provider({ query, limit: RESULT_CAP, viewer, onViewerLookupFailed: () => partial.push('events') })
   return rows.slice(0, RESULT_CAP).map((e) => {
     const day = berlinDay(e.startAt)
     return { id: e.id, label: e.title, hint: germanDate(day), href: `/calendar?date=${day}` }
@@ -198,7 +199,7 @@ export async function searchForPalette(input: PaletteSearchInput): Promise<Searc
     members ? degrade('minutes', failed, () => findMinutes(query, viewer, partial)) : [],
     members ? degrade('units', failed, () => findUnits(query, viewer, partial)) : [],
     members ? degrade('people', failed, () => findPeople(query, viewer, kc, isAdmin, partial)) : [],
-    calendar ? degrade('events', failed, () => findEvents(query)) : [],
+    calendar ? degrade('events', failed, () => findEvents(query, viewer, partial)) : [],
   ])
   const answer: SearchResults = { minutes, events, units, people }
   if (failed.length > 0) answer.degraded = failed

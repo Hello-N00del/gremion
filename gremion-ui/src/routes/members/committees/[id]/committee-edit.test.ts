@@ -390,7 +390,7 @@ describe('who may see the committee', () => {
   it('the page says which it is', () => {
     const line = () => screen.getByTestId('committee-visibility').textContent!.replace(/\s+/g, ' ').trim()
     mount(data('committee_only'))
-    expect(line()).toBe('Nicht öffentlich: Nur Mitglieder des Gremiums und Administratoren sehen Protokolle, Beschlüsse und Mitgliederliste.')
+    expect(line()).toBe('Nicht öffentlich: Nur Mitglieder des Gremiums und Administratoren sehen Termine, Protokolle, Beschlüsse und Mitgliederliste.')
     cleanup()
     // also for a person who cannot change it
     mount(data('all_members', { isAdmin: false }))
@@ -411,7 +411,7 @@ describe('who may see the committee', () => {
     await open()
     await choose('Öffentlich')
     expect(dialogText()).toContain(OPENS)
-    expect(dialogText()).toContain('Alle Mitglieder sehen dann das Gremium, seine Mitgliederliste und die Beschlüsse aus veröffentlichten Protokollen.')
+    expect(dialogText()).toContain('Alle Mitglieder sehen dann das Gremium, seine Mitgliederliste und die Beschlüsse aus veröffentlichten Protokollen, und alle Angemeldeten sehen seine Termine im Kalender.')
     expect(yes()!.checked).toBe(false)
     expect(save().disabled).toBe(true)
     await submit()

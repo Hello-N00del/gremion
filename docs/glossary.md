@@ -171,6 +171,10 @@ The web app offers the visibility where a committee is made, starting at "not pu
 with the old and the new value. `POST /api/governance/committees` keeps `all_members` for a request
 that names none.
 
+The calendar dates of a `committee_only` unit are seen by its roster and the council and IT
+administrators, those of an `all_members` unit by everybody signed in. A date marked public, and one
+the person made, is seen whatever the unit: [who sees a date](../modules/calendar/README.md#who-sees-a-date).
+
 ### Org unit kind
 
 What sort of node an org unit is, and where it may sit. It is data, not a fixed list. Web app:
