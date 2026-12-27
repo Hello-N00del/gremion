@@ -36,8 +36,11 @@ function synapse() {
     asked: [] as string[],
     rooms: 0,
     kicked: 0,
-    /** What the override call answers: 'ok', a refusing status, or no answer at all. */
-    override: 'ok' as 'ok' | 'unreachable' | number,
+    /** What the override call answers: 'ok', a refusing status, a failed connection, or nothing until it is given up. */
+    override: 'ok' as 'ok' | 'unreachable' | 'silent' | number,
+    /** Set: room creation answers 503 with a Retry-After, or a removal is refused with 403. */
+    down: false,
+    kickForbidden: false,
     /** How a 429 says when to come back. */
     wait: 'body' as 'body' | 'header' | 'none',
   }
@@ -52,7 +55,8 @@ function synapse() {
   const tooMany = () =>
     answer(
       429,
-      { errcode: 'M_LIMIT_EXCEEDED', error: 'Too Many Requests', ...(state.wait === 'body' ? { retry_after_ms: 58_000 } : {}) },
+      // the body names the time to the millisecond, the header in whole seconds only
+      { errcode: 'M_LIMIT_EXCEEDED', error: 'Too Many Requests', ...(state.wait === 'body' ? { retry_after_ms: 57_123 } : {}) },
       state.wait === 'none' ? {} : { 'Retry-After': '58' },
     )
   const fetch = async (url: string, init: RequestInit = {}) => {
@@ -64,15 +68,20 @@ function synapse() {
       const account = decodeURIComponent(override[1]!)
       state.asked.push(account)
       if (state.override === 'unreachable') throw new TypeError('fetch failed')
+      if (state.override === 'silent') {
+        return new Promise<Response>((_resolve, reject) => init.signal?.addEventListener('abort', () => reject(init.signal!.reason)))
+      }
       if (state.override !== 'ok') return answer(state.override, { errcode: 'M_FORBIDDEN', error: 'You are not a server admin' })
       const body = JSON.parse(init.body as string) as { messages_per_second?: number; burst_count?: number }
       if (body.messages_per_second === 0 && body.burst_count === 0) state.exempt.add(account)
       return answer(200, body)
     }
     if (path === '/_matrix/client/v3/createRoom') {
+      if (state.down) return answer(503, { errcode: 'M_UNKNOWN', error: 'Service Unavailable' }, { 'Retry-After': '58' })
       return limited('create') ? tooMany() : answer(200, { room_id: `!r${++state.rooms}:matrix.test` })
     }
     if (path.endsWith('/kick')) {
+      if (state.kickForbidden) return answer(403, { errcode: 'M_FORBIDDEN', error: 'You cannot kick this user' })
       if (limited('kick')) return tooMany()
       state.kicked++
       return answer(200, {})
@@ -141,7 +150,7 @@ describe('the rate limit of the chat bot account', () => {
     await makeRooms(BURST)
     await expect(makeRoom('Referat 11')).rejects.toMatchObject({
       message: 'Matrix POST /_matrix/client/v3/createRoom → 429: Too Many Requests',
-      retryAfterMs: 58_000,
+      retryAfterMs: 57_123,
     })
     expect(server.state.rooms).toBe(BURST)
     expect(JSON.stringify(log.mock.calls)).toContain('403')
@@ -156,6 +165,33 @@ describe('the rate limit of the chat bot account', () => {
     expect(server.state.rooms).toBe(2)
     expect(server.state.asked).toEqual([BOT, BOT])
     expect(server.state.exempt.has(BOT)).toBe(true)
+  })
+
+  it('an override call the server never answers is given up after five seconds, and the room is made', async () => {
+    server.state.override = 'silent'
+    const after = AbortSignal.timeout.bind(AbortSignal)
+    // the same signal, a thousand times sooner
+    const limit = vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => after(ms / 1000))
+    await makeRoom('Referat 1')
+    expect(limit).toHaveBeenCalledWith(5000)
+    expect(server.state.rooms).toBe(1)
+  }, 2000)
+
+  it('a room refused for another reason names no wait, whatever its headers say', async () => {
+    server.state.down = true
+    const refused = await makeRoom('Referat 1').then(
+      () => null,
+      (err: unknown) => err as Error,
+    )
+    expect(refused?.message).toContain('503')
+    expect(refused).not.toHaveProperty('retryAfterMs')
+  })
+
+  it('a removal refused for another reason does not ask for the override again', async () => {
+    server.state.kickForbidden = true
+    await expect(kick('@m1:matrix.test')).rejects.toThrow('You cannot kick this user')
+    await expect(kick('@m2:matrix.test')).rejects.toThrow('You cannot kick this user')
+    expect(server.state.asked).toEqual([BOT])
   })
 
   it('is asked for again after a room was refused with 429', async () => {
