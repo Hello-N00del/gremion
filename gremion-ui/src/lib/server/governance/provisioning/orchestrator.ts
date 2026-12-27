@@ -13,7 +13,7 @@ import {
   ensureResourceRow, enqueueResources, getResource, getResources, detachResource,
   markResourceOk, markResourceOkIfUnchanged, getResourceMark, markResourceFailed, recordResourceExternalId, requestResync,
   claimResourceExternalId,
-  postponeResource, keepResourceDue, otherUnitResources, resourceHeldByAnotherUnit
+  postponeResource, deferResource, keepResourceDue, otherUnitResources, resourceHeldByAnotherUnit
 } from './ledger'
 import type { ProvisioningResource } from './ledger'
 import { enqueueMemberRemoveOps } from './member-ops'
@@ -76,6 +76,12 @@ export function wantedSubsystems(
 
 function errMsg(err: unknown): string {
   return err instanceof Error ? err.message : String(err)
+}
+
+/** The time an adapter's failure asks to wait, where the other system named one (a 429); else null. */
+function askedWaitMs(err: unknown): number | null {
+  const ms = (err as { retryAfterMs?: unknown } | null)?.retryAfterMs
+  return typeof ms === 'number' && Number.isFinite(ms) && ms >= 0 ? ms : null
 }
 
 /** Build the real adapter registry from the app's service clients. */
@@ -155,9 +161,16 @@ async function ensureOne(
     return { subsystem, status: 'ok', willRetry: false }
   } catch (err) {
     const msg = errMsg(err)
-    // Led by its step, like every other failure text of the ledger: raw upstream text could otherwise begin with
-    // UNFINISHED_MARK and be read as a usable-but-unfinished row. The report keeps the plain text.
-    await markResourceFailed(unitId, subsystem, `${ENSURE_MARK}${msg}`)
+    const waitMs = askedWaitMs(err)
+    if (waitMs !== null) {
+      // not a failed attempt: the row waits for the time asked for
+      console.warn(`[provisioning] unit ${unitId}: ${subsystem}: asked to try again in ${waitMs} ms`)
+      await deferResource(unitId, subsystem, waitMs)
+    } else {
+      // Led by its step, like every other failure text of the ledger: raw upstream text could otherwise begin with
+      // UNFINISHED_MARK and be read as a usable-but-unfinished row. The report keeps the plain text.
+      await markResourceFailed(unitId, subsystem, `${ENSURE_MARK}${msg}`)
+    }
     return { subsystem, status: 'failed', error: msg, willRetry: true }
   }
 }
