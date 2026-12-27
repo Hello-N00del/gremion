@@ -1531,7 +1531,7 @@ phase_customer_reset() {
     need_pooled no-operator
     [[ -n "$(scratch_stack)" ]] || die "customer-reset sets a new password: a scratch pooled stack only"
     mkdir -p "$OUT/secrets" "$OUT/ledger"; chmod 700 "$OUT/secrets" 2>/dev/null || true
-    local P="customer-reset" since title link_text sent subject dom host realm_url port it rat out mark first uid factors
+    local P="customer-reset" since title link_text sent subject dom host realm_url port it_addr rat_addr out mark first uid factors
     local name nobody waited="" changed=0 require label yhost yrealm yaddr pending totp earlier newest
     local -a tls=() web app
     since="$(date -u +%FT%TZ)"
@@ -1543,12 +1543,12 @@ phase_customer_reset() {
     scratch_tls && tls=(--insecure yes)
     web=(--resolve "${host}=https://127.0.0.1:${port}" ${tls[@]+"${tls[@]}"})
     app=(--app "https://${host}" --realm-url "$realm_url")
-    it="$(admin_addr "$X" it)"; rat="$(admin_addr "$X" rat)"
+    it_addr="$(admin_addr "$X" it)"; rat_addr="$(admin_addr "$X" rat)"
 
     # 0. before any request
     [[ -s "$OUT/secrets/admin-it-pw" && -s "$OUT/secrets/admin-it-totp" ]] \
         || { bad "${P}: customer-admins left no sign-in of the first administrator: run it first"; return 0; }
-    if session signin "${app[@]}" --user "$it" --title "$title" --password-file "$(host_path "$OUT/secrets/admin-it-pw")" \
+    if session signin "${app[@]}" --user "$it_addr" --title "$title" --password-file "$(host_path "$OUT/secrets/admin-it-pw")" \
             --totp-secret-in "$(host_path "$OUT/secrets/admin-it-totp")" "${web[@]}" >/dev/null 2> "$OUT/ledger/reset-before.err"; then
         ok "${P}: the first administrator signs in with the password on file"
     else
@@ -1562,11 +1562,11 @@ phase_customer_reset() {
 
     # 1. by e-mail address
     RESET_SINCE=$SECONDS
-    first="$(reset_ask reset-it "$host" "$realm_url" "$it")" || first=""
+    first="$(reset_ask reset-it "$host" "$realm_url" "$it_addr")" || first=""
     reset_judge_asked "${P}: case 1, by e-mail address" "$first" reset-it
-    if reset_one_mail "${P}: case 1" "$mark" reset-it "$it" "kc-${XT}@${dom}" "$realm_url"; then
+    if reset_one_mail "${P}: case 1" "$mark" reset-it "$it_addr" "kc-${XT}@${dom}" "$realm_url"; then
         waited="$RESET_WAITED"
-        uid="$(skc get users -r "$X" -q "email=${it}" --fields id | jq -r '.[0].id // empty' | tr -d '\r')" || uid=""
+        uid="$(skc get users -r "$X" -q "email=${it_addr}" --fields id | jq -r '.[0].id // empty' | tr -d '\r')" || uid=""
         factors="$(skc get "users/${uid}/credentials" -r "$X" | jq -r '[.[] | "\(.type):\(.userLabel // "")"] | join(",")' | tr -d '\r')" || factors=""
         require=update-password
         [[ ",${factors}" != *,otp:* ]] || require=update-password,configure-totp
@@ -1585,26 +1585,26 @@ phase_customer_reset() {
     fi
     totp="$OUT/secrets/admin-it-reset-totp"; [[ -s "$totp" ]] || totp="$OUT/secrets/admin-it-totp"
     if (( changed )); then
-        if out="$(session signin "${app[@]}" --user "$it" --title "$title" --password-file "$(host_path "$OUT/secrets/admin-it-reset-pw")" \
+        if out="$(session signin "${app[@]}" --user "$it_addr" --title "$title" --password-file "$(host_path "$OUT/secrets/admin-it-reset-pw")" \
                 --totp-secret-in "$(host_path "$totp")" "${web[@]}" 2> "$OUT/ledger/reset-signin.err")" \
                 && jq -e '.path == "/" and (.kinds | index("password") != null)' >/dev/null 2>&1 <<< "$out"; then
             ok "${P}: case 1: the new password signs in at the app and ends on the start page"
         else bad "${P}: case 1: the new password does not sign in: $(reset_err "$OUT/ledger/reset-signin.err")"; fi
-        if session signin "${app[@]}" --user "$it" --title "$title" --password-file "$(host_path "$OUT/secrets/admin-it-pw")" \
+        if session signin "${app[@]}" --user "$it_addr" --title "$title" --password-file "$(host_path "$OUT/secrets/admin-it-pw")" \
                 --totp-secret-in "$(host_path "$totp")" --expect password-refused "${web[@]}" >/dev/null 2> "$OUT/ledger/reset-old.err"; then
             ok "${P}: case 1: the old password is refused"
         else bad "${P}: case 1: the old password is not refused: $(reset_err "$OUT/ledger/reset-old.err")"; fi
     fi
 
     # 2. by the neutral user name
-    name="$(skc get users -r "$X" -q "email=${rat}" --fields username | jq -r '.[0].username // empty' | tr -d '\r')" || name=""
+    name="$(skc get users -r "$X" -q "email=${rat_addr}" --fields username | jq -r '.[0].username // empty' | tr -d '\r')" || name=""
     if [[ -z "$name" || "$name" == *@* ]]; then
         bad "${P}: case 2: the second administrator has no user name of its own, only an address"
     elif mark="$(imap_mark)"; then
         RESET_SINCE=$SECONDS
         out="$(reset_ask reset-rat "$host" "$realm_url" "$name")" || out=""
         reset_judge_asked "${P}: case 2, by the user name" "$out" reset-rat
-        reset_one_mail "${P}: case 2" "$mark" reset-rat "$rat" "kc-${XT}@${dom}" "$realm_url" || true
+        reset_one_mail "${P}: case 2" "$mark" reset-rat "$rat_addr" "kc-${XT}@${dom}" "$realm_url" || true
     else bad "${P}: case 2: the mailbox could not be read, so nothing is asked"; fi
 
     # 3. an address that no account has: the same page, and no mail for as long as case 1 needed
@@ -1630,13 +1630,13 @@ phase_customer_reset() {
         bad "${P}: case 4 is not run: case 1 left no new password to sign in with"
     elif mark="$(imap_mark)"; then
         RESET_SINCE=$SECONDS
-        out="$(reset_ask reset-signed-in "$host" "$realm_url" "$it" --signed-in-user "$it" \
+        out="$(reset_ask reset-signed-in "$host" "$realm_url" "$it_addr" --signed-in-user "$it_addr" \
             --password-file "$(host_path "$OUT/secrets/admin-it-reset-pw")" --totp-secret-in "$(host_path "$totp")")" || out=""
         if jq -e '.nameForm == false and .says == true' >/dev/null 2>&1 <<< "$out"; then
             printf '%s signed-in %s\n' "$(now)" "$out" | ledger reset-mail.log
             ok "${P}: case 4: a signed-in person is not asked for a name, and the page says the mail is on its way"
         else bad "${P}: case 4: a signed-in person saw: $(jq -c . <<< "$out" 2>/dev/null || true) $(reset_err "$OUT/ledger/reset-signed-in-ask.err")"; fi
-        reset_one_mail "${P}: case 4" "$mark" reset-signed-in "$it" "kc-${XT}@${dom}" "$realm_url" || true
+        reset_one_mail "${P}: case 4" "$mark" reset-signed-in "$it_addr" "kc-${XT}@${dom}" "$realm_url" || true
     else bad "${P}: case 4: the mailbox could not be read, so nothing is asked"; fi
 
     # 5. an account that never finished its first mail: the other customer's first administrator
@@ -1654,9 +1654,9 @@ phase_customer_reset() {
     # 6. recorded in the ledger, not judged
     if (( changed )); then
         factors="$(skc get "users/${uid}/credentials" -r "$X" | jq -r '[.[] | "\(.type):\(.userLabel // "")"] | join(",")' | tr -d '\r')" || factors=unread
-        earlier="$(session factor "${app[@]}" --user "$it" --password-file "$(host_path "$OUT/secrets/admin-it-reset-pw")" \
+        earlier="$(session factor "${app[@]}" --user "$it_addr" --password-file "$(host_path "$OUT/secrets/admin-it-reset-pw")" \
             --totp-secret-in "$(host_path "$OUT/secrets/admin-it-totp")" --otp-label proof "${web[@]}" 2> "$OUT/ledger/reset-factor.err" | jq -r .otp | tr -d '\r')" || earlier=undetermined
-        newest="$(session factor "${app[@]}" --user "$it" --password-file "$(host_path "$OUT/secrets/admin-it-reset-pw")" \
+        newest="$(session factor "${app[@]}" --user "$it_addr" --password-file "$(host_path "$OUT/secrets/admin-it-reset-pw")" \
             --totp-secret-in "$(host_path "$totp")" --otp-label "$label" "${web[@]}" 2>> "$OUT/ledger/reset-factor.err" | jq -r .otp | tr -d '\r')" || newest=undetermined
         printf '%s factors [%s] earlier=%s newest=%s\n' "$(now)" "$factors" "$earlier" "$newest" | ledger reset-factors.log
     fi
