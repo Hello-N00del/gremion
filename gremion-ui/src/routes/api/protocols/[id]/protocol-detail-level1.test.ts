@@ -19,7 +19,9 @@ vi.mock('$lib/server/protocols/protocol-db', () => ({
   deleteProtocol: vi.fn(),
 }))
 vi.mock('$lib/server/governance/org-units-db', () => ({ getOrgUnit: vi.fn() }))
-vi.mock('$lib/server/governance/visibility', () => ({ seesAllGovernance: () => true, viewerCanSeeProtocol: vi.fn() }))
+vi.mock('$lib/server/governance/visibility', () => ({
+  seesAllGovernance: () => true, viewerCanSeeProtocol: vi.fn(), viewerCanReadInternalPart: async () => false,
+}))
 vi.mock('$lib/auth', () => ({ hasRole: () => true, Role: { CouncilAdmin: 'council-admin' } }))
 
 import { GET } from './+server'

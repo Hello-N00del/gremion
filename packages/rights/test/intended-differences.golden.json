@@ -367,6 +367,18 @@
       ]
     },
     {
+      "site": "gremion-ui/src/routes/api/protocols/[id]/internal-part/+server.ts#fn:requireAdmin:1",
+      "module": "kernel",
+      "right": "idt.protocol.write",
+      "scope": "unit",
+      "oldGate": "hasRole council-admin",
+      "differingSubjects": 128,
+      "differingSetSha256": "dab2eed94f60c924b4960fc1c290687bbcc0691c974884b00e8c197f04aaf883",
+      "differences": [
+        { "subject": "roles: council-admin", "old": true, "new": false }
+      ]
+    },
+    {
       "site": "gremion-ui/src/routes/api/protocols/[id]/publish/+server.ts#POST:POST:1",
       "module": "kernel",
       "right": "idt.protocol.publish",

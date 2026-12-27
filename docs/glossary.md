@@ -324,6 +324,13 @@ open to all members too. Published minutes of an `all_members` unit are read by 
 in; those of a `committee_only` unit by its roster and those administrators. The rule is
 [`visibility.ts`](../gremion-ui/src/lib/server/governance/visibility.ts).
 
+A set of minutes can also hold an internal part: plain text beside the minutes text (table
+`protocol_internal`,
+[`0075_portal_resolutions_and_internal_minutes.sql`](../gremion-ui/migrations/0075_portal_resolutions_and_internal_minutes.sql)),
+written by a council or IT administrator while the minutes are a draft. It is read only by the
+persons on the unit's roster and those administrators, after publishing too, and it is not part of
+the published text or the PDF. The customer's full data export holds it.
+
 ### Resolution
 
 A decision (German *Beschluss*) recorded in a protocol: its text, vote counts, the rule that

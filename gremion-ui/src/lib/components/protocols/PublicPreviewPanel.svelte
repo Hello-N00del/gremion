@@ -169,6 +169,14 @@
         </div>
       {/if}
 
+      {#if preview.internalPart}
+        <div class="space-y-1" data-testid="preview-internal">
+          <h4 class="text-sm font-medium">{$t('members.previewStaysInternal')}</h4>
+          <!-- text, never markup -->
+          <p class="rounded-md border p-4 text-sm whitespace-pre-wrap">{preview.internalPart}</p>
+        </div>
+      {/if}
+
       <div class="flex flex-wrap gap-2 pt-2">
         {#if canApprove}
           <Button onclick={() => approve(preview!.hash)} disabled={approving || unanswered}>
