@@ -26,6 +26,12 @@ vi.mock('$lib/server/calendar/backend/resolve', () => ({
 }))
 vi.mock('$lib/server/governance/org-units-db', () => ({
   getOrgUnitIdsForUser: (id: string) => getOrgUnitIdsForUser(id),
+  // Both committees are open to all members, so everybody signed in sees their events and the refusals here
+  // are about changing them. Closed committees: ../events-visibility.test.ts.
+  listOrgUnits: async () => [
+    { id: UNIT_A, visibility: 'all_members' },
+    { id: UNIT_B, visibility: 'all_members' },
+  ],
 }))
 
 import { PATCH, DELETE } from './+server'

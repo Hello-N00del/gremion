@@ -122,7 +122,8 @@ date into the calendar.
   title, 2 to 20 days with a start time, one length and a place, in the person's own time zone, and needs
   an end at least two minutes before the first date. Several answers and visible names are on in advance.
   Before sending it says for which committee the date will be entered, that everybody who is signed in
-  sees the title, place and time, guests too, and that nobody confirms it again. The send id is kept
+  sees the title, place and time, guests too (for a committee that is not public, only its members and the
+  administrators), and that nobody confirms it again. The send id is kept
   after `action_failed`, and a changed poll or one after `poll_deleted` or `poll_taken_back` gets a new one.
 - **Asking first.** `GET polls/targets` answers `{ meeting: { possible, reason?, committee? } }`, where
   `committee` is the name of the committee the date would be entered for. The reason is

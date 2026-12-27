@@ -30,6 +30,7 @@ import type { KeycloakAdminClient } from '$lib/server/keycloak-admin'
 import type { ProvisioningSubsystem, Subsystem } from '$lib/server/governance/provisioning/types'
 import type { ModuleErasureHook } from '@gremion/ports/erasure'
 import type { Sql } from '@gremion/db'
+import type { Viewer } from '$lib/server/governance/visibility'
 
 // ── 1. Server-init (boot) hooks ─────────────────────────────────────────────
 /** A boot-time side-effect a module runs once at server cold start. May be async. */
@@ -247,11 +248,26 @@ export type BoardOrgUnitCleanup =
  * generic over K so both ends are type-checked against this single map.
  */
 export interface DataProviderContract {
-  /** Calendar: upcoming events in [from, to) (dashboard loadCommon). */
-  'calendar:upcoming-events': (range: { from: Date; to: Date }) => Promise<UpcomingEventRow[]>
-  /** Calendar: events whose title contains `query` (the command palette's search), the nearest to today
-   *  first, at most `limit`. The caller has already applied the calendar page's own role and on/off gate. */
-  'calendar:search-events': (q: { query: string; limit: number }) => Promise<EventSearchRow[]>
+  /** Calendar: the upcoming events in [from, to) that `viewer` may see (dashboard loadCommon). Without a
+   *  viewer the answer is empty. `onViewerLookupFailed` is called when the viewer's memberships or the
+   *  committees could not be read, whatever the window holds: events may then be missing. A calendar that
+   *  cannot be read rejects. */
+  'calendar:upcoming-events': (q: {
+    from: Date
+    to: Date
+    viewer: Viewer | null
+    onViewerLookupFailed?: () => void
+  }) => Promise<UpcomingEventRow[]>
+  /** Calendar: events whose title contains `query` (the command palette's search) that `viewer` may see, the
+   *  nearest to today first, at most `limit`. The caller has already applied the calendar page's own role and
+   *  on/off gate. Without a viewer the answer is empty. `onViewerLookupFailed` is called when the answer can
+   *  be short because the viewer's memberships or the committees could not be read. */
+  'calendar:search-events': (q: {
+    query: string
+    limit: number
+    viewer: Viewer | null
+    onViewerLookupFailed?: () => void
+  }) => Promise<EventSearchRow[]>
   /** Finance: GLOBAL pending-approval COUNT for the sidebar badge (layout loadCounts). */
   'finance:pending-approvals-count': () => Promise<number>
   /** Finance: planned EXPENSE budget (integer cents) per org-unit id (committees tree). */
