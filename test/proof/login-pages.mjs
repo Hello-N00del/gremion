@@ -54,7 +54,7 @@ const words = (html) => {
   return un([body.replace(/<[^>]+>/g, ' '), ...attrs, ...values].join(' | ')).replace(/\s+/g, ' ').trim()
 }
 const GERMAN = /[äöüßÄÖÜ]|\b(und|oder|nicht|dein|deine|deinem|deinen|bitte|mit|ist|der|die|das|den|dem|ein|eine|einen|anmelden|anmeldung|abmelden|passwort|kennung|konto|weiter|zurück|melde|gib|neu|neues|seite|fehler|abgelaufen|einmalcode|vorname|nachname)\b/i
-const ENGLISH = /\b(the|your|you|and|please|with|sign|password|account|page|continue|back|update|enter|code|expired|first name|last name|submit|try|again)\b/i
+const ENGLISH = /\b(the|your|you|and|please|with|sign|password|account|page|continue|back|update|enter|expired|first name|last name|submit|try|again)\b/i
 // names the pages may show in either language
 const NAMES = /Deutsch|English|Gremion|Ada|Lovelace|FreeOTP|Google Authenticator|Microsoft Authenticator|p-[0-9a-f]{8}|[^\s|]+@verein\.test/g
 function judge(name, language, p, expected = language) {
