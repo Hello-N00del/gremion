@@ -4,7 +4,12 @@
   import type { Upcoming } from './types'
 
   // Members see "Deine Woche": the events of the next seven days (cut by the loader). Staff see the 30-day preview.
-  let { isMember, upcoming, week }: { isMember: boolean; upcoming: Upcoming[]; week: Upcoming[] } = $props()
+  let {
+    isMember,
+    upcoming,
+    week,
+    partial = false,
+  }: { isMember: boolean; upcoming: Upcoming[]; week: Upcoming[]; partial?: boolean } = $props()
   let shown = $derived(isMember ? week : upcoming)
 </script>
 
@@ -13,6 +18,9 @@
     <h3>{isMember ? $t('dashboard.upcoming.yourWeek') : $t('dashboard.upcoming.upcoming')}</h3>
   </div>
   <div class="card-body">
+    {#if partial}
+      <p class="partial-note">{$t('calendar.datesMayBeMissing')}</p>
+    {/if}
     {#each shown.slice(0, 5) as ev (ev.id)}
       <div class="row">
         <div class="row-date mono">{fmtEventWhen(ev.startIso)}</div>
@@ -26,7 +34,10 @@
         <span class="row-bar" style="background: oklch(55% 0.13 {ev.hue});" aria-hidden="true"></span>
       </div>
     {:else}
-      <div class="empty-row">{isMember ? $t('dashboard.noUpcomingMeetingsWeek') : $t('dashboard.noUpcomingMeetingsNext')}</div>
+      <!-- while dates may be missing, the note above is all that is known -->
+      {#if !partial}
+        <div class="empty-row">{isMember ? $t('dashboard.noUpcomingMeetingsWeek') : $t('dashboard.noUpcomingMeetingsNext')}</div>
+      {/if}
     {/each}
   </div>
 </div>
@@ -129,6 +140,12 @@
     align-self: stretch;
     border-radius: 2px;
     flex-shrink: 0;
+  }
+  .partial-note {
+    margin: 0;
+    padding: 6px 14px;
+    font-size: 12.5px;
+    color: var(--ink-muted);
   }
   .empty-row {
     padding: 28px 18px;

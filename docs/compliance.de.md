@@ -1,4 +1,4 @@
-<!-- i18n-sync: source=compliance.md sha256=d312977c767c53b9299e9a74167b18be213ddbe1bf5cf93deedd10e7b60c1f0f -->
+<!-- i18n-sync: source=compliance.md sha256=5dfe3554a74080ae22aebd1a8415d965678690629ed19086d49b589d3e6cf79a -->
 [English](./compliance.md) | **Deutsch**
 
 # Compliance: Aufbewahrung, Löschung und Crypto-Shredding-Vertrag für Mandanten
@@ -195,8 +195,10 @@ Büroklammer-Menü eines Raums an (Eintrag „Umfrage“).
   Zeile (Raum, Umfrage, Gremium, die Konto-ID der erstellenden Person sowie der gewählte Titel, Ort und
   die Termine) und schreibt Audit-Einträge mit IDs und dem Ergebnis, ohne Titel, Antworten oder
   Stimmenzahlen. Haben mindestens zwei Personen abgestimmt, wird nach dem Ende der Termin mit den meisten
-  Stimmen eingetragen, als Termin des Gremiums im Namen der erstellenden Person. Er ist nie öffentlich;
-  Titel, Ort und Zeit kann jede angemeldete Person lesen, auch Gäste. Der Raum erhält eine Nachricht, die
+  Stimmen eingetragen, als Termin des Gremiums im Namen der erstellenden Person. Er wird nie als öffentlich
+  markiert. Bei einem für alle Mitglieder offenen Gremium kann jede angemeldete Person Titel, Ort und
+  Zeit lesen, auch Gäste; bei einem nicht öffentlichen Gremium nur seine Mitglieder, die
+  Administratoren und die erstellende Person. Der Raum erhält eine Nachricht, die
   keine Person und keine Stimmenzahl nennt. Ist die erstellende Person nicht mehr im Gremium oder ihr
   Konto ausgeschaltet, wird nichts eingetragen, und der Raum erfährt den Grund nicht. Wird die Umfrage vor
   dem Ende gelöscht, wird nichts eingetragen; ein schon eingetragener Termin bleibt. Die Zeile fällt unter

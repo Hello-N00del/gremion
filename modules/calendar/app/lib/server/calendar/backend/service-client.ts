@@ -102,6 +102,7 @@ function deserializeEvent(raw: Record<string, unknown>): DbEvent {
     startAt: new Date(raw.startAt as string),
     endAt: new Date(raw.endAt as string),
     allDay: raw.allDay as boolean,
+    isPublic: raw.isPublic === true,
     eventTypeId: (raw.eventTypeId as string | null) ?? null,
     eventTypeColor: (raw.eventTypeColor as string | null) ?? null,
     eventTypeName: (raw.eventTypeName as string | null) ?? null,
