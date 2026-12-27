@@ -908,6 +908,7 @@ svc() { echo "cid-$2"; }
 edge_served() {
     echo "edge $1" >> "$PROOF_OUT/session.log"; EDGE_SHAPE="503 no-Location"
     [[ "$RS_BAD" != cold ]] || return 1
+    [[ "$RS_BAD" != astray ]] || { EDGE_SHAPE="302 https://h.example.org/x"; return 1; }
     [[ "$RS_BAD" != warming ]] || (( $(grep -c "^edge " "$PROOF_OUT/session.log") >= 3 )) || return 1
     EDGE_SHAPE="302 /auth/login"
 }
@@ -1124,6 +1125,9 @@ reset_red() {
     cp_unit_setup "$SHA_A"
     reset_red cold 'case 5: proof-y is not served (503 no-Location), so nothing is asked'
     ! grep -q '^reset-ask .* --ask roles+proof-y-it@' "$PROOF_OUT/session.log" || { echo "a mail was asked for" >&2; return 1; }
+    # a shape that names where it was sent on to is masked
+    reset_red astray 'case 5: proof-y is not served (302 <link>), so nothing is asked'
+    [[ "$output" != *://* ]] || { echo "$output" >&2; return 1; }
 }
 
 @test "customer-reset asks for no mail when it cannot tell what subject the mail will have" {
