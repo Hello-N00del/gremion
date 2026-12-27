@@ -48,13 +48,11 @@ const ALLOWED_SOURCE: ReadonlyArray<{ file: string; includes: string }> = [
   { file: 'gremion-ui/src/lib/server/loeschkonzept.ts', includes: 'wenden Sie sich an' },
 ]
 
-// The Keycloak theme bundles are German in every locale (the realm's supported locales all resolve to the
-// German copy), so every bundle is scanned, not only messages_de.properties.
-// The e-mail theme ships messages_de.properties only, on purpose: Keycloak lets a theme's default or _en file win
-// over the parent's English one, so with either an English-locale e-mail came out as an English subject over a German
-// body (measured on Keycloak 26.6.1). Without them it uses the parent's English copy complete.
+// The German Keycloak bundles. The login theme's default bundle is German too; its messages_en.properties is
+// English and held by docker/keycloak/login-theme-parity.test.mjs, as the e-mail theme's by
+// email-theme-parity.test.mjs.
 const KC_THEMES: ReadonlyArray<{ kind: 'login' | 'email'; dir: string; bundles: string[] }> = [
-  { kind: 'login', dir: 'docker/keycloak/themes/gremion/login/messages', bundles: ['messages.properties', 'messages_de.properties', 'messages_en.properties'] },
+  { kind: 'login', dir: 'docker/keycloak/themes/gremion/login/messages', bundles: ['messages.properties', 'messages_de.properties'] },
   { kind: 'email', dir: 'docker/keycloak/themes/gremion/email/messages', bundles: ['messages_de.properties'] },
 ]
 
@@ -339,10 +337,8 @@ describe('German address is du (operator decision 2026-12-03)', () => {
       expect(parent.email).toContain('passwordResetBody')
     })
 
-    // The du overrides live in the German bundle only. A theme's default or _en file wins over the parent's
-    // English copy, so an override there turned an English-locale page into German text amid English labels
-    // (logout page on Keycloak 26.6.1: 'Moechtest du dich abmelden?' amid English). The six keys below are the
-    // notices the theme already translated in every bundle before the du change; they stay in all three.
+    // The du overrides stand in the German bundle, not in the default one. The six keys below are the notices
+    // the default bundle carried before the du change; they stay there.
     const NOTICES_IN_EVERY_BUNDLE = new Set([
       'expiredActionMessage', 'expiredCodeMessage', 'loginTimeout',
       'missingPasswordMessage', 'missingTotpMessage', 'missingUsernameMessage',
@@ -377,21 +373,15 @@ describe('German address is du (operator decision 2026-12-03)', () => {
       expect(existsSync(join(ROOT, 'docker/keycloak/themes', realm.emailTheme ?? '-', 'email/theme.properties'))).toBe(true)
     })
 
-    test('the default and English login bundles do not override the parent texts (English requests keep English)', () => {
+    test('the default login bundle does not override the parent texts', () => {
       const { dir } = KC_THEMES.find((t) => t.kind === 'login')!
-      const problems: string[] = []
-      for (const bundle of ['messages.properties', 'messages_en.properties']) {
-        const map = bundleMap(dir, bundle)
-        for (const key of parent.login) {
-          if (map.has(key) && !NOTICES_IN_EVERY_BUNDLE.has(key)) problems.push(`${bundle}: ${key} replaces the English parent text`)
-        }
-      }
-      expect(problems).toEqual([])
+      const map = bundleMap(dir, 'messages.properties')
+      expect(parent.login.filter((key) => map.has(key) && !NOTICES_IN_EVERY_BUNDLE.has(key))).toEqual([])
     })
 
-    test('the notices every login bundle carries read the same in all three', () => {
+    test('the notices of the default and the German login bundle read the same', () => {
       const { dir } = KC_THEMES.find((t) => t.kind === 'login')!
-      const maps = ['messages.properties', 'messages_de.properties', 'messages_en.properties'].map((b) => bundleMap(dir, b))
+      const maps = ['messages.properties', 'messages_de.properties'].map((b) => bundleMap(dir, b))
       const problems: string[] = []
       for (const key of maps[0].keys()) {
         if (!key.startsWith('gremion') && new Set(maps.map((m) => m.get(key))).size > 1) problems.push(`${key} differs between the bundles`)

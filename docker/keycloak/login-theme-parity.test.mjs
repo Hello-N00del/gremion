@@ -34,6 +34,9 @@ const de = bundle('messages_de.properties')
 const en = bundle('messages_en.properties')
 const fallback = bundle('messages.properties')
 
+// {0} is filled by Keycloak with a parameter, ${...} with a property of the request.
+const placeholders = (v) => (v.match(/\$?\{[^{}]*\}/g) ?? []).sort(byText).join(' ')
+
 // The templates without their comments.
 const templates = readdirSync(LOGIN)
   .filter((name) => name.endsWith('.ftl'))
@@ -45,6 +48,53 @@ const written = (source) => source.replace(DIRECTIVE, '').replace(/\$\{[^}]*\}/g
 const TAG = /<(?:"[^"]*"|[^>"])*>/g
 const WORD = /\p{L}{2,}/u
 const SHOWN_ATTRIBUTE = /\s(?:placeholder|title|alt|aria-label|data-label-[a-z]+)="([^"]*)"/g
+
+test('the English sign-in bundle has exactly the key set of the German one', () => {
+  assert.ok(de.size > 150, 'the German bundle was read')
+  assert.deepEqual([...en.keys()].sort(byText), [...de.keys()].sort(byText))
+})
+
+test('the pinned list of formal parent keys is covered by both language bundles', () => {
+  const pinned = JSON.parse(readFileSync(join(HERE, 'parent-formal-keys.json'), 'utf8')).login
+  assert.ok(pinned.length > 100, 'the pinned key list was read')
+  for (const [name, map] of [['messages_de.properties', de], ['messages_en.properties', en]]) {
+    assert.deepEqual(pinned.filter((k) => !map.get(k)?.trim()), [], `${name} misses a text`)
+  }
+})
+
+test('every key carries the same placeholders in both languages, and no English apostrophe stands alone', () => {
+  const problems = []
+  for (const [key, value] of en) {
+    if (placeholders(value) !== placeholders(de.get(key) ?? '')) problems.push(`placeholders of ${key}`)
+    if (value.replaceAll("''", '').includes("'")) problems.push(`${key} holds a single apostrophe`)
+  }
+  assert.deepEqual(problems, [])
+})
+
+test('the English sign-in bundle holds no German', () => {
+  // The same in both languages on purpose.
+  const same = new Set(['gremionLogoLetter'])
+  const germanWord =
+    /(?<!\p{L})(und|oder|nicht|du|dein\p{L}*|dich|dir|bitte|ist|wird|mit|von|für|eine[mnr]?|kein\p{L}*|konto|anmeld\p{L}*|passwort|kennwort|klick|zurück)(?!\p{L})/iu
+  const problems = []
+  for (const [key, value] of en) {
+    if (value.trim() === '') problems.push(`${key} is empty`)
+    if (/[äöüÄÖÜß„]/.test(value) || germanWord.test(value)) problems.push(`${key}: ${value}`)
+    if (value === de.get(key) && !same.has(key)) problems.push(`${key} reads as in the German bundle`)
+  }
+  assert.deepEqual(problems, [])
+})
+
+test('texts that read the same in German read the same in English', () => {
+  const english = new Map()
+  const problems = []
+  for (const [key, value] of de) {
+    const first = english.get(value)
+    if (first === undefined) english.set(value, { key, text: en.get(key) })
+    else if (first.text !== en.get(key)) problems.push(`${first.key} and ${key}`)
+  }
+  assert.deepEqual(problems, [])
+})
 
 test('every message key a template asks for is in all three bundles', () => {
   const asked = templates.flatMap(({ source }) => [...source.matchAll(/msg\(\s*"([^"]+)"/g)].map((m) => m[1]))

@@ -143,7 +143,7 @@ test('the three message files carry the same keys, with the two button names fil
     assert.ok(keys.get('gremionShowPassword'), `${file}: gremionShowPassword`)
     assert.ok(keys.get('gremionHidePassword'), `${file}: gremionHidePassword`)
   }
-  // messages_de.properties additionally carries the du overrides of the parent theme's formal keys.
+  // The German and the English file additionally carry the overrides of the parent theme's formal keys.
   const parent = new Set(
     JSON.parse(readFileSync(join(LOGIN, '..', '..', '..', 'parent-formal-keys.json'), 'utf8')).login,
   )
