@@ -65,7 +65,7 @@ function synapse() {
       state.asked.push(account)
       if (state.override === 'unreachable') throw new TypeError('fetch failed')
       if (state.override !== 'ok') return answer(state.override, { errcode: 'M_FORBIDDEN', error: 'You are not a server admin' })
-      const body = JSON.parse(String(init.body)) as { messages_per_second?: number; burst_count?: number }
+      const body = JSON.parse(init.body as string) as { messages_per_second?: number; burst_count?: number }
       if (body.messages_per_second === 0 && body.burst_count === 0) state.exempt.add(account)
       return answer(200, body)
     }
