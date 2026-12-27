@@ -440,7 +440,6 @@ class MatrixClient {
       body.initial_state = [{ type: TENANT_MARKER_TYPE, state_key: '', content: { tenant_id: opts.tenantId } }]
     }
 
-    await liftBotRateLimit(this.baseUrl, this.adminToken)
     const res = await fetch(this.baseUrl + '/_matrix/client/v3/createRoom', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${this.adminToken}` },

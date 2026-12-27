@@ -1,0 +1,78 @@
+name: Proof of the chat bot's rate limits
+
+# TEMPORARY, never merged: it lives on the branches proof/bot-limit and
+# proof/bot-limit-red only. It runs gremion-ui/tests/proof/bot-limit.proof.ts,
+# the app's own chat classes, against a real chat server built from
+# modules/messaging/synapse with its database and the limits of a deployment.
+# Every account and secret is generated on the runner for this run, and nothing
+# is uploaded.
+on:
+  push:
+    branches: ['proof/bot-limit', 'proof/bot-limit-red']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: proof-bot-limit-${{ github.ref }}
+  cancel-in-progress: true
+
+# `shell: bash` is `bash -eo pipefail`; the implicit shell has no pipefail.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  bot-limit:
+    name: "Proof: the chat bot on a real chat server"
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      # The number of cases the spec must collect.
+      PROOF_CASES: "5"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115  # v6.1.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          node-version: 26
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Overlay the modules onto the app
+        working-directory: gremion-ui
+        run: node scripts/interim-module-overlay.mjs
+
+      - name: "Chat server: key pair, key stub, image"
+        timeout-minutes: 10
+        run: |
+          echo "PROOF_WORK=${RUNNER_TEMP}/proof-chat" >> "$GITHUB_ENV"
+          PROOF_WORK="${RUNNER_TEMP}/proof-chat" bash gremion-ui/tests/proof/bot-limit-server.sh prepare
+
+      - name: "Chat server: start, and make the bot"
+        timeout-minutes: 8
+        run: bash gremion-ui/tests/proof/bot-limit-server.sh up
+
+      - name: Run the proof
+        timeout-minutes: 15
+        working-directory: gremion-ui
+        run: >-
+          pnpm exec vitest run --config vitest.proof-bot-limit.config.ts
+          --reporter=default --reporter=json --outputFile="$RUNNER_TEMP/proof.json"
+
+      - name: Every case was collected, ran and passed
+        if: ${{ !cancelled() }}
+        run: node gremion-ui/tests/proof/bot-limit-count.mjs "$RUNNER_TEMP/proof.json" "$PROOF_CASES"
+
+      - name: Show the end of the container logs
+        if: ${{ failure() || cancelled() }}
+        timeout-minutes: 3
+        run: bash gremion-ui/tests/proof/bot-limit-server.sh logs

@@ -285,7 +285,6 @@ class SynapseAdminClient {
   // Kicks userId from roomId.
   // POST /_matrix/client/v3/rooms/{roomId}/kick  as admin bot
   async kickFromRoom(roomId: string, userId: string, reason = ''): Promise<void> {
-    await liftBotRateLimit(this.baseUrl, this.adminToken)
     try {
       await this.apiRequest('POST', `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/kick`, {
         user_id: userId,
