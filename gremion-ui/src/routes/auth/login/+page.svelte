@@ -6,6 +6,7 @@
   import PageTitle from '$lib/components/PageTitle.svelte'
   import { LEGAL_HREFS } from '$lib/legal-links'
   import { sameOriginPath } from '$lib/safe-redirect'
+  import { signInAgainDone } from '$lib/auth/sign-in-again'
 
   // CONFORMANCE §1 / HANDOVER P1: the real login form is the Keycloak login
   // THEME (docker/keycloak/themes/gremion/login/). This SvelteKit page is no
@@ -27,6 +28,8 @@
   const callbackFailed = $derived(page.url.searchParams.get('error') === 'callback')
 
   onMount(() => {
+    // every sign-out lands here: the next person in this tab starts afresh
+    if (loggedOut) signInAgainDone()
     if (!forbidden && !loggedOut && !callbackFailed) {
       signIn('keycloak', { callbackUrl })
     }

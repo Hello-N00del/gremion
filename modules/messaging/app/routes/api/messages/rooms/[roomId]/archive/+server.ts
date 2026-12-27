@@ -10,6 +10,7 @@ import { hasRole, Role } from '$lib/auth'
 import type { SessionUser } from '$lib/auth/types'
 import { getResource } from '$lib/server/governance/provisioning/ledger'
 import { archiveRoom } from '$lib/server/messages/admin/room-admin'
+import { requireRecentSignIn } from '$lib/server/auth/recent-sign-in'
 import { mapRoomError } from '../../map-room-error'
 
 const archiveSchema = z.object({ orgUnitId: z.string().min(1) })
@@ -42,6 +43,9 @@ export const POST: RequestHandler = async ({ params, request, locals }) => {
   if (resource?.external_id !== params.roomId) {
     return json({ success: false, error: `room ${params.roomId} not found for unit ${orgUnitId}` }, { status: 404 })
   }
+
+  const again = requireRecentSignIn(locals)
+  if (again) return again
 
   try {
     const roomId = await archiveRoom(orgUnitId, { userId: user.id })

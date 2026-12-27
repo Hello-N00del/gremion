@@ -70,7 +70,9 @@ vi.mock('$lib/server/tenant/control-migrations', () => ({ runControlMigrations: 
 // is not a JWT at all.
 vi.mock('$lib/server/jwt-verify', () => ({
   verifyBearerJwt: vi.fn(async (token: string) =>
-    token === 'foreign-realm-jwt'
+    token.startsWith('own-realm-jwt')
+      ? { sub: 'u-own', iss: 'https://kc.example/realms/t1', exp: 9_999_999_999, realm_access: { roles: [] }, ...(token.endsWith('-timed') ? { auth_time: 1_700_000_000 } : {}) }
+      : token === 'foreign-realm-jwt'
       ? { sub: 'u-foreign', iss: 'https://kc.example/realms/other', exp: 9_999_999_999, realm_access: { roles: [] } }
       : null,
   ),
@@ -222,5 +224,14 @@ describe('authGuard: an Authorization header never falls back to the cookie sess
       extra: { cookie: 'authjs.session-token=abc' },
     })
     expect(out.reached).toBe(true)
+  })
+})
+
+describe('authGuard: a Bearer user carries the sign-in time of its token', () => {
+  it('signInAt is the auth_time claim, and absent when the token has none', async () => {
+    const timed = await throughHandle('GET', '/api/groups', 'Bearer own-realm-jwt-timed', { internalHop: false })
+    expect((timed.handlerUser as { signInAt?: number }).signInAt).toBe(1_700_000_000)
+    const plain = await throughHandle('GET', '/api/groups', 'Bearer own-realm-jwt', { internalHop: false })
+    expect((plain.handlerUser as { signInAt?: number }).signInAt).toBeUndefined()
   })
 })

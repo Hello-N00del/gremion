@@ -43,10 +43,12 @@
     grant?: { id: string }
     admin?: AdminInput
     bulk?: BulkEndInput
+    /** set when the trip was signing in again, not the second factor */
+    viaConfirm?: boolean
   }
   // what came back from the second factor, for the panels of that one person
   let resume = $state<Kept | null>(null)
-  let bulk = $state<{ preselected: string[]; initial?: BulkEndInput; back?: boolean } | null>(null)
+  let bulk = $state<{ preselected: string[]; initial?: BulkEndInput; back?: boolean | 'confirm' } | null>(null)
   let notices = $state<string[]>([])
 
   const resumed = $derived(resume !== null && resume.handle === selected?.id ? resume : null)
@@ -72,9 +74,9 @@
     if (data.memberAdmin && page.url.searchParams.has('member')) void goto('/members', STAY)
   }
 
-  function stepUp(kept: Omit<Kept, 'handle'>) {
+  function stepUp(kept: Omit<Kept, 'handle'>, via?: 'confirm') {
     if (!selected) return
-    leaveForStepUp('member', { handle: selected.id, ...kept }, `/members?member=${encodeURIComponent(selected.id)}`, navigate)
+    leaveForStepUp('member', { handle: selected.id, ...kept }, `/members?member=${encodeURIComponent(selected.id)}`, navigate, via)
   }
 
   async function changed(said: string[]) {
@@ -89,7 +91,7 @@
     if (kept === null) return
     resume = kept
     notices = [$t('members.admin.detail.step_up_back')]
-    if (kept.bulk) bulk = { preselected: [], initial: kept.bulk, back: true }
+    if (kept.bulk) bulk = { preselected: [], initial: kept.bulk, back: kept.viaConfirm ? 'confirm' : true }
   })
 
   const day = (iso: string): string => new Date(iso).toLocaleDateString(currentIntlTag(), { day: '2-digit', month: '2-digit', year: 'numeric' })
@@ -332,9 +334,9 @@
             grants={detail.grants}
             truncated={detail.truncated}
             initial={resumed?.grant}
-            cameBack={resumed?.grant !== undefined}
+            cameBack={resumed?.grant === undefined ? false : resumed.viaConfirm ? 'confirm' : true}
             onChanged={changed}
-            onStepUp={(grant) => stepUp({ grant })}
+            onStepUp={(grant, via) => stepUp({ grant }, via)}
           />
         </div>
         <div class="block">
@@ -359,7 +361,7 @@
       cameBack={bulk.back ?? false}
       onClose={() => (bulk = null)}
       onDone={changed}
-      onStepUp={(input) => stepUp({ bulk: input })}
+      onStepUp={(input, via) => stepUp({ bulk: input }, via)}
     />
   {/if}
 {/if}

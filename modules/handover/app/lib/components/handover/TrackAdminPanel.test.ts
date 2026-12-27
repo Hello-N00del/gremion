@@ -131,6 +131,16 @@ describe('TrackAdminPanel', () => {
     await waitFor(() => expect(c.setModules).toHaveBeenCalledWith(TRACK, ['board', 'minutes']))
   })
 
+  it('an archive that goes through forgets the way back from signing in again', async () => {
+    sessionStorage.setItem('gremion.sign-in-again', 'x')
+    const onchanged = vi.fn()
+    mount(track(), client({ archive: vi.fn().mockResolvedValue(ok) }), onchanged)
+    await fireEvent.click(button(text['handover.admin.archive']!))
+    await fireEvent.click(button(text['handover.admin.archiveYes']!))
+    await waitFor(() => expect(onchanged).toHaveBeenCalledTimes(1))
+    expect(sessionStorage.getItem('gremion.sign-in-again')).toBeNull()
+  })
+
   it('archiving asks first: the first click calls nothing, cancel backs out, the confirmation archives once', async () => {
     const c = client({ archive: vi.fn().mockResolvedValue(ok) })
     const onchanged = vi.fn()
@@ -177,5 +187,25 @@ describe('TrackAdminPanel', () => {
   it('phones: fields are 16 px, buttons and checkboxes are 44 px touch targets', () => {
     const { container } = mount(track(), client())
     expect(phoneRuleViolations(container, [source, pickerSource, selectionSource])).toEqual([])
+  })
+})
+
+describe('TrackAdminPanel: sign in again', () => {
+  it('archiving leaves for /auth/confirm instead of showing an error', async () => {
+    const real = window.location
+    const assign = vi.fn()
+    Object.defineProperty(window, 'location', { configurable: true, value: { assign, pathname: '/handover', search: '' } })
+    try {
+      const c = client({ archive: vi.fn().mockResolvedValue({ ok: false, status: 403, code: 'SIGN_IN_AGAIN' }) })
+      const onchanged = vi.fn()
+      mount(track(), c, onchanged)
+      await fireEvent.click(button(text['handover.admin.archive']!))
+      await fireEvent.click(button(text['handover.admin.archiveYes']!))
+      await waitFor(() => expect(assign).toHaveBeenCalledWith('/auth/confirm?returnTo=%2Fhandover'))
+      expect(screen.queryByRole('alert')).toBeNull()
+      expect(onchanged).not.toHaveBeenCalled()
+    } finally {
+      Object.defineProperty(window, 'location', { configurable: true, value: real })
+    }
   })
 })

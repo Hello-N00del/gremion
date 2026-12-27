@@ -74,9 +74,9 @@ describe('rights catalogue', () => {
     for (const k of ['idt.public.read', 'cal.event.view']) expect(rightDef(k)?.level).toBe('a')
   })
 
-  it('privileged rights are the five old ones plus idt.role.manage', () => {
+  it('privileged rights are the five old ones plus idt.role.manage and idt.erasure.manage', () => {
     expect(RIGHTS.filter((r) => r.privileged).map((r) => r.key).sort()).toEqual([
-      'fin.expense.approve', 'idt.grant.manage', 'idt.membership.manage', 'idt.person.manage', 'idt.role.manage', 'idt.structure.manage',
+      'fin.expense.approve', 'idt.erasure.manage', 'idt.grant.manage', 'idt.membership.manage', 'idt.person.manage', 'idt.role.manage', 'idt.structure.manage',
     ])
   })
 })

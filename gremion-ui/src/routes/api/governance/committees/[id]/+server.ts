@@ -27,6 +27,7 @@ import { renameOrMoveCommittee } from '$lib/server/roster/unit-writer'
 import { RosterPortError } from '$lib/server/roster/write-fence'
 import { errorToken } from '$lib/server/roster/error-token'
 import { m } from '$lib/i18n/paraglide/messages.js'
+import { requireRecentSignIn } from '$lib/server/auth/recent-sign-in'
 
 const updateSchema = z.object({
   name: z.string().min(1).max(200).optional(),
@@ -161,6 +162,8 @@ export const DELETE: RequestHandler = async (event) => {
   if (!(await checkRight(event, user, { right: 'idt.structure.manage', scope: { unit: params.id }, legacy: Role.CouncilAdmin, site: 'gremion-ui/src/routes/api/governance/committees/[id]/+server.ts#DELETE:DELETE:1', module: 'kernel', mode: 'with-roster' }))) {
     return forbidden()
   }
+  const signInAgain = requireRecentSignIn(locals)
+  if (signInAgain) return signInAgain
   const unit = await getOrgUnit(params.id)
   if (!unit) return json({ success: false, error: 'Not found' }, { status: 404 })
 

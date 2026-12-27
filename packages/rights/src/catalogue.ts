@@ -30,7 +30,7 @@ const RAW = [
   ['idt.system.read', 'c', false, false, 'Systemstatus sehen', 'See system status'],
   ['idt.portal.manage', 'c', false, false, 'Portal verwalten', 'Manage the portal'],
   ['idt.module.switch', 'c', false, false, 'Module ein- und ausschalten', 'Switch modules on and off'],
-  ['idt.erasure.manage', 'c', false, false, 'Löschungen verwalten', 'Manage erasures'],
+  ['idt.erasure.manage', 'c', true, false, 'Löschungen verwalten', 'Manage erasures'],
   ['idt.groups.manage', 'c', false, false, 'Gruppen verwalten', 'Manage groups'],
   ['idt.protocol.write', 'u', false, false, 'Protokolle schreiben', 'Write protocols'],
   ['idt.protocol.publish', 'u', false, false, 'Protokolle veröffentlichen', 'Publish protocols'],

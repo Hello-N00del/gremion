@@ -5,6 +5,7 @@
   import { invalidateAll } from '$app/navigation'
   import PageTitle from '$lib/components/PageTitle.svelte'
   import type { PageData } from './$types'
+  import { deleteRequest } from '$lib/auth/sign-in-again'
 
   let { data }: { data: PageData } = $props()
 
@@ -31,7 +32,8 @@
   async function deleteList(id: string) {
     if (!confirm($t('content.reallyDeleteDistributionList'))) return
     error = ''
-    const res = await fetch(`/api/content/lists/${id}`, { method: 'DELETE' })
+    const res = await deleteRequest(`/api/content/lists/${id}`)
+    if (!res) return
     if (res.ok) await invalidateAll()
     else error = $t('content.listCouldNotBe')
   }

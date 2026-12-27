@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render } from '@testing-library/svelte'
-import { createRawSnippet } from 'svelte'
+import { createRawSnippet, tick } from 'svelte'
+import { m } from '$lib/i18n/paraglide/messages.js'
+import { signInAgainNotice } from '$lib/auth/sign-in-again'
 
 // The shell decision is made in the root layout from the pathname. A module can ask for a bare route
 // (full viewport, no sidebar or header) through its layout slot; the files module does so for the
@@ -56,5 +58,27 @@ describe('root layout shell', () => {
     const { queryByTestId } = mountLayout('/files/edit/Protokolle/Sitzung.odt')
     expect(queryByTestId('page-body')).not.toBeNull()
     expect(queryByTestId('app-shell')).toBeNull()
+  })
+})
+
+describe('root layout: the sign-in-again notice', () => {
+  it.each(['/files', '/files/edit/Protokolle/Sitzung.odt'])('is there on %s, with and without the shell', async (pathname) => {
+    const { queryByRole } = mountLayout(pathname)
+    expect(queryByRole('alert')).toBeNull()
+    signInAgainNotice.set(true)
+    await tick()
+    expect(queryByRole('alert')?.textContent).toContain(m['auth.signInAgainNoEffect']())
+    signInAgainNotice.set(false)
+  })
+
+  it.each(['/files', '/files/edit/Protokolle/Sitzung.odt'])('on %s comes after the skip link and the page, in that tab order', async (pathname) => {
+    const { getByRole, getByTestId, container } = mountLayout(pathname)
+    signInAgainNotice.set(true)
+    await tick()
+    const notice = getByRole('alert')
+    const follows = (el: Element) => Boolean(el.compareDocumentPosition(notice) & Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(follows(container.querySelector('a[href="#main-content"]')!)).toBe(true)
+    expect(follows(getByTestId('page-body'))).toBe(true)
+    signInAgainNotice.set(false)
   })
 })

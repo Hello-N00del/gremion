@@ -26,7 +26,7 @@
   import { DateTimeFieldDe } from '$lib/components/ui/date-field'
   import BasisFields from './BasisFields.svelte'
   import { basisBody, basisProblem, emptyBasis } from './basis'
-  import { BUTTON, attempt } from './member-answers'
+  import { BUTTON, attempt, type CameBack } from './member-answers'
   import { todayIso } from './term-state'
 
   let {
@@ -41,11 +41,11 @@
     holders: OfficeHolder[]
     preselected?: string[]
     initial?: BulkEndInput
-    /** Back from the second factor: a new refusal is said, not followed. */
-    cameBack?: boolean
+    /** Back from a trip: a new demand for the same one is said, not followed. */
+    cameBack?: CameBack
     onClose: () => void
     onDone: (notices: string[]) => void | Promise<void>
-    onStepUp: (input: BulkEndInput) => void
+    onStepUp: (input: BulkEndInput, via?: 'confirm') => void
   } = $props()
 
   // The dialog is mounted when it opens, so its fields start from what it was opened with.
@@ -80,7 +80,10 @@
     const sent = { tenureIds: holders.map((h) => h.tenureId).filter((id) => selected.includes(id)), ...when, basis: basisBody(basis) }
     const out = await attempt('/api/rights/tenures/end-bulk', 'POST', sent, $t, back)
     busy = false
-    if (out.kind === 'step_up') return onStepUp({ tenureIds: [...selected], date, basis: { ...basis } })
+    if (out.kind === 'step_up') {
+      const typed = { tenureIds: [...selected], date, basis: { ...basis } }
+      return out.via ? onStepUp(typed, out.via) : onStepUp(typed)
+    }
     back = false
     if (out.kind === 'error') {
       error = out.text

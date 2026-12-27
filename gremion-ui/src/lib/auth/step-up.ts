@@ -27,3 +27,23 @@ export function evaluateStepUp(
   if (ageSeconds > opts.freshnessSeconds) return { ok: false, requiredLoa, reason: 'stale' };
   return { ok: true };
 }
+
+/** How far into the future a sign-in time may lie (Keycloak's clock and ours). */
+const CLOCK_SKEW_SECONDS = 60;
+
+export type RecentSignInDecision = { ok: true } | { ok: false; reason: 'stale' | 'missing' };
+
+/** Has the person signed in (again) just now? A sign-in inside the window counts, and so does a fresh level-2 step-up. */
+export function evaluateRecentSignIn(
+  subject: StepUpSubject & { signInAt?: number },
+  opts: { nowMs: number; freshnessSeconds: number },
+): RecentSignInDecision {
+  const at = Number.isFinite(subject.signInAt) ? subject.signInAt : undefined;
+  if (at !== undefined) {
+    const ageSeconds = opts.nowMs / 1000 - at;
+    if (ageSeconds <= opts.freshnessSeconds && ageSeconds >= -CLOCK_SKEW_SECONDS) return { ok: true };
+  }
+  // a level-2 step-up counts only with both its level and its time
+  if (subject.loa >= LOA.STEP_UP && Number.isFinite(subject.authTime) && evaluateStepUp(subject, LOA.STEP_UP, opts).ok) return { ok: true };
+  return { ok: false, reason: at === undefined ? 'missing' : 'stale' };
+}

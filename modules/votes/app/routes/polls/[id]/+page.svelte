@@ -7,6 +7,7 @@
   import { Button } from '$lib/components/ui/button'
   import { voteCount } from '$lib/components/polls/count'
   import { goto, invalidateAll } from '$app/navigation'
+  import { deleteRequest } from '$lib/auth/sign-in-again'
 
   let { data }: { data: PageData } = $props()
 
@@ -42,7 +43,8 @@
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ closed: true }),
             })
-          : await fetch(`/api/polls/${pollId}`, { method: 'DELETE' })
+          : await deleteRequest(`/api/polls/${pollId}`)
+      if (!res) return
       if (res.ok) {
         confirming = null
         if (action === 'close') closedPollId = pollId

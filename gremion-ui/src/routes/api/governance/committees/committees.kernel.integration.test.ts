@@ -78,7 +78,7 @@ const ev = (sub: string, params: Record<string, string>, body?: unknown, method 
   ({
     params,
     request: new Request('http://x.test/api', body === undefined || method === 'GET' ? { method } : { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
-    locals: { auth: async () => ({ user: { id: sub, roles: [], groups: [], email: 'x@example.org', name: 'x' } }) },
+    locals: { user: { id: sub, roles: [], groups: [], signInAt: Math.floor(Date.now() / 1000) }, auth: async () => ({ user: { id: sub, roles: [], groups: [], email: 'x@example.org', name: 'x' } }) },
   }) as never
 const grant = (sub: string, right: string, scope: string) => h.grants.add(`${sub}|${right}|${scope}`)
 const run = <T>(sub: string, fn: () => T | Promise<T>) => w.as(sub, async () => fn())
@@ -777,7 +777,7 @@ describe('a process whose cached flag still says `app` after a flip', () => {
     await getDb()`UPDATE rollout_flag SET value = 'kernel', set_by = 'other process' WHERE key = 'roster.source'`
   }
   /** the gate reads the same cached flag, so the old gate decides: the caller holds the old role */
-  const asCouncilAdmin = (admin: string, event: unknown) => ({ ...(event as object), request: (event as { request: Request }).request, locals: { auth: async () => ({ user: { id: admin, roles: ['council-admin'], groups: [], email: 'x@example.org', name: 'x' } }) } }) as never
+  const asCouncilAdmin = (admin: string, event: unknown) => ({ ...(event as object), request: (event as { request: Request }).request, locals: { user: { id: admin, roles: ['council-admin'], groups: [], signInAt: Math.floor(Date.now() / 1000) }, auth: async () => ({ user: { id: admin, roles: ['council-admin'], groups: [], email: 'x@example.org', name: 'x' } }) } }) as never
 
   it('a rename still asks the kernel: the fence decides on the fresh value', async () => {
     const admin = w.account()

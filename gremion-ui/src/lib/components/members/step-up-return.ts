@@ -7,13 +7,16 @@ const KEPT_MAX_AGE_MS = 15 * 60_000
 
 export const toUrl = (url: string): void => window.location.assign(url)
 
-export function leaveForStepUp(name: string, kept: object, returnTo: string, navigate: (url: string) => void = toUrl): void {
+/** The two trips: the second factor, or signing in again before something is deleted (the page reads `viaConfirm` off what it kept). */
+export type Trip = 'step-up' | 'confirm'
+
+export function leaveForStepUp(name: string, kept: object, returnTo: string, navigate: (url: string) => void = toUrl, trip: Trip = 'step-up'): void {
   try {
-    sessionStorage.setItem(PREFIX + name, JSON.stringify({ at: Date.now(), kept }))
+    sessionStorage.setItem(PREFIX + name, JSON.stringify({ at: Date.now(), kept: trip === 'confirm' ? { ...kept, viaConfirm: true } : kept }))
   } catch {
     // no tab storage: the input is typed again after the second factor
   }
-  navigate(`/auth/step-up?returnTo=${encodeURIComponent(returnTo)}`)
+  navigate(`/auth/${trip}?returnTo=${encodeURIComponent(returnTo)}`)
 }
 
 /** What was kept under `name`, once: the mark is removed as it is read, and a stale or malformed one is dropped. */
