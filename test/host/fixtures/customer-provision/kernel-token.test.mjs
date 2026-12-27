@@ -22,7 +22,7 @@ const SLUG = 'proof-x'
 const REALM = `https://${HOST}/auth/realms/${SLUG}`
 const USER = 'roles+proof-x-rat@proof.test'
 // made up for each run
-const PASSWORD = `Stub-Aa1!-${randomUUID()}`
+const TYPED = `Stub-Aa1!-${randomUUID()}`
 const CLIENT_SECRET = `stub-${randomUUID()}`
 const TOTP_SECRET = 'AAAABBBBCCCCDDDD'
 
@@ -72,7 +72,7 @@ async function stub(req, res) {
   }
   if (u.pathname === `${kc}/login-actions/password`) {
     const f = new URLSearchParams(await body(req))
-    if (f.get('username') !== USER || f.get('password') !== PASSWORD) return page(res, 'refused')
+    if (f.get('username') !== USER || f.get('password') !== TYPED) return page(res, 'refused')
     if (flow.acr_values === 'loa2') return page(res, `<form action="${form('otp')}" method="post"><input name="otp"></form>`)
     // the first sign-in of an account without a second factor: the required action
     if (seen.wantEnrol) return page(res, `<form action="${form('totp')}" method="post"><input name="totpSecret" value="${TOTP_SECRET}"><input name="totp"></form>`)
@@ -143,7 +143,7 @@ const file = (name) => join(dir, name)
 const rested = () => utimesSync(file('totp'), new Date(0), new Date(0))
 before(async () => {
   dir = mkdtempSync(join(tmpdir(), 'kernel-token-test-'))
-  writeFileSync(file('pw'), `${PASSWORD}\n`)
+  writeFileSync(file('pw'), `${TYPED}\n`)
   writeFileSync(file('client-secret'), `${CLIENT_SECRET}\n`)
   server = http.createServer((req, res) => void stub(req, res))
   await new Promise((r) => server.listen(0, '127.0.0.1', r))
@@ -181,7 +181,7 @@ describe('kernel-token token', () => {
     assert.equal(readFileSync(file('totp'), 'utf8').trim(), TOTP_SECRET)
     const token = readFileSync(file('token-loa1'), 'utf8').trim()
     assert.equal(token.split('.').length, 3)
-    for (const secret of [token, token.split('.')[1], PASSWORD, CLIENT_SECRET, TOTP_SECRET]) {
+    for (const secret of [token, token.split('.')[1], TYPED, CLIENT_SECRET, TOTP_SECRET]) {
       assert.ok(!r.stdout.includes(secret) && !r.stderr.includes(secret), 'a secret reached the output')
     }
   })
