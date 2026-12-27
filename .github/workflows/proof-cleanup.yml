@@ -1,0 +1,42 @@
+name: Proof (the clean-up after a release)
+on:
+  push:
+    branches: [proof/cleanup]
+permissions:
+  contents: read
+jobs:
+  cleanup:
+    name: ${{ matrix.how }} tools, root on ${{ matrix.root }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {how: new, root: the same file system}
+          - {how: new, root: a file system of its own}
+          - {how: old, root: the same file system}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install, release, look
+        env:
+          HOW: ${{ matrix.how }}
+          ROOT_ON: ${{ matrix.root }}
+          EARLIER: 5ad6bba2d963cb4b8f923783850dbb18bc04d2c3
+        run: |
+          set -euo pipefail
+          IMG="$(sed -nE 's/^ *image: (quay\.io\/keycloak\/keycloak:[^ ]+).*/\1/p' docker-compose.yml | head -n1)"
+          EDGE="$(sed -nE 's/^ *image: (traefik:[^ ]+).*/\1/p' docker-compose.yml | head -n1)"
+          [ -n "$IMG" ] && [ -n "$EDGE" ]
+          export KC_BOOTSTRAP_ADMIN_PASSWORD="$(openssl rand -hex 16)"; echo "::add-mask::$KC_BOOTSTRAP_ADMIN_PASSWORD"
+          for i in "$IMG" "$EDGE" busybox:1.37; do docker pull -q "$i"; done
+          sudo mkdir -p /srv/work /srv/host /srv/tools
+          sudo cp -r "$PWD/." /srv/work
+          if [ "$HOW" = old ]; then git fetch -q --depth 1 origin "$EARLIER"; git archive FETCH_HEAD infra/host | sudo tar -x -C /srv/tools; else sudo cp -r --parents infra/host /srv/tools; fi
+          if [ "$ROOT_ON" != "the same file system" ]; then sudo mount -t tmpfs -o size=1g proof /srv/host; fi
+          # the deploy user of a host has uid 1000 and is a member of the group docker
+          id -nu 1000 2>/dev/null || sudo useradd -m -u 1000 folder; U="$(id -nu 1000)"; sudo usermod -aG docker "$U"
+          sudo chown -R 1000 /srv
+          sudo -H -u "$U" env KC_BOOTSTRAP_ADMIN_PASSWORD="$KC_BOOTSTRAP_ADMIN_PASSWORD" bash -c 'cd /srv/work && exec bash test/proof/cleanup-real.sh "$@"' _ /srv/host /srv/tools/infra/host "$HOW" "$IMG" "$EDGE"
