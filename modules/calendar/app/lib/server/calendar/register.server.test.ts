@@ -8,14 +8,14 @@ import { describe, expect, it, vi } from 'vitest'
 import type { DbEvent, DbRecurrence } from './backend/port'
 
 const h = vi.hoisted(() => ({
-  providers: new Map<string, (range: { from: Date; to: Date }) => Promise<unknown>>(),
+  providers: new Map<string, (range: { from: Date; to: Date; viewer?: unknown }) => Promise<unknown>>(),
   listEvents: vi.fn(),
 }))
 
 vi.mock('$lib/server/modules/runtime-registry', () => ({
   registerServerInitHook: vi.fn(),
   registerErasureHook: vi.fn(),
-  registerDataProvider: vi.fn((key: string, fn: (range: { from: Date; to: Date }) => Promise<unknown>) => {
+  registerDataProvider: vi.fn((key: string, fn: (range: { from: Date; to: Date; viewer?: unknown }) => Promise<unknown>) => {
     h.providers.set(key, fn)
   }),
 }))
@@ -38,6 +38,7 @@ function ev(over: Partial<DbEvent> & { id: string; startAt: Date; endAt: Date },
     description: null,
     location: null,
     allDay: false,
+    isPublic: false,
     eventTypeId: null,
     eventTypeColor: null,
     eventTypeName: null,
@@ -81,6 +82,9 @@ describe('calendar Karenz retention declaration', () => {
   })
 })
 
+// The events here name no committee, so any signed-in viewer sees them (register.visibility.test.ts).
+const VIEWER = { id: 'u', roles: [] }
+
 describe("dashboard 'calendar:upcoming-events' provider with a weekly series", () => {
   it('returns one row per series (its next occurrence), so the dashboard each key stays unique', async () => {
     // Monday 18:00 Berlin weekly since January; the 30-day window holds 4 Mondays.
@@ -90,6 +94,7 @@ describe("dashboard 'calendar:upcoming-events' provider with a weekly series", (
     ])
     const provider = h.providers.get('calendar:upcoming-events')!
     const rows = (await provider({
+      viewer: VIEWER,
       from: new Date('2026-04-01T00:00:00Z'),
       to: new Date('2026-05-01T00:00:00Z'),
     })) as Array<{ id: string; startAt: Date }>
@@ -109,6 +114,7 @@ describe("dashboard 'calendar:upcoming-events' provider with a weekly series", (
     const provider = h.providers.get('calendar:upcoming-events')!
     // 2026-04-06 16:30Z: the 16:00Z occurrence is still running.
     const rows = (await provider({
+      viewer: VIEWER,
       from: new Date('2026-04-06T16:30:00Z'),
       to: new Date('2026-05-06T16:30:00Z'),
     })) as Array<{ id: string; startAt: Date }>

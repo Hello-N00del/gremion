@@ -66,7 +66,7 @@ function getPool(): ReturnType<typeof postgres> {
 }
 
 /** A short code for the log line: a SQLSTATE or error name, never a message (it can carry the URL or a password). */
-function errorCode(err: unknown): string {
+export function errorCode(err: unknown): string {
   const raw = (err as { code?: unknown } | null)?.code ?? (err as { name?: unknown } | null)?.name
   return typeof raw === 'string' && /^[A-Za-z0-9_.-]{1,40}$/.test(raw) ? raw : 'UNKNOWN'
 }

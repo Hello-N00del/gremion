@@ -55,6 +55,8 @@ export interface CalendarFilter {
 }
 
 export const calendarEvents: Writable<CalendarViewEvent[]> = writable([])
+/** True when the server says the events shown may not be all: who may see events could not be checked. */
+export const calendarPartial: Writable<boolean> = writable(false)
 export const calendarView: Writable<'month' | 'week' | 'agenda'> = writable('month')
 export const calendarDate: Writable<Date> = writable(new Date())
 export const calendarFilter: Writable<CalendarFilter> = writable({
@@ -119,8 +121,10 @@ export async function loadEvents(from: Date, to: Date): Promise<void> {
 
   const res = await fetch('/api/calendar/events?' + params.toString())
   if (!res.ok) return
-  const json = (await res.json()) as { success: boolean; data?: RawDbEvent[] }
+  const json = (await res.json()) as { success: boolean; data?: RawDbEvent[]; partial?: boolean }
   if (!json.success || !json.data) return
+
+  calendarPartial.set(json.partial === true)
 
   calendarEvents.set(
     json.data.map((ev) => ({

@@ -13,6 +13,7 @@
     calendarDate,
     calendarFilter,
     calendarEvents,
+    calendarPartial,
     loadEvents,
     pickUpdatedEvent,
     type CalendarViewEvent,
@@ -224,6 +225,10 @@
     }}
   />
 
+  {#if $calendarPartial}
+    <p class="cal-partial" role="status">{$t('calendar.datesMayBeMissing')}</p>
+  {/if}
+
   {#if loading}
     <div class="cal-loading">
       <Icon name="refresh" size={15} class="animate-spin" />
@@ -415,6 +420,12 @@
       min-width: var(--touch-target-min);
       justify-content: center;
     }
+  }
+
+  .cal-partial {
+    margin: 0 0 8px;
+    font-size: 12.5px;
+    color: var(--ink-muted);
   }
 
   .cal-loading {
