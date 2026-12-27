@@ -18,7 +18,7 @@ look() { # <what> <ok> <fail> <not checked>
 }
 look "as it is" 3 0 0
 A="$(mktemp -d)"; mv docker/keycloak/themes/* "$A/"; sleep 8 # the service answers from memory for five seconds
-look "without the folder of the pages" 0 3 0
-GREMION_VERIFY_SIGNIN=report; look "the same, in a release run" 0 0 0; unset GREMION_VERIFY_SIGNIN
+look "without the folder of the pages (the operators' realm names no theme of ours)" 1 2 0
+GREMION_VERIFY_SIGNIN=report; look "the same, in a release run" 1 0 0; unset GREMION_VERIFY_SIGNIN
 mv "$A"/* docker/keycloak/themes/; sleep 8; look "with the folder again" 3 0 0
 exit "$BAD"
