@@ -17,7 +17,7 @@
   import { folderCanCarry } from '$lib/governance/folder-name'
   import TermBadge from '$lib/components/members/TermBadge.svelte'
   import { basisBody, basisProblem, emptyBasis, type BasisInput } from '$lib/components/members/basis'
-  import { FIELD, answerText, isStepUp, warningTexts, type AnswerBody } from '$lib/components/members/member-answers'
+  import { FIELD, answerText, isStepUp, isSignInAgain, type CameBack, warningTexts, type AnswerBody } from '$lib/components/members/member-answers'
   import { leaveForStepUp, takeKept, toUrl } from '$lib/components/members/step-up-return'
 
   let { data, navigate = toUrl }: { data: PageData; navigate?: (url: string) => void } = $props()
@@ -41,23 +41,25 @@
 
   // The trip to the second factor and back: what was typed waits in the tab, one mark per committee.
   const keptName = $derived(`committee.${data.committee.id}`)
-  let cameBack = $state(false)
-  /** True when the answer is a missing fresh login and the page leaves for it. Back from there without it, the page says so instead of going again. */
+  let cameBack = $state<CameBack>(false)
+  /** True when the answer asks for a trip (second factor, or signing in again) and the page leaves for it. Back from the same trip, it says so instead. */
   function leftForStepUp(status: number, body: AnswerBody, kept: object): boolean {
-    // any other answer ends the trip that led here: a later missing login is followed again
-    if (!isStepUp(status, body)) {
+    const trip = isStepUp(status, body) ? 'step-up' : isSignInAgain(status, body) ? 'confirm' : null
+    // any other answer ends the trip that led here: a later demand is followed again
+    if (trip === null) {
       cameBack = false
       return false
     }
-    if (cameBack) return false
-    leaveForStepUp(keptName, kept, `/members/committees/${data.committee.id}`, navigate)
+    if (cameBack === (trip === 'confirm' ? 'confirm' : true)) return false
+    leaveForStepUp(keptName, kept, `/members/committees/${data.committee.id}`, navigate, trip)
     return true
   }
   const failureText = (status: number, body: AnswerBody, fallback: string): string => {
-    if (isStepUp(status, body) && cameBack) {
+    if (isStepUp(status, body) && cameBack === true) {
       cameBack = false
       return $t('members.admin.detail.step_up_unconfirmed')
     }
+    if (isSignInAgain(status, body)) cameBack = false
     return answerText(status, body, $t, fallback)
   }
 
@@ -463,7 +465,7 @@
   const held = $derived<OfficeHolder[]>(
     roles.flatMap((r) => (r.currentAssignment ? [{ tenureId: r.currentAssignment.id, office: r.name, name: r.currentAssignment.displayName ?? '' }] : []))
   )
-  let bulk = $state<{ preselected: string[]; initial?: BulkEndInput; back?: boolean } | null>(null)
+  let bulk = $state<{ preselected: string[]; initial?: BulkEndInput; back?: CameBack } | null>(null)
 
   async function bulkEnded(notices: string[]) {
     bulk = null
@@ -504,6 +506,8 @@
     deleteUnit?: boolean
     groupRole?: string
     edit?: CommitteeEdit
+    /** set when the trip was signing in again, not the second factor */
+    viaConfirm?: boolean
   }
   // the group setting as it was chosen before the trip to the second factor
   let groupChoice = $state<string | undefined>()
@@ -516,13 +520,13 @@
   }
 
   onMount(() => {
-    if (data.roster !== 'kernel') return
     const kept = takeKept<Kept>(`committee.${data.committee.id}`)
-    if (kept === null) return
-    cameBack = true
+    // the second factor is asked for in kernel mode only; signing in again before a deletion in both modes
+    if (kept === null || (data.roster !== 'kernel' && !kept.viaConfirm)) return
+    cameBack = kept.viaConfirm ? 'confirm' : true
     const back = $t('members.admin.detail.step_up_back')
     if (kept.bulk) {
-      bulk = { preselected: [], initial: kept.bulk, back: true }
+      bulk = { preselected: [], initial: kept.bulk, back: cameBack }
       rosterNotices = [back]
     } else if (kept.add?.found) {
       showAddMember = true
@@ -1027,7 +1031,7 @@
       cameBack={bulk.back ?? false}
       onClose={() => (bulk = null)}
       onDone={bulkEnded}
-      onStepUp={(input) => leaveForStepUp(keptName, { bulk: input }, `/members/committees/${data.committee.id}`, navigate)}
+      onStepUp={(input, via) => leaveForStepUp(keptName, { bulk: input }, `/members/committees/${data.committee.id}`, navigate, via)}
     />
   {/if}
 

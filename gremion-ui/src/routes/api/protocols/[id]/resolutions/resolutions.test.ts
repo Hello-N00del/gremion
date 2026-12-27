@@ -109,9 +109,9 @@ function makePostEvent(body: unknown) {
   } as unknown as Parameters<typeof POST>[0]
 }
 
-function makePatchEvent(body: unknown) {
+function makePatchEvent(body: unknown, signedInAgo = 5) {
   return {
-    locals: { user: { id: 'u1', roles: ['council-admin'] } },
+    locals: { user: { id: 'u1', roles: ['council-admin'], signInAt: Math.floor(Date.now() / 1000) - signedInAgo } },
     params: { id: PID, resId: RID },
     request: { json: async () => body },
   } as unknown as Parameters<typeof PATCH>[0]
@@ -502,6 +502,14 @@ describe('resolution PATCH/DELETE — adopted rows and foreign protocols are ref
   it('(i) DELETE on an unknown resolution → 404', async () => {
     mockSql.mockResolvedValue([])
     await expect(DELETE(makePatchEvent(undefined))).rejects.toMatchObject({ status: 404 })
+    expect(mockDeleteResolution).not.toHaveBeenCalled()
+  })
+
+  it('DELETE with an old sign-in → 403 SIGN_IN_AGAIN, nothing deleted', async () => {
+    mockSql.mockResolvedValue([{ ...storedTallyRow, protocol_status: 'draft', decided_at: null }])
+    const res = await DELETE(makePatchEvent(undefined, 900))
+    expect(res.status).toBe(403)
+    expect((await res.json()).code).toBe('SIGN_IN_AGAIN')
     expect(mockDeleteResolution).not.toHaveBeenCalled()
   })
 

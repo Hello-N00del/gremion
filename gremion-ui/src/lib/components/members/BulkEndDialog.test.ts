@@ -112,3 +112,15 @@ describe('BulkEndDialog', () => {
     expect(onStepUp).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('BulkEndDialog: sign in again', () => {
+  it('hands what was typed and the trip to the sign-in confirmation on', async () => {
+    answer = { status: 403, body: { code: 'SIGN_IN_AGAIN' } }
+    mount({ holders: holders(2), preselected: ['t2'] })
+    await kind('paper')
+    await reason('Rücktritt')
+    await fireEvent.click(submit())
+    await waitFor(() => expect(onStepUp).toHaveBeenCalledWith(expect.objectContaining({ tenureIds: ['t2'] }), 'confirm'))
+    expect(onDone).not.toHaveBeenCalled()
+  })
+})

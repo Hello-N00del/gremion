@@ -45,7 +45,8 @@ function makeEvent(opts: { user?: { id: string; roles: string[] } | null; body: 
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(opts.body),
   })
-  const locals = { auth: vi.fn(async () => (opts.user ? { user: opts.user } : null)) }
+  const user = opts.user ? { ...opts.user, signInAt: Math.floor(Date.now() / 1000) } : null
+  const locals = { user, auth: vi.fn(async () => (user ? { user } : null)) }
   return { request, locals } as unknown as RouteEvent
 }
 

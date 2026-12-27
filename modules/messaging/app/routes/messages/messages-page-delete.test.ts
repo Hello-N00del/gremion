@@ -513,3 +513,30 @@ describe('/messages — deleting in English', () => {
     expect(within(rowOf('Testperson Zwei')).getByText('Message deleted')).toBeTruthy()
   })
 })
+
+describe('deleting a message: sign in again', () => {
+  async function withLocation(run: (assign: ReturnType<typeof vi.fn>) => Promise<void>) {
+    const real = window.location
+    const assign = vi.fn()
+    Object.defineProperty(window, 'location', { configurable: true, value: { assign, pathname: '/messages', search: '', origin: real.origin, href: real.href } })
+    try {
+      await run(assign)
+    } finally {
+      Object.defineProperty(window, 'location', { configurable: true, value: real })
+    }
+  }
+
+  it('leaves for /auth/confirm, shows no error and keeps the message', async () => {
+    await withLocation(async (assign) => {
+      vi.mocked(toast.error).mockClear()
+      const askAgain: DeleteAnswer = async () => new Response(JSON.stringify({ code: 'SIGN_IN_AGAIN' }), { status: 403 })
+      const view = await open(Role.CouncilAdmin, { events: [THEIRS], onDelete: askAgain })
+      await fireEvent.click(view.getByRole('button', { name: DELETE_ACTION }))
+      const dialog = await within(document.body).findByRole('dialog')
+      await fireEvent.click(within(dialog).getByRole('button', { name: CONFIRM }))
+      await waitFor(() => expect(assign).toHaveBeenCalledWith('/auth/confirm?returnTo=%2Fmessages'))
+      expect(toast.error).not.toHaveBeenCalled()
+      expect(document.body.textContent).toContain(THEIRS.body)
+    })
+  })
+})

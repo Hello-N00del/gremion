@@ -55,8 +55,8 @@ const { PATCH, DELETE } = await import('./[roomId]/+server')
 const { POST: archivePOST } = await import('./[roomId]/archive/+server')
 const { POST: unarchivePOST } = await import('./[roomId]/unarchive/+server')
 
-const COUNCIL_ADMIN = { id: 'ca-1', roles: [Role.CouncilAdmin], groups: [], email: 'ca@example.org', name: 'ca' }
-const IT_ADMIN = { id: 'it-1', roles: [Role.ITAdmin], groups: [], email: 'it@example.org', name: 'it' }
+const COUNCIL_ADMIN = { id: 'ca-1', roles: [Role.CouncilAdmin], groups: [], email: 'ca@example.org', name: 'ca', signInAt: Math.floor(Date.now() / 1000) }
+const IT_ADMIN = { id: 'it-1', roles: [Role.ITAdmin], groups: [], email: 'it@example.org', name: 'it', signInAt: Math.floor(Date.now() / 1000) }
 const MEMBER = { id: 'm-1', roles: [Role.Member], groups: [], email: 'm@example.org', name: 'm' }
 
 function req(body: unknown) {

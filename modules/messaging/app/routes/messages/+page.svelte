@@ -27,6 +27,7 @@
   import type { MenuEntry } from '$lib/components/primitives/types'
   import { Dialog, DialogHeader, DialogTitle, DialogFooter } from '$lib/components/ui/dialog'
   import { Button } from '$lib/components/ui/button'
+  import { deleteRequest, goToSignInAgain, needsSignInAgain } from '$lib/auth/sign-in-again'
 
   let rooms = $derived(Object.values($roomStore))
   // FLOW-MSG-001 (TASK-009 lane B, row 15): archived rooms move to their own
@@ -658,14 +659,14 @@
     const limit = new AbortController()
     const timer = setTimeout(() => limit.abort(), DELETE_LIMIT_MS)
     try {
-      const res = await fetch(
+      const res = await deleteRequest(
         `/api/messages/rooms/${encodeURIComponent(roomId)}/messages/${encodeURIComponent(eventId)}`,
         {
-          method: 'DELETE',
           signal: limit.signal,
           ...(reason ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reason }) } : {})
         }
       )
+      if (!res) return
       if (!res.ok) {
         const body = await res.json().catch(() => null)
         console.error('[messages] deleting a message failed', { roomId, status: res.status, body })
@@ -953,6 +954,10 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ orgUnitId })
       })
+      if (await needsSignInAgain(res)) {
+        goToSignInAgain()
+        return
+      }
       if (!res.ok) {
         const body = await res.json().catch(() => null)
         console.error('[messages] confirmArchive failed', { roomId, status: res.status, body })
@@ -980,10 +985,10 @@
     if (!roomId || !orgUnitId) return
     settingsBusy = true
     try {
-      const res = await fetch(
-        `/api/messages/rooms/${encodeURIComponent(roomId)}?orgUnitId=${encodeURIComponent(orgUnitId)}`,
-        { method: 'DELETE' }
+      const res = await deleteRequest(
+        `/api/messages/rooms/${encodeURIComponent(roomId)}?orgUnitId=${encodeURIComponent(orgUnitId)}`
       )
+      if (!res) return
       if (!res.ok) {
         const body = await res.json().catch(() => null)
         console.error('[messages] confirmDelete failed', { roomId, status: res.status, body })

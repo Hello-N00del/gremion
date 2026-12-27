@@ -4,6 +4,7 @@
 export type GrantErrorCode =
   | 'bad_request'
   | 'insufficient_user_authentication'
+  | 'sign_in_again'
   | 'granter_role_mismatch'
   | 'self_grant'
   | 'forbidden'
@@ -33,6 +34,8 @@ export type GrantErrorCode =
 const STATUS: Record<GrantErrorCode, number> = {
   bad_request: 400,
   insufficient_user_authentication: 401,
+  // a deletion that needs a recent sign-in: no level is asked, so it is not the step-up answer
+  sign_in_again: 403,
   granter_role_mismatch: 403,
   self_grant: 403,
   forbidden: 403,

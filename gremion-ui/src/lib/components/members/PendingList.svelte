@@ -9,7 +9,8 @@
   import { lang, t } from '$lib/i18n'
   import { formatDate, formatDateTime } from '$lib/i18n/format'
   import { StepUpGate } from '../../../routes/members/roles/step-up-gate.svelte'
-  import type { Warning } from '../../../routes/members/roles/rights-client'
+  import { keepDraft, type Warning } from '../../../routes/members/roles/rights-client'
+  import { goToSignInAgain, signInAgainDone } from '$lib/auth/sign-in-again'
   import InviteOutcome from './InviteOutcome.svelte'
   import { postInvite, type Chosen, type InviteData } from './invite-client'
 
@@ -151,6 +152,11 @@
       if (revokeGate.missing) revokeError = $t('members.admin.invite.pending.stepUpMissing')
       return
     }
+    if (reply.kind === 'refused' && reply.code === 'SIGN_IN_AGAIN') {
+      // the question opens again on the way back (the gate's draft); the person presses once more
+      goToSignInAgain(() => keepDraft('invite.revoke', { inviteId: row.inviteId }, false))
+      return
+    }
     if (reply.kind === 'refused') {
       revokeError = reply.message ?? $t('members.admin.invite.failed')
       return
@@ -160,6 +166,7 @@
     if (reply.kind === 'unknown') {
       alert = $t('members.admin.invite.pending.unknown')
     } else {
+      signInAgainDone()
       const off = reply.warnings.some((w) => w.detail === 'account_not_disabled')
       status = [
         $t('members.admin.invite.pending.revoked'),

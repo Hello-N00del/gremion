@@ -30,15 +30,16 @@ const DEFAULTS = {
   backups: { retention_days: 30, last_backup_at: null, encryption_key_path: '/k' },
 }
 
-function locals() {
-  return { auth: async () => ({ user: { id: 'u-1', roles: ['it-admin'] } }) }
+function locals(signedInAgo = 5) {
+  const user = { id: 'u-1', roles: ['it-admin'] }
+  return { user: { ...user, signInAt: Math.floor(Date.now() / 1000) - signedInAgo }, auth: async () => ({ user }) }
 }
 
-async function post(body: unknown) {
+async function post(body: unknown, signedInAgo = 5) {
   const { POST } = await import('./+server')
   const request = new Request('http://localhost/api/settings/reset', { method: 'POST', body: JSON.stringify(body) })
   // @ts-expect-error partial event
-  return POST({ request, locals: locals() })
+  return POST({ request, locals: locals(signedInAgo) })
 }
 
 beforeEach(() => {
@@ -170,5 +171,24 @@ describe('POST /api/settings/reset', () => {
     const res = await post({ confirm: 'ZURÜCKSETZEN' })
     expect(res.status).toBe(500)
     expect(h.writeAuditEntry).not.toHaveBeenCalled()
+  })
+})
+
+describe('POST /api/settings/reset asks for a recent sign-in', () => {
+  it('an old sign-in answers 403 SIGN_IN_AGAIN and writes nothing', async () => {
+    const res = await post({ confirm: 'ZURÜCKSETZEN' }, 900)
+    expect(res.status).toBe(403)
+    expect((await res.json()).code).toBe('SIGN_IN_AGAIN')
+    expect(h.writeConfig).not.toHaveBeenCalled()
+    expect(h.writeAuditEntry).not.toHaveBeenCalled()
+  })
+
+  it('a wrong confirmation word is said before any sign-in is asked', async () => {
+    expect((await post({ confirm: 'nein' }, 900)).status).toBe(422)
+  })
+
+  it('a recent sign-in resets', async () => {
+    expect((await post({ confirm: 'ZURÜCKSETZEN' }, 5)).status).toBe(200)
+    expect(h.writeConfig).toHaveBeenCalledTimes(1)
   })
 })

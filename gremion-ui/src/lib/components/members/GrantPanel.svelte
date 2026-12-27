@@ -4,7 +4,7 @@
   import { currentIntlTag } from '$lib/i18n/format'
   import { Button } from '$lib/components/ui/button'
   import type { GrantLine } from '$lib/server/members-admin/terms'
-  import { BUTTON, attempt } from './member-answers'
+  import { BUTTON, attempt, type CameBack } from './member-answers'
 
   // The individual rights of one person: what was given to them beside what their memberships and offices give. A right is taken back, never switched.
   let {
@@ -18,9 +18,9 @@
     grants: GrantLine[]
     truncated: boolean
     initial?: { id: string }
-    cameBack?: boolean
+    cameBack?: CameBack
     onChanged: (notices: string[]) => void | Promise<void>
-    onStepUp: (input: { id: string }) => void
+    onStepUp: (input: { id: string }, via?: 'confirm') => void
   } = $props()
 
   const headingId = $props.id()
@@ -39,7 +39,7 @@
     error = ''
     const out = await attempt(`/api/rights/grants/${encodeURIComponent(id)}/revoke`, 'POST', undefined, $t, back)
     busy = false
-    if (out.kind === 'step_up') return onStepUp({ id })
+    if (out.kind === 'step_up') return out.via ? onStepUp({ id }, out.via) : onStepUp({ id })
     back = false
     if (out.kind === 'error') {
       error = out.text

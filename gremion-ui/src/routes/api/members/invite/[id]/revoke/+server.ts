@@ -4,6 +4,7 @@ import { success } from '$lib/server/members-admin/errors'
 import { revokeInvite } from '$lib/server/members-admin/invite'
 import { inviteErrorResponse } from '$lib/server/members-admin/invite-errors'
 import { requireInviteRateLimit } from '$lib/server/rate-limit'
+import { requireRecentSignIn } from '$lib/server/auth/recent-sign-in'
 
 // User management (U20a): POST /api/members/invite/<invitation id>/revoke ends what the invitation placed, at once, and switches the
 // account off only when it has no credential and holds nothing else.
@@ -16,7 +17,7 @@ export const POST: RequestHandler = async (event) => {
   if (limited) return limited
   return answering(async () => {
     try {
-      const { warnings, ...data } = await revokeInvite(e.user, event.params.id, SITE)
+      const { warnings, ...data } = await revokeInvite(e.user, event.params.id, SITE, () => requireRecentSignIn(event.locals))
       return success(data, warnings)
     } catch (err) {
       const answer = inviteErrorResponse(err)

@@ -20,6 +20,7 @@ import { getKeycloakAdminClientForCurrentTenant } from '$lib/server/keycloak-adm
 import { malformedIdResponse } from '$lib/server/governance/route-ids'
 import { forbidden, recordNewAudit, withWarnings, writeFailure } from '$lib/server/governance/committee-route'
 import { ASSIGNED_BY_ERASED } from '$lib/server/roster/view'
+import { requireRecentSignIn } from '$lib/server/auth/recent-sign-in'
 
 // INV-3: a recall is only valid WITH a recorded free-text reason.
 const revokeSchema = z.object({
@@ -36,6 +37,8 @@ export const POST: RequestHandler = async (event) => {
   if (!(await checkRight(event, user, { right: 'idt.membership.manage', scope: { unit: params.id }, legacy: Role.CouncilAdmin, site: 'gremion-ui/src/routes/api/governance/committees/[id]/roles/[roleId]/revoke/+server.ts#POST:POST:1', module: 'kernel', mode: 'with-roster' }))) {
     return forbidden()
   }
+  const signInAgain = requireRecentSignIn(locals)
+  if (signInAgain) return signInAgain
   const body = await request.json()
   const parsed = revokeSchema.safeParse(body)
   if (!parsed.success) {

@@ -34,6 +34,8 @@ async function call<T>(fetcher: Fetch, method: string, url: string, body?: unkno
   }
   const record = payload !== null && typeof payload === 'object' ? (payload as Record<string, unknown>) : {}
   if (res.ok && 'data' in record) return { ok: true, data: record.data as T }
+  // the answer of a route that wants a new sign-in first names a `code`, not an `error`
+  if (res.status === 403 && record.code === 'SIGN_IN_AGAIN') return { ok: false, status: 403, code: record.code }
   const code = typeof record.error === 'string' ? record.error : UNAVAILABLE
   const reason = typeof record.reason === 'string' ? record.reason : undefined
   return { ok: false, status: res.status, code, ...(reason ? { reason } : {}) }
