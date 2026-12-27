@@ -467,7 +467,7 @@ describe('panel-session, a forgotten password', () => {
     assert.equal(r.code, 0, r.err)
     assert.deepEqual(json(r).kinds, ['update-password'])
   })
-  it('stops at the application when the link ends there', async () => {
+  it('ends on the application where the link leads there', async () => {
     kc.linkEndsOnApp = true
     await ask(USER)
     const r = await follow('k1', ['--totp-label', 'reset-1'])

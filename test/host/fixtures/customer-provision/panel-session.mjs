@@ -545,8 +545,7 @@ async function mailLink(o) {
 async function activate(o) {
   const link = readSecret(need(o, 'link-file'))
   const host = new URL(link).hostname
-  // a link may end in a redirect into the application: that ends Keycloak's pages
-  const b = browserFrom({ ...o, 'stop-host': host })
+  const b = browserFrom(o)
   const required = (o.require ?? 'update-password,configure-totp').split(',')
   const r = await drive(b, await b.follow(link), {
     user: o.user,
@@ -556,6 +555,7 @@ async function activate(o) {
     totpLabel: o['totp-label'],
     debugOut: o['debug-out'],
     lastName: 'Admin',
+    // a link may end in a redirect into the application: that ends Keycloak's pages
     until: (u) => onAppPage(host, u),
   })
   const ended = r.final ? 'keycloak' : 'app'
