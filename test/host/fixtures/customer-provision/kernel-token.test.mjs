@@ -272,7 +272,7 @@ describe('kernel-token tamper', () => {
     const bad = readFileSync(file('bad'), 'utf8').trim().split('.')
     assert.deepEqual(bad.slice(0, 2), good.slice(0, 2))
     assert.equal(bad[2].length, good[2].length)
-    const changed = [...bad[2]].filter((c, i) => c !== good[2][i])
+    const changed = bad[2].split('').filter((c, i) => c !== good[2][i])
     assert.equal(changed.length, 1)
     assert.notEqual(Buffer.from(bad[2], 'base64url').toString('hex'), Buffer.from(good[2], 'base64url').toString('hex'))
   })
