@@ -135,11 +135,14 @@ describe('the rate limit of the chat bot account', () => {
     expect(server.state.kicked).toBe(12)
   })
 
-  it('a refused override is logged without the token and stops nothing', async () => {
+  it('a refused override is logged without the token and stops nothing; the refusal of a room then says how long to wait', async () => {
     server.state.override = 403
     const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     await makeRooms(BURST)
-    await expect(makeRoom('Referat 11')).rejects.toThrow('Matrix POST /_matrix/client/v3/createRoom → 429: Too Many Requests')
+    await expect(makeRoom('Referat 11')).rejects.toMatchObject({
+      message: 'Matrix POST /_matrix/client/v3/createRoom → 429: Too Many Requests',
+      retryAfterMs: 58_000,
+    })
     expect(server.state.rooms).toBe(BURST)
     expect(JSON.stringify(log.mock.calls)).toContain('403')
     expect(JSON.stringify(log.mock.calls)).not.toContain('bot-token')
@@ -171,5 +174,20 @@ describe('the rate limit of the chat bot account', () => {
     await expect(kick('@m2:matrix.test')).rejects.toThrow('Too Many Requests')
     await kick('@m2:matrix.test')
     expect(server.state.asked).toEqual([BOT, BOT])
+  })
+
+  it.each([
+    ['only the Retry-After header', 'header', 58_000],
+    ['no time at all', 'none', undefined],
+  ] as const)('a refused room with %s names that wait', async (_what, wait, retryAfterMs) => {
+    server.state.override = 403
+    server.state.wait = wait
+    await makeRooms(BURST)
+    const refused = await makeRoom('Referat 11').then(
+      () => null,
+      (err: unknown) => err as { retryAfterMs?: number },
+    )
+    expect(refused).not.toBeNull()
+    expect(refused?.retryAfterMs).toBe(retryAfterMs)
   })
 })

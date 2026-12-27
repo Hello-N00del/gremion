@@ -5,7 +5,7 @@ import {
   ensureResourceRow, getResource, getResources, detachResource,
   markResourceOk, markResourceOkIfUnchanged, getResourceMark, markResourceFailed, recordResourceExternalId, listDueOrgUnitIds,
   postponeResource, requestResync, GIVE_UP_AFTER_SECONDS, keepResourceDue,
-  claimResourceExternalId, resourceHeldByAnotherUnit, otherUnitResources, unitIdsHolding
+  claimResourceExternalId, resourceHeldByAnotherUnit, otherUnitResources, unitIdsHolding, deferResource
 } from './ledger'
 
 async function freshUnit() {
@@ -52,6 +52,27 @@ describe('provisioning ledger', () => {
     expect(r?.attempts).toBe(1)
     expect(r?.last_error).toBe('boom')
     expect(r?.next_attempt_at).not.toBeNull()
+  })
+
+  it('deferResource keeps the row for the time asked for and counts no attempt; a finished row is left alone', async () => {
+    const u = await freshUnit()
+    await ensureResourceRow(u.id, 'matrix')
+    await markResourceFailed(u.id, 'matrix', 'boom')
+    const mark = await getResourceMark(u.id, 'matrix')
+    const before = Date.now()
+    await deferResource(u.id, 'matrix', 58_000)
+    const row = await getResource(u.id, 'matrix')
+    expect(row).toMatchObject({ status: 'failed', attempts: 1, last_error: 'boom', first_failed_at: null })
+    const wait = row!.next_attempt_at!.getTime() - before
+    expect(wait).toBeGreaterThan(48_000)
+    expect(wait).toBeLessThan(68_000)
+    expect(await getResourceMark(u.id, 'matrix')).toBe(mark)
+    expect(await listDueOrgUnitIds()).not.toContain(u.id)
+
+    await ensureResourceRow(u.id, 'nextcloud')
+    await markResourceOk(u.id, 'nextcloud', '5:ou-a')
+    await deferResource(u.id, 'nextcloud', 58_000)
+    expect((await getResource(u.id, 'nextcloud'))?.next_attempt_at).toBeNull()
   })
 
   it('recordResourceExternalId stores the id and leaves status and retry state alone', async () => {

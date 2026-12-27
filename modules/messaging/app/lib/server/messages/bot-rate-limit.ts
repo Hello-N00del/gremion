@@ -45,6 +45,14 @@ export function liftBotRateLimit(baseUrl: string, token: string): Promise<void> 
   return request
 }
 
+/** The time a 429 asks to wait, in milliseconds: `retry_after_ms` of the body, else the Retry-After header in seconds. */
+export function retryAfterMs(res: Response, body: { retry_after_ms?: unknown }): number | undefined {
+  const ms = body.retry_after_ms
+  if (typeof ms === 'number' && ms >= 0) return ms
+  const seconds = res.headers.get('retry-after')
+  return seconds !== null && /^\d+$/.test(seconds) ? Number(seconds) * 1000 : undefined
+}
+
 /** After a 429: the next room or removal asks for the override again. */
 export function forgetBotRateLimit(baseUrl: string, token: string): void {
   asked.delete(keyOf(baseUrl, token))

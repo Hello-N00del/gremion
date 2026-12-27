@@ -10,7 +10,7 @@ import { isShowableName } from '$lib/components/messaging/sender-label'
 import { chatUnavailable, TENANT_MARKER_TYPE, matrixIdentityMode, matrixLocalpart } from './matrix-namespace'
 import { __resetChatIdentityGuardForTests, assertNamespacedChatReady, refuseExpiredLogin } from './chat-identity-guard'
 import { getSynapseAdmin } from './synapse-admin'
-import { __resetBotRateLimitForTests, forgetBotRateLimit, liftBotRateLimit } from './bot-rate-limit'
+import { __resetBotRateLimitForTests, forgetBotRateLimit, liftBotRateLimit, retryAfterMs } from './bot-rate-limit'
 import { parseFiles, type MessageFile, type StoredFile } from './files/file-events'
 import { findOwn, findSent, SEND_ID } from './send-once'
 import {
@@ -447,7 +447,7 @@ class MatrixClient {
       body: JSON.stringify(body),
     })
     if (!res.ok) {
-      const err = await res.json().catch(() => ({})) as { errcode?: string; error?: string }
+      const err = await res.json().catch(() => ({})) as { errcode?: string; error?: string; retry_after_ms?: unknown }
       // Alias already registered (race or legacy room) — adopt that room rather
       // than failing the reseed.
       if (err.errcode === 'M_ROOM_IN_USE' && aliasLocalpart) {
@@ -460,8 +460,11 @@ class MatrixClient {
           return existing
         }
       }
-      if (res.status === 429) forgetBotRateLimit(this.baseUrl, this.adminToken)
-      throw new Error(`Matrix POST /_matrix/client/v3/createRoom → ${res.status}: ${err.error ?? ''}`)
+      const failure = new Error(`Matrix POST /_matrix/client/v3/createRoom → ${res.status}: ${err.error ?? ''}`)
+      if (res.status !== 429) throw failure
+      forgetBotRateLimit(this.baseUrl, this.adminToken)
+      // the provisioning reads the time and keeps the unit's row for it
+      throw Object.assign(failure, { retryAfterMs: retryAfterMs(res, err) })
     }
     return (await res.json() as { room_id: string }).room_id
   }
