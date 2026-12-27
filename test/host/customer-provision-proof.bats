@@ -616,11 +616,12 @@ red()   { judged "$1" && [[ "$output" == *"RED=1 CHECKS=1"* ]] || { echo "not re
     red "kt_judge_rows m '' 0"
 }
 
-@test "kt_judge_invite wants a 2xx answer that placed the person and gave the right: a partial one, a 503 and none are red" {
+@test "kt_judge_invite wants a 2xx answer that placed the person, gave the right and sent the mail: a partial one, a 503 and none are red" {
     local good='{"status":201,"result":"created","code":null,"steps":{"account":"ok","mail":"ok","placement":"ok","roles":"ok"}}'
     green "kt_judge_invite i '$good'"
     red "kt_judge_invite i '${good/\"roles\":\"ok\"/\"roles\":\"failed\"}'"
     red "kt_judge_invite i '${good/\"placement\":\"ok\"/\"placement\":\"skipped\"}'"
+    red "kt_judge_invite i '${good/\"mail\":\"ok\"/\"mail\":\"failed\"}'"
     red "kt_judge_invite i '{\"status\":503,\"code\":\"kernel_unavailable\",\"steps\":null}'"
     red "kt_judge_invite i ''"
 }
@@ -676,7 +677,7 @@ kt() {
         case "${all[a]}" in --acr) acr="${all[a+1]}" ;; --token-out|--out) out="${all[a+1]}" ;; esac; done
     case "$verb" in
         token) echo "tok-$acr" > "$out"; echo "{\"acr\":\"$acr\",\"iss\":\"https://rat.proof-x.proof.example.org/auth/realms/proof-x\",\"azp\":\"gremion-ui\",\"aud\":[\"gremion-kernel-api\"],\"authTime\":true}" ;;
-        tamper) echo tok-bad > "$out" ;;
+        tamper) [[ "${KT_TAMPER_FAILS:-}" != 1 ]] || return 1; echo tok-bad > "$out" ;;
         invite) if [[ "$KT_BAD" == ca ]]; then echo "{\"status\":503,\"code\":\"kernel_unavailable\",\"steps\":null}"
                 else echo "{\"status\":201,\"result\":\"created\",\"steps\":{\"placement\":\"ok\",\"roles\":\"ok\",\"mail\":\"ok\"}}"; fi ;;
     esac
@@ -685,9 +686,11 @@ kt_call() { # <container> <host> <token file> <method> <path> [body]
     local t; t="$(cat "$3")"
     printf "%s %s %s %s %s\n" "$1" "$2" "$t" "$4" "$5" >> "$PROOF_OUT/calls.log"
     [[ "$5" == /healthz ]] && { echo "{\"status\":200}"; return; }
+    # as the real API: an empty bearer is refused before any signature is looked at
+    [[ -n "$t" ]] || { echo "{\"status\":401,\"type\":\"unauthorized\"}"; return; }
     [[ "$KT_BAD" == ca ]] && { echo "{\"status\":503,\"type\":\"identity-unavailable\"}"; return; }
     if [[ "$t" == tok-bad || "$2" == rat.proof-y.* ]]; then echo "{\"status\":401,\"type\":\"unauthorized\"}"
-    elif [[ "$5" == /api/v1/authz/grants && "$t" == tok-loa1 ]]; then echo "{\"status\":401,\"type\":\"insufficient-user-authentication\"}"
+    elif [[ "$5" == /api/v1/authz/grants && "$t" == tok-loa1 ]]; then [[ "${KT_REFUSED_WRITES:-}" != 1 ]] || : > "$PROOF_OUT/granted"; echo "{\"status\":401,\"type\":\"insufficient-user-authentication\"}"
     elif [[ "$5" == /api/v1/authz/grants ]]; then : > "$PROOF_OUT/granted"; echo "{\"status\":201,\"id\":\"33333333-3333-4333-8333-333333333333\"}"
     elif [[ "$4" == POST ]]; then echo "{\"status\":201,\"id\":\"44444444-4444-4444-8444-444444444444\"}"
     else echo "{\"status\":200}"; fi
@@ -730,10 +733,34 @@ kernel_story() { # <KT_BAD>
     [ "$status" -eq 0 ] || { echo "$output" >&2; return 1; }
     [[ "$output" == *"RED=1"* ]] || { echo "$output" >&2; return 1; }
     local want
-    for want in "a read as the signed-in person" "startMembership" "issueAuthzGrant with the level" "a changed signature" "POST /api/members/invite" "kernel-api's log"; do
+    # the last four are read back from the customer's database: they are red only if the phase looks there
+    for want in "a read as the signed-in person" "startMembership" "issueAuthzGrant with the level" "a changed signature" "POST /api/members/invite" "kernel-api's log" \
+        "the membership: " "the grant: " "the invited person's membership: " "the invited person's committee admin right: "; do
         grep -qF "FAIL customer-kernel-token: ${want}" <<< "$output" || { echo "not RED for ${want}: $output" >&2; return 1; }
     done
     grep -q 'answered 503 identity-unavailable' <<< "$output"
+}
+
+@test "customer-kernel-token is RED when a grant that was refused is in the database all the same" {
+    cp_unit_setup "$SHA_A"
+    export KT_REFUSED_WRITES=1
+    kernel_story ""
+    [[ "$output" == *"RED=1 CHECKS=16"* ]] || { echo "$output" >&2; return 1; }
+    grep -qF "FAIL customer-kernel-token: the refused grant wrote nothing: 1 row(s)" <<< "$output" || { echo "$output" >&2; return 1; }
+    [ "$(grep -c '^  FAIL ' <<< "$output")" -eq 1 ]
+}
+
+@test "customer-kernel-token is RED, and sends nothing in its place, when the token cannot be changed" {
+    cp_unit_setup "$SHA_A"
+    mkdir -p "$PROOF_OUT/secrets"; echo tok-left > "$PROOF_OUT/secrets/kt-bad"
+    export KT_TAMPER_FAILS=1
+    kernel_story ""
+    [[ "$output" == *"RED=1 CHECKS=16"* ]] || { echo "$output" >&2; return 1; }
+    grep -qF "FAIL customer-kernel-token: the token could not be changed" <<< "$output" || { echo "$output" >&2; return 1; }
+    [ "$(grep -c '^  FAIL ' <<< "$output")" -eq 1 ]
+    [[ "$output" != *"a changed signature is refused"* ]] || { echo "a signature was judged: $output" >&2; return 1; }
+    ! grep -qE '^cid-gremion-ui [^ ]+ (tok-left|) GET ' "$PROOF_OUT/calls.log" || { echo "a request went out instead" >&2; return 1; }
+    [ ! -e "$PROOF_OUT/secrets/kt-bad" ]
 }
 
 @test "customer-kernel-token is dispatched and documented, and refuses a host" {
