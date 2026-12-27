@@ -151,7 +151,11 @@
 #                    (kernel-call.mjs): a read; startMembership; issueAuthzGrant, refused for the step-up at loa1
 #                    and done at loa2; each write read back from the customer's database; a changed signature and
 #                    the token on proof-y's host are 401. Then the app's own POST /api/members/invite with that
-#                    person's session, and no 'identity provider unavailable' line in kernel-api's log
+#                    person's session, and no 'identity provider unavailable' line in kernel-api's log.
+#                    Once per customer: where the grant it issues is already there, it stops before it writes through the API
+#   customer-invited scratch only, after customer-kernel-token: the person it invited goes in as customer-admins'
+#                    administrators do: the mail at Stalwart, password and second factor through its link, the
+#                    sign-in at the app, 200 on / with the dashboard PageTitle. Once per customer
 #   customer-after   TRD-440: the container set and the services unchanged
 #
 # ADMINS REHEARSAL (scratch, plain `docker run` only; no pooled stack): the
@@ -1347,17 +1351,56 @@ phase_customer_reconcile() {
 }
 
 # Brief section 1 "Admins sign in" (PRD-IDN-005, Q16).
+# dashboard_title -- the title segment of the start page in German (the language of a customer): the key is read from
+# the page and its text from the catalogue, so a renamed dashboard cannot pass on a stale literal
+dashboard_title() {
+    local key
+    key="$(sed -nE "s/.*<PageTitle title=\{\\\$t\('([^']+)'\)\}.*/\1/p" "$ROOT/gremion-ui/src/routes/+page.svelte" | head -n1 | tr -d '\r')"
+    [[ -n "$key" ]] || return 1
+    jq -er --arg k "$key" '.[$k] | select(type == "string" and . != "")' < "$ROOT/gremion-ui/src/lib/i18n/messages/de.json" | tr -d '\r'
+}
+# mailed_sign_in <phase> <file stem> <who> <address> <title> -- the account's way in, as its owner goes it: the newest
+# mail to the address (sender, link on the customer's host), password and second factor through that link, then a
+# sign-in at the app that ends on the start page. Reads host, dom, realm_url, port and tls of the calling phase.
+mailed_sign_in() {
+    local P="$1" stem="$2" who="$3" to="$4" title="$5" out
+    if ! imap_fetch "$to" "$OUT/secrets/${stem}.eml"; then
+        bad "${P}: no execute-actions mail to ${to} reached roles@ on Stalwart"; return 0
+    fi
+    if out="$(session mail-link --mail-file "$(host_path "$OUT/secrets/${stem}.eml")" --from "kc-${XT}@${dom}" \
+            --realm-url "$realm_url" --link-out "$(host_path "$OUT/secrets/${stem}.link")" 2> "$OUT/ledger/${stem}-mail.err")"; then
+        printf '%s %s\n' "$(now)" "$out" | ledger admin-mail.log
+        ok "${P}: the execute-actions mail to ${to} is from kc-${XT}@${dom} and links under ${realm_url}"
+    else bad "${P}: the mail to ${to}: $(tail -n1 "$OUT/ledger/${stem}-mail.err")"; return 0; fi
+    printf 'Admin-%s-%s\n' "$(gen)" "Aa1!" | secret_file "${stem}-pw"
+    if out="$(session activate --link-file "$(host_path "$OUT/secrets/${stem}.link")" --resolve "${host}=https://127.0.0.1:${port}" \
+            ${tls[@]+"${tls[@]}"} --new-password-file "$(host_path "$OUT/secrets/${stem}-pw")" \
+            --totp-secret-out "$(host_path "$OUT/secrets/${stem}-totp")" 2> "$OUT/ledger/${stem}-activate.err")"; then
+        printf '%s %s\n' "$(now)" "$(jq -c 'del(.trace)' <<< "$out")" | ledger admin-activate.log
+        ok "${P}: ${who} completed UPDATE_PASSWORD and CONFIGURE_TOTP through the link ($(jq -c .kinds <<< "$out"))"
+    else bad "${P}: ${who} could not complete the actions: $(tail -n1 "$OUT/ledger/${stem}-activate.err")"; return 0; fi
+    # --title: rendered "<segment> – <product>"
+    if out="$(session signin --app "https://${host}" --realm-url "$realm_url" --user "$to" --title "$title" \
+            --password-file "$(host_path "$OUT/secrets/${stem}-pw")" --totp-secret-in "$(host_path "$OUT/secrets/${stem}-totp")" \
+            --resolve "${host}=https://127.0.0.1:${port}" ${tls[@]+"${tls[@]}"} 2> "$OUT/ledger/${stem}-signin.err")"; then
+        printf '%s %s\n' "$(now)" "$(jq -c 'del(.trace)' <<< "$out")" | ledger admin-signin.log
+        # A sign-in at the app asks for the password; the second factor belongs to the step-up. So the password and
+        # the start page are required, and the line names whatever was asked.
+        if jq -e '.path == "/" and (.kinds | index("password") != null)' >/dev/null 2>&1 <<< "$out"; then
+            ok "${P}: ${who} signed in through $(jq -r '"\(.authorize), asked for \(.kinds | join(", "))"' <<< "$out" | tr -d '\r'); / answered 200 with the dashboard PageTitle"
+        else bad "${P}: ${who} sign-in: not asked for the password, or not ending on /: ${out}"; fi
+    else bad "${P}: ${who} sign-in: $(tail -n1 "$OUT/ledger/${stem}-signin.err") ${out}"; fi
+}
+
 phase_customer_admins() {
     need_pooled
-    local dom host realm_url port tiss disc role krole addr uid out DASHBOARD_TITLE
+    local dom host realm_url port tiss disc role krole addr uid title
     local -a tls=()
-    # read from the tested source, so a renamed dashboard cannot pass on a stale literal
     # A fresh ${OUT} (no panel phase before it) has no secrets directory:
     # imap_fetch's `> $OUT/secrets/admin-<role>.eml` failed on every try
     # (measured: 40 x "No such file or directory"), read as "no mail arrived".
     mkdir -p "$OUT/secrets"; chmod 700 "$OUT/secrets" 2>/dev/null || true
-    DASHBOARD_TITLE="$(sed -n 's/.*<PageTitle title="\([^"]*\)".*/\1/p' "$ROOT/gremion-ui/src/routes/+page.svelte" | head -n1)"
-    [[ -n "$DASHBOARD_TITLE" ]] || die "customer-admins: no PageTitle in gremion-ui/src/routes/+page.svelte"
+    title="$(dashboard_title)" || die "customer-admins: no title of the start page (gremion-ui/src/routes/+page.svelte, messages/de.json)"
     dom="$(penv PLATFORM_DOMAIN)"; host="$(host_of "$X")"; realm_url="https://${host}/auth/realms/${X}"
     port="$(penv EDGE_HTTPS_PORT)"; port="${port:-443}"
     scratch_tls && tls=(--insecure yes)
@@ -1375,30 +1418,22 @@ phase_customer_admins() {
         if [[ -n "$uid" ]] && skc get "users/${uid}/role-mappings/realm" -r "$X" | jq -e --arg r "$krole" 'any(.[]; .name == $r)' >/dev/null; then
             ok "customer-admins: ${addr} holds the realm role ${krole}"
         else bad "customer-admins: ${addr} is absent or lacks the realm role ${krole}"; fi
-        if ! imap_fetch "$addr" "$OUT/secrets/admin-${role}.eml"; then
-            bad "customer-admins: no execute-actions mail to ${addr} reached roles@ on Stalwart"; continue
-        fi
-        if out="$(session mail-link --mail-file "$(host_path "$OUT/secrets/admin-${role}.eml")" --from "kc-${XT}@${dom}" \
-                --realm-url "$realm_url" --link-out "$(host_path "$OUT/secrets/admin-${role}.link")" 2> "$OUT/ledger/admin-${role}-mail.err")"; then
-            printf '%s %s\n' "$(now)" "$out" | ledger admin-mail.log
-            ok "customer-admins: the execute-actions mail to ${addr} is from kc-${XT}@${dom} and links under ${realm_url}"
-        else bad "customer-admins: the mail to ${addr}: $(tail -n1 "$OUT/ledger/admin-${role}-mail.err")"; continue; fi
-        printf 'Admin-%s-%s\n' "$(gen)" "Aa1!" | secret_file "admin-${role}-pw"
-        if out="$(session activate --link-file "$(host_path "$OUT/secrets/admin-${role}.link")" --resolve "${host}=https://127.0.0.1:${port}" \
-                ${tls[@]+"${tls[@]}"} --new-password-file "$(host_path "$OUT/secrets/admin-${role}-pw")" \
-                --totp-secret-out "$(host_path "$OUT/secrets/admin-${role}-totp")" 2> "$OUT/ledger/admin-${role}-activate.err")"; then
-            printf '%s %s\n' "$(now)" "$(jq -c 'del(.trace)' <<< "$out")" | ledger admin-activate.log
-            ok "customer-admins: ${krole} completed UPDATE_PASSWORD and CONFIGURE_TOTP through the link ($(jq -c .kinds <<< "$out"))"
-        else bad "customer-admins: ${krole} could not complete the actions: $(tail -n1 "$OUT/ledger/admin-${role}-activate.err")"; continue; fi
-        # --title: the dashboard's PageTitle segment (gremion-ui routes/+page.svelte
-        # `<PageTitle title="Übersicht" />`, rendered "<segment> – <product>")
-        if out="$(session signin --app "https://${host}" --realm-url "$realm_url" --user "$addr" --title "$DASHBOARD_TITLE" \
-                --password-file "$(host_path "$OUT/secrets/admin-${role}-pw")" --totp-secret-in "$(host_path "$OUT/secrets/admin-${role}-totp")" \
-                --resolve "${host}=https://127.0.0.1:${port}" ${tls[@]+"${tls[@]}"} 2> "$OUT/ledger/admin-${role}-signin.err")"; then
-            printf '%s %s\n' "$(now)" "$(jq -c 'del(.trace)' <<< "$out")" | ledger admin-signin.log
-            ok "customer-admins: ${krole} signed in with password + TOTP through $(jq -r .authorize <<< "$out"); / answered 200 with the dashboard PageTitle"
-        else bad "customer-admins: ${krole} sign-in: $(tail -n1 "$OUT/ledger/admin-${role}-signin.err") ${out}"; fi
+        mailed_sign_in customer-admins "admin-${role}" "$krole" "$addr" "$title"
     done
+}
+
+# The person customer-kernel-token invited through the app goes the same way in.
+phase_customer_invited() {
+    need_pooled no-operator
+    [[ -n "$(scratch_stack)" ]] || die "customer-invited signs a person in: a scratch pooled stack only"
+    local dom host realm_url port title
+    local -a tls=()
+    mkdir -p "$OUT/secrets" "$OUT/ledger"; chmod 700 "$OUT/secrets" 2>/dev/null || true
+    title="$(dashboard_title)" || die "customer-invited: no title of the start page (gremion-ui/src/routes/+page.svelte, messages/de.json)"
+    dom="$(penv PLATFORM_DOMAIN)"; host="$(host_of "$X")"; realm_url="https://${host}/auth/realms/${X}"
+    port="$(penv EDGE_HTTPS_PORT)"; port="${port:-443}"
+    scratch_tls && tls=(--insecure yes)
+    mailed_sign_in customer-invited invited "the invited person" "$(admin_addr "$X" invited)" "$title"
 }
 
 # ── admins rehearsal (scratch; plain docker run) ───────────────────────────
@@ -1963,7 +1998,8 @@ phase_customer_kernel_token() {
     need_pooled no-operator # no gremion-tenant call: the signed-in person is the only actor
     [[ -n "$(scratch_stack)" ]] || die "customer-kernel-token signs a person in and writes: a scratch pooled stack only"
     mkdir -p "$OUT/secrets" "$OUT/ledger"; chmod 700 "$OUT/secrets" 2>/dev/null || true
-    local P="customer-kernel-token" id db host other_host realm_url port colour app kapi uid uid_it pw totp cui level out low tok ans
+    local P="customer-kernel-token" since; since="$(date -u +%FT%TZ)"
+    local id db host other_host realm_url port colour app kapi uid uid_it pw totp cui level out low tok ans
     local body unit app_unit self other row mid grant_body grants email
     id="$(customer_id "$X")" || id=""
     [[ -n "$id" ]] || { bad "${P}: no control row for ${X}"; return; }
@@ -2014,6 +2050,11 @@ phase_customer_kernel_token() {
     other="$(kt_person "$db" "$uid_it")" || other=""
     [[ -n "$body" && -n "$unit" && -n "$app_unit" && -n "$self" && -n "$other" ]] \
         || { bad "${P}: no committee, or no active person for one of the administrators (committee '${row}', persons '${self}' '${other}')"; return; }
+    grants="SELECT count(*) FROM idt.authz_grant WHERE subject_person_id = '${other}' AND role_key = 'body_admin' AND resource_id = '${unit}' AND state IN ('scheduled', 'active')"
+    # the writes below happen once: a second run would find the first one's grant and count it against the refused one
+    out="$(q "$db" "$grants")" || out=""
+    [[ -n "$out" ]] || { bad "${P}: the committee admin grants could not be read from ${X}'s database, so nothing is written"; return; }
+    [[ "$out" == 0 ]] || { bad "${P}: the grant this phase issues is already in ${X}'s database (${out} row(s)): once per customer, on a fresh stack"; return; }
     # nobody places or grants themselves, except as a non-voting helper
     ans="$(kt_call "$app" "$host" "$tok" POST "/api/v1/bodies/${body}/memberships" \
         "$(jq -cn --arg p "$self" --arg u "$unit" --arg d "$(date -u +%F)" '{personId: $p, orgUnitId: $u, participationKind: "non_voting_helper", voting: false, validFrom: $d}')")" || ans=""
@@ -2022,7 +2063,6 @@ phase_customer_kernel_token() {
     out="$(q "$db" "SELECT count(*) FROM idt.membership WHERE membership_id::text = '${mid}' AND person_id = '${self}' AND org_unit_id = '${unit}'")" || out=""
     kt_judge_rows "${P}: the membership" "$out" 1
     grant_body="$(jq -cn --arg b "$body" --arg p "$other" --arg u "$unit" '{bodyId: $b, subjectPersonId: $p, grantKind: "role", key: "body_admin", granterRole: "council_admin", resource: {kind: "org_unit", id: $u}}')"
-    grants="SELECT count(*) FROM idt.authz_grant WHERE subject_person_id = '${other}' AND role_key = 'body_admin' AND resource_id = '${unit}' AND state IN ('scheduled', 'active')"
     ans="$(kt_call "$app" "$host" "$low" POST /api/v1/authz/grants "$grant_body")" || ans=""
     kt_judge_answer "${P}: issueAuthzGrant without the level is the step-up refusal" "$ans" 401 insufficient-user-authentication
     out="$(q "$db" "$grants")" || out=""
@@ -2050,11 +2090,11 @@ phase_customer_kernel_token() {
     kt_judge_invite "${P}: POST /api/members/invite, signed in through the app" "$ans"
     out="$(q "$db" "SELECT count(*) FROM idt.membership m JOIN idt.person p ON p.person_id = m.person_id WHERE lower(p.email) = lower('${email}') AND m.org_unit_id = '${unit}'")" || out=""
     kt_judge_rows "${P}: the invited person's membership" "$out" 1
-    out="$(q "$db" "SELECT count(*) FROM idt.authz_grant g JOIN idt.person p ON p.person_id = g.subject_person_id WHERE lower(p.email) = lower('${email}') AND g.role_key = 'body_admin' AND g.resource_id = '${unit}'")" || out=""
+    out="$(q "$db" "SELECT count(*) FROM idt.authz_grant g JOIN idt.person p ON p.person_id = g.subject_person_id WHERE lower(p.email) = lower('${email}') AND g.role_key = 'body_admin' AND g.resource_id = '${unit}' AND g.state IN ('scheduled', 'active')")" || out=""
     kt_judge_rows "${P}: the invited person's committee admin right" "$out" 1
 
     # 6. the log of every request above
-    kt_judge_logs "${P}: kernel-api's log" "$(docker logs "$kapi" 2>&1)"
+    kt_judge_logs "${P}: kernel-api's log" "$(docker logs --since "$since" "$kapi" 2>&1)"
 }
 
 phase_customer_after() {
@@ -2092,6 +2132,7 @@ run_phase() {
         customer-structure-check) phase_customer_structure_check ;;
         customer-structure-rerun) phase_customer_structure_rerun ;;
         customer-kernel-token) phase_customer_kernel_token ;;
+        customer-invited) phase_customer_invited ;;
         customer-after) phase_customer_after ;;
         rehearsal-up) phase_rehearsal_up ;;
         rehearsal-run) phase_rehearsal_run ;;

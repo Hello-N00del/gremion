@@ -666,8 +666,10 @@ q() { case "$2" in
     *"idp_subject = "*11111111*) echo person-rat ;;
     *"idp_subject = "*22222222*) echo person-it ;;
     *"FROM idt.membership WHERE membership_id"*) [[ "$KT_BAD" == ca ]] && echo 0 || echo 1 ;;
+    *"idt.authz_grant g JOIN idt.person"*"g.state IN ("?scheduled?", "?active?")"*) [[ "$KT_BAD" == ca ]] && echo 0 || echo 1 ;;
+    *"idt.authz_grant g JOIN idt.person"*) echo 0 ;; # a revoked or expired right is not one the person has
     *"JOIN idt.person"*) [[ "$KT_BAD" == ca ]] && echo 0 || echo 1 ;;
-    *"FROM idt.authz_grant"*) if [[ -e "$PROOF_OUT/granted" ]]; then echo 1; else echo 0; fi ;;
+    *"FROM idt.authz_grant"*) [[ "${KT_GRANTS_UNREAD:-}" != 1 ]] || return 1; if [[ -e "$PROOF_OUT/granted" ]]; then echo 1; else echo 0; fi ;;
     *) echo "fake q: $2" >&2; return 1 ;; esac; }
 svc() { echo "cid-$2"; }
 kt() {
@@ -696,10 +698,11 @@ kt_call() { # <container> <host> <token file> <method> <path> [body]
     else echo "{\"status\":200}"; fi
 }'
 
-kernel_story() { # <KT_BAD>
+kernel_story() { # <KT_BAD> [again: the database keeps what the run before wrote]
     export KT_BAD="$1"
+    [[ "${2:-}" == again ]] || rm -f "${PROOF_OUT:?}/granted"
     mkdir -p "${BATS_TEST_TMPDIR}/root/runtime"; echo blue > "${BATS_TEST_TMPDIR}/root/runtime/active-colour"
-    rm -f "${PROOF_OUT:?}/granted" "${PROOF_OUT:?}/kt.log" "${PROOF_OUT:?}/calls.log" "${PROOF_OUT:?}/skc.log" "${PROOF_OUT:?}/docker.argv" "${PROOF_OUT:?}/docker.stdin"
+    rm -f "${PROOF_OUT:?}/kt.log" "${PROOF_OUT:?}/calls.log" "${PROOF_OUT:?}/skc.log" "${PROOF_OUT:?}/docker.argv" "${PROOF_OUT:?}/docker.stdin"
     local line='{"msg":"kernel-api: token refused"}'
     [[ "$1" != ca ]] || line='{"msg":"kernel-api: identity provider unavailable"}'
     # the fake docker keeps its arguments and, apart from them, what it was given on stdin
@@ -723,6 +726,8 @@ kernel_story() { # <KT_BAD>
     grep -q 'reset-password' "$PROOF_OUT/docker.argv"
     grep -qF "$pw" "$PROOF_OUT/docker.stdin"
     ! grep -qF "$pw" "$PROOF_OUT/docker.argv" "$PROOF_OUT/skc.log" || { echo "the password is on an argument" >&2; return 1; }
+    # the log is read from the start of the phase only, so an earlier run's lines judge nothing
+    grep -qE '^logs --since [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z cid-kernel-api$' "$PROOF_OUT/docker.argv"
     # the other customer's host got the first customer's good token
     grep -q '^cid-gremion-ui rat.proof-y.proof.example.org tok-loa2 GET ' "$PROOF_OUT/calls.log"
 }
@@ -771,11 +776,118 @@ kernel_story() { # <KT_BAD>
     [ ! -e "$PROOF_OUT/secrets/kt-bad" ]
 }
 
+@test "customer-kernel-token on a customer it has already run on says so and stops before its first write" {
+    cp_unit_setup "$SHA_A"
+    kernel_story ""
+    [[ "$output" == *"RED=0 CHECKS=16"* ]] || { echo "$output" >&2; return 1; }
+    kernel_story "" again
+    [ "$status" -eq 0 ] || { echo "$output" >&2; return 1; }
+    [[ "$output" == *"RED=1"* ]] || { echo "a second run passed: $output" >&2; return 1; }
+    grep -qF "FAIL customer-kernel-token: the grant this phase issues is already in proof-x's database (1 row(s)): once per customer, on a fresh stack" <<< "$output" || { echo "$output" >&2; return 1; }
+    [ "$(grep -c '^  FAIL ' <<< "$output")" -eq 1 ] || { echo "more than the one reason: $output" >&2; return 1; }
+    ! grep -q ' POST ' "$PROOF_OUT/calls.log" || { echo "a write went out" >&2; return 1; }
+    ! grep -q '^invite ' "$PROOF_OUT/kt.log" || { echo "an invitation went out" >&2; return 1; }
+    sed -n '/^#   customer-kernel-token /,/^#   customer-invited /p' "$PROOF" | grep -qF 'Once per customer'
+}
+
+@test "customer-kernel-token sends nothing when it cannot read whether it has run before" {
+    cp_unit_setup "$SHA_A"
+    export KT_GRANTS_UNREAD=1
+    kernel_story ""
+    [ "$status" -eq 0 ] || { echo "$output" >&2; return 1; }
+    [[ "$output" == *"RED=1"* ]] || { echo "$output" >&2; return 1; }
+    grep -qF "FAIL customer-kernel-token: the committee admin grants could not be read from proof-x's database" <<< "$output" || { echo "$output" >&2; return 1; }
+    [[ "$output" != *"once per customer"* ]] || { echo "an unread count is reported as an earlier run: $output" >&2; return 1; }
+    ! grep -q ' POST ' "$PROOF_OUT/calls.log" || { echo "a write went out" >&2; return 1; }
+    ! grep -q '^invite ' "$PROOF_OUT/kt.log" || { echo "an invitation went out" >&2; return 1; }
+}
+
 @test "customer-kernel-token is dispatched and documented, and refuses a host" {
     grep -q '^        customer-kernel-token) phase_customer_kernel_token ;;$' "$PROOF"
     grep -q '^#   customer-kernel-token ' "$PROOF"
     cp_unit_setup "$SHA_A"
     PROOF_GREMION_ROOT=/opt/gremion run_cp 'phase_customer_kernel_token; echo reached'
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"scratch"* && "$output" != *reached* ]]
+}
+
+@test "dashboard_title reads the key from the start page and its German text from the catalogue" {
+    cp_unit_setup "$SHA_A"
+    run_cp 'dashboard_title'
+    [ "$status" -eq 0 ] || { echo "$output" >&2; return 1; }
+    [ "$output" = "$(jq -r '."nav.dashboard"' < "$REPO_ROOT/gremion-ui/src/lib/i18n/messages/de.json" | tr -d '\r')" ]
+    # a page without a title, or a key without a text, is no title
+    local t="${BATS_TEST_TMPDIR}/tree"; mkdir -p "$t/gremion-ui/src/routes" "$t/gremion-ui/src/lib/i18n/messages"
+    echo '<h1>x</h1>' > "$t/gremion-ui/src/routes/+page.svelte"; echo '{"nav.other":"x"}' > "$t/gremion-ui/src/lib/i18n/messages/de.json"
+    run_cp "ROOT='$t'; dashboard_title"
+    [ "$status" -ne 0 ]
+    echo "<PageTitle title={\$t('nav.dashboard')} />" > "$t/gremion-ui/src/routes/+page.svelte"
+    run_cp "ROOT='$t'; dashboard_title"
+    [ "$status" -ne 0 ]
+}
+
+# mailed_story <step that fails, or ""> -- mailed_sign_in with a mailbox and a browser that stand in. SIGNIN_ANSWER is
+# what the sign-in reports; a plain sign-in at the app asks for the password alone
+mailed_story() {
+    [[ -n "${SIGNIN_ANSWER:-}" ]] || SIGNIN_ANSWER='{"path":"/","kinds":["password"],"authorize":"a"}'
+    export SIGNIN_ANSWER
+    run_cp 'host=h; dom=d.example.org; realm_url=https://h/auth/realms/x; port=443; tls=(); mkdir -p "$OUT/secrets" "$OUT/ledger"
+        imap_fetch() { echo "mail of $1" >> "$OUT/session.log"; [[ "'"$1"'" != mail ]] && echo mail > "$2"; }
+        session() { echo "$*" >> "$OUT/session.log"; [[ "$1" != "'"$1"'" ]] || { echo "refused" >&2; return 1; }
+            if [[ "$1" == signin ]]; then printf "%s\n" "$SIGNIN_ANSWER"; else echo "{\"kinds\":[]}"; fi; }
+        mailed_sign_in some-phase invited "the invited person" roles+x@d.example.org Titel; echo "RED=$RED CHECKS=$CHECKS"'
+}
+
+@test "mailed_sign_in goes mail, link, password and second factor, start page, and stops RED at the step that fails" {
+    cp_unit_setup "$SHA_A"
+    mailed_story ""
+    [[ "$output" == *"RED=0 CHECKS=3"* ]] || { echo "$output" >&2; return 1; }
+    grep -q -- '--title Titel' "$PROOF_OUT/session.log"
+    grep -qxF 'mail of roles+x@d.example.org' "$PROOF_OUT/session.log"
+    # the mail is judged against the customer's own sender, and the sign-in is that person's
+    grep -q -F -- '--from kc-proof_x@d.example.org ' <(grep '^mail-link ' "$PROOF_OUT/session.log")
+    grep -q -F -- '--user roles+x@d.example.org ' <(grep '^signin ' "$PROOF_OUT/session.log")
+    local pw; pw="$(cat "$PROOF_OUT/secrets/invited-pw")"
+    [ -n "$pw" ]
+    ! grep -qF "$pw" "$PROOF_OUT/session.log" || { echo "the password is on an argument" >&2; return 1; }
+    local step checks
+    for step in mail:1 mail-link:1 activate:2 signin:3; do
+        checks="${step#*:}"
+        mailed_story "${step%:*}"
+        [[ "$output" == *"FAIL some-phase: "* && "$output" == *"RED=1 CHECKS=${checks}"* ]] || { echo "${step}: $output" >&2; return 1; }
+    done
+}
+
+@test "mailed_sign_in is ok only for a sign-in with the password that ends on /, and names the steps it was asked for" {
+    cp_unit_setup "$SHA_A"
+    local kinds asked answer
+    while IFS='|' read -r kinds asked; do
+        export SIGNIN_ANSWER="{\"path\":\"/\",\"kinds\":${kinds},\"authorize\":\"a\"}"
+        mailed_story ""
+        [[ "$output" == *"RED=0 CHECKS=3"* && "$output" == *"the invited person signed in through a, asked for ${asked}; / answered 200"* ]] || { echo "${kinds}: $output" >&2; return 1; }
+    done <<'EOF'
+["password"]|password
+["password","otp"]|password, otp
+EOF
+    for answer in '{"path":"/elsewhere","kinds":["password"],"authorize":"a"}' '{"path":"/","kinds":[],"authorize":"a"}' 'no answer'; do
+        export SIGNIN_ANSWER="$answer"
+        mailed_story ""
+        [[ "$output" == *"FAIL some-phase: the invited person sign-in"* && "$output" == *"RED=1 CHECKS=3"* ]] || { echo "${answer}: $output" >&2; return 1; }
+    done
+}
+
+@test "customer-invited follows the mail of the person customer-kernel-token invited" {
+    cp_unit_setup "$SHA_A"
+    run_cp 'mailed_sign_in() { echo "ARGS=$1|$2|$4|$5"; }; phase_customer_invited'
+    [ "$status" -eq 0 ] || { echo "$output" >&2; return 1; }
+    [[ "$output" == *"ARGS=customer-invited|invited|roles+proof-x-invited@proof.example.org|"?* ]] || { echo "$output" >&2; return 1; }
+}
+
+@test "customer-invited is wired into the dispatch and the header, and refuses anything but a scratch stack" {
+    grep -q '^        customer-invited) phase_customer_invited ;;$' "$PROOF"
+    grep -q '^#   customer-invited ' "$PROOF"
+    cp_unit_setup "$SHA_A"
+    PROOF_GREMION_ROOT=/opt/gremion run_cp 'phase_customer_invited; echo reached'
     [ "$status" -eq 2 ]
     [[ "$output" == *"scratch"* && "$output" != *reached* ]]
 }

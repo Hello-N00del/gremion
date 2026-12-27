@@ -2,6 +2,7 @@ import { getTenant } from '$lib/server/tenant/context'
 import { serviceEnv } from '$lib/server/env/service-env'
 import { resolveSecret } from '$lib/server/tenant/secrets'
 import { parseFiles } from './files/file-events'
+import { __resetBotRateLimitForTests, forgetBotRateLimit, liftBotRateLimit } from './bot-rate-limit'
 
 interface SynapseErrorBody {
   errcode?: string
@@ -284,10 +285,16 @@ class SynapseAdminClient {
   // Kicks userId from roomId.
   // POST /_matrix/client/v3/rooms/{roomId}/kick  as admin bot
   async kickFromRoom(roomId: string, userId: string, reason = ''): Promise<void> {
-    await this.apiRequest('POST', `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/kick`, {
-      user_id: userId,
-      reason
-    })
+    await liftBotRateLimit(this.baseUrl, this.adminToken)
+    try {
+      await this.apiRequest('POST', `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/kick`, {
+        user_id: userId,
+        reason
+      })
+    } catch (err) {
+      if (err instanceof SynapseError && err.status === 429) forgetBotRateLimit(this.baseUrl, this.adminToken)
+      throw err
+    }
   }
 
   /** The media id of an address of a file of this server; null for every other address. */
@@ -539,6 +546,7 @@ export function evictSynapseAdmin(tenantId: string): void {
 /** Test-only: clear the per-tenant admin-client registry. */
 export function __resetSynapseAdminForTests(): void {
   _adminByTenant.clear()
+  __resetBotRateLimitForTests()
 }
 
 export const synapseAdmin = new Proxy({} as SynapseAdminClient, {
