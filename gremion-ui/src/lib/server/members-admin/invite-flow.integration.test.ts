@@ -242,7 +242,7 @@ describe('a new address', () => {
     expect(dir.created).toHaveLength(1)
     const sub = dir.created[0]!.id
     expect(dir.created[0]).toMatchObject({ email: 'ada.example@example.org', locale: 'de', requiredActions: ['UPDATE_PASSWORD'] })
-    expect(dir.mails).toEqual([{ userId: sub, actions: ['UPDATE_PASSWORD'], opts: { lifespanSeconds: 259200, clientId: 'gremion-ui', redirectUri: `https://${TENANT_HOST}/` } }])
+    expect(dir.mails).toEqual([{ userId: sub, actions: ['UPDATE_PASSWORD'], opts: { lifespanSeconds: 259200, clientId: 'gremion-ui' } }])
     expect(await memberships(sub)).toMatchObject([{ unit: u1.appUnitId, kind: 'initiative_member', voting: true, live: true }])
     expect(realmRolesOf(sub)).toEqual(['member'])
     const [row] = await rows()

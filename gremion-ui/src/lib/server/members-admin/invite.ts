@@ -54,8 +54,6 @@ import { KernelWriteError, resolveKernelWritesConfig, type KernelWrites, type Pa
 import { displayNameOf } from '$lib/server/roster/mapping'
 import { ProjectionError } from '$lib/server/roster/realm-projection'
 import { rosterWrite, RosterPortError } from '$lib/server/roster/write-fence'
-import { getTenantOrNull } from '$lib/server/tenant/context'
-import { normaliseHost } from '$lib/server/tenant/host'
 import { ACT_RIGHTS } from './act-rights'
 import { audit, customerScopeId } from './audit'
 import type { Warning } from './errors'
@@ -209,13 +207,6 @@ function fenced<T>(write: (kw: KernelWrites) => Promise<T>): Promise<T> {
     },
     kernel: (kw) => write(kw),
   })
-}
-
-/** Where the mail lands: the customer's own host, never anything a request says. */
-function redirectUri(): string {
-  const host = normaliseHost(getTenantOrNull()?.primaryHost ?? null)
-  if (host === null) throw new InviteRefusal('no_tenant_host', 503)
-  return `https://${host}/`
 }
 
 // ---- A. the choices, checked before anything ---------------------------------------------------------------------------------
@@ -549,7 +540,7 @@ async function applyChoices(actor: InviteActor, c: Checked, target: Target, row:
 // ---- E. the mail --------------------------------------------------------------------------------------------------------------
 
 /** Sends the one mail of this intended send. `asked`: a resend, which sends although an earlier mail may have gone. */
-async function sendMail(kc: InviteKc, row: InviteRow, actions: string[], uri: string, asked: boolean): Promise<{ state: StepState; code: string | null; linkEndsAt?: string }> {
+async function sendMail(kc: InviteKc, row: InviteRow, actions: string[], asked: boolean): Promise<{ state: StepState; code: string | null; linkEndsAt?: string }> {
   const lost = { state: 'skipped', code: 'invite_in_progress' } as const
   const current = await inviteById(row.id)
   if (current === null || current.claim !== row.claim) return lost
@@ -563,10 +554,12 @@ async function sendMail(kc: InviteKc, row: InviteRow, actions: string[], uri: st
   placed.linkMayEndAt = ends
   if (!(await savePlaced(row, placed))) return lost
   try {
-    await kc.executeActionsEmail(row.kcUserId, actions, { lifespanSeconds: INVITE_LIFESPAN_SECONDS, clientId: 'gremion-ui', redirectUri: uri })
+    // No return address: the realm accepts only the sign-in callback, exactly, and answers any other with 400, so that no mail goes. The client is
+    // named because the last page would otherwise belong to Keycloak's own account client.
+    await kc.executeActionsEmail(row.kcUserId, actions, { lifespanSeconds: INVITE_LIFESPAN_SECONDS, clientId: 'gremion-ui' })
   } catch (err) {
     // an answer that says no: nothing went. Anything else (a time-out, a lost answer) may have sent it
-    const refused = err instanceof KcAdminError || (err instanceof KcInviteError && err.code === 'redirect_uri_invalid')
+    const refused = err instanceof KcAdminError
     if (refused) {
       delete placed.mail
       // this mail did not go; what an earlier one may have sent stays noted
@@ -586,9 +579,9 @@ async function sendMail(kc: InviteKc, row: InviteRow, actions: string[], uri: st
 }
 
 /** Ends a run on an invitation row: mail when everything is in place, the row's state, one audit entry, the answer. */
-async function finish(actor: InviteActor, c: Checked, run: Run, row: InviteRow, kc: InviteKc, uri: string, done: 'created' | 'resent'): Promise<InviteResult> {
+async function finish(actor: InviteActor, c: Checked, run: Run, row: InviteRow, kc: InviteKc, done: 'created' | 'resent'): Promise<InviteResult> {
   if (run.code === null) {
-    const mail = await sendMail(kc, row, requiredActions(c), uri, done === 'resent')
+    const mail = await sendMail(kc, row, requiredActions(c), done === 'resent')
     run.steps.mail = mail.state
     run.code = mail.code
     run.linkEndsAt = mail.linkEndsAt
@@ -699,7 +692,6 @@ export async function inviteMember(actor: InviteActor, raw: Record<string, unkno
     for (const p of people.filter((x) => x.subject === null)) needed ||= await holdsPrivileged(p.personId)
     if (needed) throw new InviteStepUp()
   }
-  const uri = redirectUri()
   resolveKernelWritesConfig() // a kernel that cannot be called is told before an account is made
 
   // ---- B. the account
@@ -723,15 +715,15 @@ export async function inviteMember(actor: InviteActor, raw: Record<string, unkno
       if (row === null) throw new InviteRefusal('invite_in_progress', 409)
       const run = await applyChoices(actor, c, { subject: created, displayName: `${firstName} ${lastName}`.slice(0, 200), email }, row, false)
       run.steps.account = 'ok'
-      return finish(actor, c, run, row, kc, uri, 'created')
+      return finish(actor, c, run, row, kc, 'created')
     }
   }
 
-  return inviteExisting(actor, c, found!, email, people, kc, uri)
+  return inviteExisting(actor, c, found!, email, people, kc)
 }
 
 /** The address has an account already. */
-async function inviteExisting(actor: InviteActor, c: Checked, found: KcUser, email: string, people: PersonRef[], kc: InviteKc, uri: string): Promise<InviteResult> {
+async function inviteExisting(actor: InviteActor, c: Checked, found: KcUser, email: string, people: PersonRef[], kc: InviteKc): Promise<InviteResult> {
   if (found.id === actor.id) await refuseSelfInvite(actor, c.unit)
   const person = await personBySubject(found.id)
   if (person !== null && (person.state === 'disabled' || person.state === 'erased')) throw new InviteRefusal('account_disabled', 409)
@@ -776,7 +768,7 @@ async function inviteExisting(actor: InviteActor, c: Checked, found: KcUser, ema
   }
   if (row === null) throw new InviteRefusal('invite_in_progress', 409)
   const run = await applyChoices(actor, c, target, row, true)
-  return finish(actor, c, run, row, kc, uri, 'created')
+  return finish(actor, c, run, row, kc, 'created')
 }
 
 // ---- resend -------------------------------------------------------------------------------------------------------------------
@@ -801,7 +793,6 @@ export async function resendInvite(actor: InviteActor, inviteId: string, site: s
   if (person !== null && (person.state === 'disabled' || person.state === 'erased')) throw new InviteRefusal('account_disabled', 409)
   const c = await checkChoices(actor, row, person === null ? [] : [person.personId], site, true)
   if (c.needsFresh && !freshLogin(actor)) throw new InviteStepUp()
-  const uri = redirectUri()
   resolveKernelWritesConfig()
 
   const kc = inviteDeps.kc()
@@ -828,7 +819,7 @@ export async function resendInvite(actor: InviteActor, inviteId: string, site: s
   const claimed = await claimResend(row.id, row.resendCount)
   if (claimed === null) throw new InviteRefusal('invite_in_progress', 409)
   const run = await applyChoices(actor, c, { subject: row.kcUserId, displayName: displayNameOf(account), email: normalizeEmail(account.email) }, claimed, true)
-  return finish(actor, c, run, claimed, kc, uri, 'resent')
+  return finish(actor, c, run, claimed, kc, 'resent')
 }
 
 // ---- revoke -------------------------------------------------------------------------------------------------------------------
