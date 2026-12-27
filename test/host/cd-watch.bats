@@ -135,7 +135,9 @@ EOF
 #   pub.readyz pub.login   the public probe (the request carries --resolve)
 #   <file>.advance         that call takes N seconds of the fake clock (a hung probe)
 #   old.readyz             the loopback route, the old colour
+#   pub.signin             the authorization page of the sign-in service (carries --resolve)
 #   traefik.<name>         the JSON of a service, traefik.down: the API does not answer
+#   traefik.routers        the router list
 shim_curl() {
     shim curl "$(cat <<'EOF'
 (IFS='|'; a="$*"; printf '%s\n' "${a//$'\n'/ }" >> "$DK/curl.log")
@@ -175,6 +177,10 @@ case "$url" in
   *127.0.0.1*/readyz) reply "$DK/old.readyz" ;;
   */readyz) [ "$res" = 1 ] && reply "$DK/pub.readyz" || exit 7 ;;
   */auth/login) [ "$res" = 1 ] && reply "$DK/pub.login" || exit 7 ;;
+  */protocol/openid-connect/auth\?*) [ "$res" = 1 ] && reply "$DK/pub.signin" || exit 7 ;;
+  */api/http/routers\?*)
+    [ -f "$DK/traefik.down" ] && { echo "curl: (7) Failed to connect" >&2; exit 7; }
+    cat "$DK/traefik.routers" 2>/dev/null || exit 22 ;;
   *) exit 7 ;;
 esac
 exit 0
@@ -392,6 +398,67 @@ BAD='.public.ok = false | .public.readyz = "503"'
     [ "$status" -eq 0 ]
     grep -q -- '--resolve|app.example.org:8443:\[2001:db8::10\]' "${DK}/curl.log"
     grep -q 'https://app.example.org:8443/readyz' "${DK}/curl.log"
+}
+
+# ============================================================= the look at the sign-in page
+
+# signin_world -- the probe host is the sign-in host of the customer "acme"; the page is good.
+signin_world() {
+    world_good
+    cat > "${DK}/traefik.routers" <<'EOF'
+[{"name":"tenant-acme@file","rule":"Host(`app.example.org`)"},
+ {"name":"tenant-acme.kc@file","rule":"Host(`app.example.org`) && (Path(`/auth/realms/acme`) || PathPrefix(`/auth/realms/acme/`))"},
+ {"name":"tenant-other-1.kc@file","rule":"Host(`other.example.org`) && PathPrefix(`/auth/realms/other-1/`)"}]
+EOF
+    printf '200|<html><form id="kc-form-login" action="x"></form></html>' > "${DK}/pub.signin"
+}
+
+@test "signin: the authorization page of the probe host's realm is asked for through the edge, certificate verified" {
+    signin_world
+    run --separate-stderr wl 'cd_watch_signin'
+    [ "$status" -eq 0 ]
+    [ "$output" = ok ]
+    grep -q -- '--resolve|app.example.org:443:' "${DK}/curl.log"
+    grep -qF 'https://app.example.org/auth/realms/acme/protocol/openid-connect/auth?client_id=gremion-ui&redirect_uri=https%3A%2F%2Fapp.example.org%2Fauth%2Fcallback%2Fkeycloak&response_type=code&scope=openid&' "${DK}/curl.log"
+    grep -q 'code_challenge_method=S256' "${DK}/curl.log"
+    run grep -cE -- '(^|\|)(-k|--insecure)(\||$)' "${DK}/curl.log"
+    [ "$output" = 0 ]
+    run grep -cv -- '--max-time' "${DK}/curl.log"
+    [ "$output" = 0 ]
+}
+
+@test "signin: anything but 200 with a form is bad and names its class only" {
+    signin_world
+    local pair
+    for pair in '500|<form></form>=http_500' '302|=http_302' '200|<html>no page here</html>=no_form' 'TIMEOUT=no_answer'; do
+        printf '%s' "${pair%=*}" > "${DK}/pub.signin"
+        run --separate-stderr wl 'cd_watch_signin'
+        [ "$status" -eq 1 ]
+        [ "$output" = "${pair##*=}" ]
+        [[ "$stderr" != *example.org* ]]
+    done
+}
+
+@test "signin: without a probe host, an answering edge API or a realm router for the host there is no look" {
+    signin_world
+    : > "${DK}/traefik.down"
+    run --separate-stderr wl 'cd_watch_signin'
+    [ "$status" -eq 2 ]
+    [ "$output" = not_looked ]
+    rm "${DK}/traefik.down"
+    printf '[{"name":"tenant-other.kc@file","rule":"Host(`other.example.org`)"}]' > "${DK}/traefik.routers"
+    run --separate-stderr wl 'cd_watch_signin'
+    [ "$status" -eq 2 ]
+    [ "$output" = not_looked ]
+    run grep -c 'openid-connect' "${DK}/curl.log"
+    [ "$output" = 0 ]
+    grep -v '^CD_PROBE_HOST=' "${GREMION_ROOT}/etc/cd.env" > "${GREMION_ROOT}/etc/cd.env.new"
+    mv "${GREMION_ROOT}/etc/cd.env.new" "${GREMION_ROOT}/etc/cd.env"
+    rm "${DK}/curl.log"
+    run --separate-stderr wl 'cd_watch_signin'
+    [ "$status" -eq 2 ]
+    [ "$output" = not_looked ]
+    [ ! -e "${DK}/curl.log" ]
 }
 
 # ============================================================= the access log counter

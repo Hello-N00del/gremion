@@ -83,7 +83,7 @@ case "$url" in
   */api/tcp/routers|*/api/tcp/routers\?*)           cat "$FAKE_HTTP/api-tcp-routers.json"; exit 0 ;;
   */api/udp/routers|*/api/udp/routers\?*)           cat "$FAKE_HTTP/api-udp-routers.json"; exit 0 ;;
 esac
-s="$(printf "%s" "$url" | tr -c "A-Za-z0-9" "-")"
+s="$(printf "%s" "${url%%\?*}" | tr -c "A-Za-z0-9" "-")"
 [ "$forged" = 1 ] && s="${s}-forged"
 # F1-FIX-09 (K6#0): a real curl that cannot connect prints the -w code 000 AND
 # exits non-zero (7). The shim used to print 000 and exit 0, which is the one
@@ -105,6 +105,8 @@ fi
 if [ "$want_code" = 1 ]; then
   if [ -n "$outfile" ] && [ -f "$FAKE_HTTP/probe-$s.body" ]; then
     cat "$FAKE_HTTP/probe-$s.body" > "$outfile" 2>/dev/null || true
+  elif [ -z "$outfile" ] && [ -f "$FAKE_HTTP/probe-$s.body" ]; then
+    cat "$FAKE_HTTP/probe-$s.body"; printf "\n"
   fi
   cat "$FAKE_HTTP/probe-$s.code" 2>/dev/null || { printf "000"; exit 7; }
 else
@@ -241,6 +243,9 @@ api_edit() {
     mv "${f}.new" "$f"
 }
 
+SIGNIN_FORM='<html><form id="kc-form-login" action="x"></form></html>'
+signin_page() { printf 'https://%s:8443/auth/realms/%s/protocol/openid-connect/auth' "$1" "$2"; }   # <host> <realm>
+
 # The green baseline every test perturbs: two tenant routers on app@file, two
 # state-bound routers, the internaltest router and acme-http@internal, valid
 # certificates, pinned responses that DIFFER per host, an ACME 404 and two
@@ -310,6 +315,9 @@ EOF
         fake_http "https://${h}:8443/whoami" 200 "colour=blue xfh=${h}" forged
         fake_http "http://${h}:8090/.well-known/acme-challenge/probe" 404 ""
     done
+    # the sign-in pages: asked for only once a realm router of the customer is loaded
+    fake_http "$(signin_page tenant-a.example.org a)" 200 "$SIGNIN_FORM"
+    fake_http "$(signin_page tenant-b.example.org b)" 200 "$SIGNIN_FORM"
     fake_container c1 gremion-ui-blue "gremion-ui-blue gremion-public-blue" running healthy 0
     fake_container c2 keycloak        "keycloak"                            running healthy 0 10.90.250.4
     fake_traefik
@@ -3122,4 +3130,99 @@ foreign_claims() {
     run "$VERIFY" --hosts "$HOSTS"
     [ "$status" -eq 0 ]
     [[ "$output" == *"foreign docker router gremion-site@docker"* ]]
+}
+
+# -- the sign-in page of every realm ------------------------------------------------------------
+
+# customer_realm <slug> <host> -- the customer's realm router, as the edge has loaded it
+customer_realm() {
+    api_edit routers ". + [{\"name\":\"tenant-$1.kc@file\",\"status\":\"enabled\",\"entryPoints\":[\"websecure\"],
+        \"rule\":\"Host(\`$2\`) && PathPrefix(\`/auth/realms/$1/\`)\",\"service\":\"keycloak@docker\",\"tls\":{\"certResolver\":\"le-http\"},
+        \"middlewares\":[\"edge-hostpin-$1@file\",\"edge-hsts-custom@docker\",\"edge-ratelimit-app@docker\"]}]"
+}
+
+# ops_realm -- the router of the operators' realm on the platform domain, and a good page
+ops_realm() {
+    api_edit routers '. + [{"name":"keycloak-ops@docker","status":"enabled","entryPoints":["websecure"],
+        "rule":"Host(`example.org`) && PathPrefix(`/auth/realms/platform/`)","service":"keycloak@docker",
+        "tls":{"certResolver":"le-http"},
+        "middlewares":["edge-hostpin-apex@docker","edge-hsts-platform@docker","edge-ratelimit-app@docker"]}]'
+    api_edit middlewares '. + [{"name":"edge-hostpin-apex@docker","provider":"docker","type":"headers",
+            "headers":{"customRequestHeaders":{"X-Forwarded-Host":"example.org"}}},
+        {"name":"edge-hsts-platform@docker","provider":"docker","type":"headers","headers":{"stsSeconds":31536000}}]'
+    jq '. + {"traefik.http.middlewares.edge-hostpin-apex.headers.customrequestheaders.x-forwarded-host":"example.org"}' \
+        "${FAKE_DOCKER}/c9.labels" > "${FAKE_DOCKER}/c9.labels.new"
+    mv "${FAKE_DOCKER}/c9.labels.new" "${FAKE_DOCKER}/c9.labels"
+    fake_http "$(signin_page example.org platform)" 200 "$SIGNIN_FORM"
+}
+
+@test "sign-in: every customer's realm page and the operators' are asked for through the edge" {
+    customer_realm a tenant-a.example.org
+    customer_realm b tenant-b.example.org
+    ops_realm
+    run "$VERIFY" --hosts "$HOSTS"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"https://tenant-a.example.org: the customer's sign-in page answers with a form"* ]]
+    [[ "$output" == *"https://tenant-b.example.org: the customer's sign-in page answers with a form"* ]]
+    [[ "$output" == *"the operators' sign-in page answers with a form"* ]]
+    assert_recorded curl "--resolve tenant-a.example.org:8443:127.0.0.1"
+    # (the -w argument holds a newline, so the address is on the log line after the call's first)
+    grep -qF "client_id=gremion-ui&redirect_uri=https%3A%2F%2Ftenant-a.example.org%2Fauth%2Fcallback%2Fkeycloak&" "$SHIM_LOG"
+    grep -qF "client_id=account-console&redirect_uri=https%3A%2F%2Fexample.org%3A8443%2Fauth%2Frealms%2Fplatform%2Faccount%2F&" "$SHIM_LOG"
+}
+
+@test "sign-in: a 500, a 200 without a form and no answer are failures that name their class" {
+    customer_realm a tenant-a.example.org
+    customer_realm b tenant-b.example.org
+    local url; url="$(signin_page tenant-b.example.org b)"
+    fake_http "$url" 500 "<form></form>"
+    run "$VERIFY" --hosts "$HOSTS"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"https://tenant-b.example.org: the customer's sign-in page is wrong (http_500)"* ]]
+    [[ "$output" == *"https://tenant-a.example.org: the customer's sign-in page answers with a form"* ]]
+    run jq -r '.failures[]' "${GREMION_ROOT}/runtime/last-verify.json"
+    [[ "$output" == *"sign-in page is wrong (http_500)"* ]]
+    fake_http "$url" 200 "<html>nothing here</html>"
+    run "$VERIFY" --hosts "$HOSTS"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"sign-in page is wrong (no_form)"* ]]
+    fake_http_unreachable "$url"
+    run "$VERIFY" --hosts "$HOSTS"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"sign-in page is wrong (no_answer)"* ]]
+}
+
+@test "sign-in: the operators' page is judged; a realm that is not there yet and a disabled realm are not checked" {
+    ops_realm
+    fake_http "$(signin_page example.org platform)" 500 ""
+    run "$VERIFY" --hosts "$HOSTS"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"the operators' sign-in page is wrong (http_500)"* ]]
+    fake_http "$(signin_page example.org platform)" 404 ""
+    customer_realm a tenant-a.example.org
+    fake_http "$(signin_page tenant-a.example.org a)" 403 ""
+    run "$VERIFY" --hosts "$HOSTS"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"NOT CHECKED"*"operators' realm is not there (404)"* ]]
+    [[ "$output" == *"NOT CHECKED"*"tenant-a.example.org"*"(403)"* ]]
+    run jq -r '.notChecked | length' "${GREMION_ROOT}/runtime/last-verify.json"
+    [ "$output" = 2 ]
+}
+
+@test "sign-in: a host without a customer is not a failure" {
+    ops_realm
+    run "$VERIFY" --hosts "$HOSTS"
+    [ "$status" -eq 0 ]
+    [[ "$output" != *"the customer's sign-in page"* ]]
+    [[ "$output" == *"the operators' sign-in page answers with a form"* ]]
+    run grep -c 'openid-connect' "$SHIM_LOG"
+    [ "$output" = 1 ]
+}
+
+@test "sign-in: a run for a release reports a wrong page and does not count it" {
+    customer_realm a tenant-a.example.org
+    fake_http "$(signin_page tenant-a.example.org a)" 500 ""
+    GREMION_VERIFY_SIGNIN=report run "$VERIFY" --hosts "$HOSTS"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"the customer's sign-in page is wrong (http_500), reported only in a release run"* ]]
 }

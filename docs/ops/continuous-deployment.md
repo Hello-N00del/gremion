@@ -101,7 +101,7 @@ release is in, and whether it started, finished or failed, is in `status`.
 | `snapshot` | checks the lock span against the backup and purge timers, takes the host lock, takes the dump set |
 | `migrate` | runs the two kernel one-shots, then the module step, then the leaf step |
 | `start` | starts the target colour with its worker gate `off` and waits until every container is healthy |
-| `gates` | the readiness gate (public and internal `/readyz`, image identity, the routing test), the isolation evidence (the `gremion-isolation` of the release tree being judged, not an installed one: it sources the release's own libraries, which the install does not copy) and verify |
+| `gates` | the readiness gate (public and internal `/readyz`, image identity, the routing test), the isolation evidence (the `gremion-isolation` of the release tree being judged, not an installed one: it sources the release's own libraries, which the install does not copy) and verify (a wrong sign-in page is reported there and not counted) |
 | `switch` | records `switch_started`, switches traffic from the new tree, and confirms the router graph for all services |
 | `watch` | the watch window of `CD_WATCH_MINUTES` of observed time |
 | `commit` | the commit point and the steps around it (see below) |
@@ -195,7 +195,42 @@ When the watch window has ended clean, the commit steps run under the host lock,
 
 Steps 6 to 8 retry every minute; if one is given up, the hold is `failure` with a reason
 `post_commit_<n>` and the release stays committed. Then the driver prunes old images and release
-trees, lets go of the host lock, and runs the reconcile stage under the cd lock.
+trees ([what the clean-up keeps](#what-the-clean-up-keeps)), lets go of the host lock, and runs the
+reconcile stage under the cd lock.
+
+#### What the clean-up keeps
+
+The clean-up keeps the folder a running service was started from. It removes a release tree only
+when it is none of the live, previous and in-flight release, not the one `current` names, and no
+container holds it:
+
+- a running container, for every mount source. Docker records a source as it was written. One
+  written through `current` (a service started with `cd <root>/current && docker compose up`), or
+  through another link, names today's tree, so the tree the container really holds is read from
+  the kernel, in `/proc/<pid>/mountinfo` of the container's process. **With no answer** (the file
+  cannot be read, the container has no process, no line for the mount point that names a folder of
+  `releases/`) for a source written through `<root>/current`, or through any link that leads into
+  `releases/`, no release tree is removed in that run: the history line `prune_done` carries
+  `trees_unknown=1` and the program says so on standard error. Images, the build cache and logs
+  are cleaned as usual;
+- a stopped container of the state project or of a colour that has a restart policy, because
+  `docker start` or `docker restart` mounts the same paths again. A one-shot that ran (restart
+  `"no"`) holds nothing back.
+
+**The sign-in page.** Before and after the clean-up the program asks, through the edge, for the
+authorization page of the realm of the probe host: 200 with a form. When the page was good before
+and is not good after, it asks once more after a short wait, and that answer counts. The probe
+host has to be the customer's sign-in host, the host of its realm router.
+
+| history event | means |
+|---|---|
+| `signin_broken_by_cleanup` | good before, not good after: `data/cd/ALERT` is written, so `status` shows it, the watchdog mails it, and no release starts on the relay transport until the file is removed. The release stays committed: there is no rollback. Restart the state service that serves sign-in (`docker compose up -d --force-recreate --no-deps keycloak` on the state project), run `gremion-verify`, then remove `data/cd/ALERT` |
+| `signin_bad_before_cleanup` | it was not good before the clean-up either |
+| `signin_not_looked` | there was no look to compare with: no probe host, no answer of the edge's API, or no realm router for the probe host |
+
+`class` names what is wrong: `http_<status>`, `no_form`, `no_answer` or `not_looked`. No history
+line, mail or ALERT names a host or a realm. The watch window does not judge this page: a release
+that repairs a page that was already wrong must not be rolled back by it.
 
 From the write in step 5 on, no failure, crash, kill, retry or resume calls a rollback. That is
 the line the whole design keeps.
@@ -926,8 +961,10 @@ What the absence of a signal means:
   the first thing to look at, because every other signal depends on the same mail path.
 - **The off-host ping** (`CD_PING_URL`) is called once at the end of each successful tick. Point it at a
   service that alerts when pings stop: that is the only signal that does not need this host's mail path.
-- **`data/cd/ALERT`** is written by a fatal exit or by a mail path that cannot send, together with a
-  line to the system journal. While it exists a release on the relay transport does not start.
+- **`data/cd/ALERT`** is written by a fatal exit, by a mail path that cannot send, or by the
+  clean-up after a release when the sign-in page answered before it and not after it
+  ([what the clean-up keeps](#what-the-clean-up-keeps)), together with a line to the system
+  journal. While it exists a release on the relay transport does not start.
   `status` shows it.
 - **A silent timer** shows in `systemctl list-timers` and in `status` ("next timer"). A silent timer
   and a healthy-looking `status` is the case the ping is for.
@@ -1069,7 +1106,7 @@ service by hand (`docker compose up -d --force-recreate --no-deps <service>` on 
 `state_scope` event before the `up` (scope, services, reason, per-service cause) and the same fields on
 `state_applied`; `gremion-cd status` prints the last one as `state apply (last)` and says `NOT
 finished` when the apply began and did not end. A service that stays keeps mounting the release tree it
-was started from, and the prune keeps a tree that a running container mounts from.
+was started from, and [the clean-up keeps](#what-the-clean-up-keeps) that folder.
 
 ## Hand procedures
 
