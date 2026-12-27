@@ -28,7 +28,7 @@
 # Build context: the repository root.
 #   docker build -f services/kernel-api/Dockerfile -t ghcr.io/hello-n00del/gremion-kernel-api:<tag> .
 
-FROM node:26.14.0-alpine@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb AS builder
+FROM node:26.15.1-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS builder
 WORKDIR /repo
 
 # node:26-alpine bundles no corepack (dropped from core in Node 25+); the pnpm
@@ -92,7 +92,7 @@ RUN mkdir -p /registry/modules \
  && for f in modules/*/module.json; do d="$(dirname "$f")"; mkdir -p "/registry/$d"; cp "$f" "/registry/$f"; done
 
 # ---- runtime ----
-FROM node:26.14.0-alpine@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb AS runner
+FROM node:26.15.1-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS runner
 RUN apk add --no-cache postgresql18-client
 WORKDIR /app
 ENV NODE_ENV=production \
