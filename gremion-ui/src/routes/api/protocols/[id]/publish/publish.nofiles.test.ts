@@ -24,6 +24,7 @@ vi.mock('$lib/server/protocols/protocol-db', () => ({
 vi.mock('$lib/server/documents/collabora-convert', () => ({
   convertOdtToHtml: h.convert, convertOdtToPdf: h.convertPdf,
 }))
+vi.mock('$lib/server/protocols/protocol-internal-db', () => ({ internalPartDigest: async () => null }))
 vi.mock('$lib/server/db', () => ({
   getDb: () => ({ begin: async (cb: (tx: unknown) => unknown) => { const r = await cb({ __tx: true }); h.afterTx(); return r } }),
 }))

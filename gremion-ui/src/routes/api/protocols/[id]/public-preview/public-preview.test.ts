@@ -12,7 +12,7 @@ vi.mock('$lib/server/config', async (orig) => ({
 const h = vi.hoisted(() => ({
   isAdmin: vi.fn(), getProtocol: vi.fn(), listResolutions: vi.fn(), isVotingMember: vi.fn(), getOrgUnit: vi.fn(),
   updateProtocol: vi.fn(), setStatus: vi.fn(), assignGlobalNrs: vi.fn(), recordAdoptions: vi.fn(),
-  convert: vi.fn(), convertPdf: vi.fn(),
+  convert: vi.fn(), convertPdf: vi.fn(), isMemberOf: vi.fn(), internal: vi.fn(), internalDigest: vi.fn(),
   port: {
     downloadDraft: vi.fn(), publishFile: vi.fn(), uploadPublishedPdf: vi.fn(), restoreDraftFile: vi.fn(),
     createDraftFile: vi.fn(), deleteDraftFile: vi.fn(),
@@ -23,7 +23,8 @@ vi.mock('$lib/server/protocols/protocol-db', () => ({
   updateProtocol: h.updateProtocol, setProtocolStatus: h.setStatus, assignGlobalNrs: h.assignGlobalNrs,
   recordResolutionAdoptions: h.recordAdoptions,
 }))
-vi.mock('$lib/server/governance/org-units-db', () => ({ getOrgUnit: h.getOrgUnit }))
+vi.mock('$lib/server/governance/org-units-db', () => ({ getOrgUnit: h.getOrgUnit, isMemberOf: h.isMemberOf }))
+vi.mock('$lib/server/protocols/protocol-internal-db', () => ({ readInternalPart: h.internal, internalPartDigest: h.internalDigest }))
 vi.mock('$lib/server/documents/collabora-convert', () => ({ convertOdtToHtml: h.convert, convertOdtToPdf: h.convertPdf }))
 vi.mock('$lib/auth', () => ({ hasRole: h.isAdmin, Role: { CouncilAdmin: 'council-admin' } }))
 
@@ -82,7 +83,10 @@ function expectNothingChanged() {
 beforeEach(() => {
   _resetRuntimeRegistryForTests()
   for (const f of [h.isAdmin, h.getProtocol, h.listResolutions, h.isVotingMember, h.getOrgUnit, h.updateProtocol,
-    h.setStatus, h.assignGlobalNrs, h.recordAdoptions, h.convert, h.convertPdf, ...Object.values(h.port)]) f.mockReset()
+    h.setStatus, h.assignGlobalNrs, h.recordAdoptions, h.convert, h.convertPdf, h.isMemberOf, h.internal, h.internalDigest,
+    ...Object.values(h.port)]) f.mockReset()
+  h.internal.mockResolvedValue(null)
+  h.internalDigest.mockResolvedValue(null)
   h.isAdmin.mockReturnValue(true)
   h.isVotingMember.mockResolvedValue(false)
   h.getProtocol.mockResolvedValue(withDocument)
@@ -175,7 +179,7 @@ describe('GET /api/protocols/[id]/public-preview', () => {
   })
 
   it('gives another hash for a document than for in-app text of the same bytes', () => {
-    const content = { protocol: inApp, body: { name: 'a', isPublic: true }, resolutions: [] }
+    const content = { protocol: inApp, body: { name: 'a', isPublic: true }, resolutions: [], internalPartDigest: null }
     expect(previewHash({ ...content, source: { kind: 'document', bytes: Buffer.from('<p>a</p>') } as never })).not.toBe(
       previewHash({ ...content, source: { kind: 'text', bodyHtml: '<p>a</p>' } }),
     )
@@ -313,5 +317,66 @@ describe('GET /api/protocols/[id]/public-preview/pdf', () => {
     h.getProtocol.mockResolvedValue(inApp)
     expect(await statusOf(() => GET_PDF(ev()))).toBe(404)
     expect(h.convertPdf).not.toHaveBeenCalled()
+  })
+})
+
+describe('the internal part in the preview', () => {
+  const MARKER = 'QUITTENBROT'
+
+  it('is answered on its own, outside the text, the resolutions and what is left out', async () => {
+    h.internal.mockResolvedValue(MARKER)
+    h.internalDigest.mockResolvedValue('digest-1')
+    const { body } = await preview()
+    expect(body.internalPart).toBe(MARKER)
+    const { internalPart: _part, ...rest } = body
+    expect(JSON.stringify(rest)).not.toContain(MARKER)
+    expect(h.convert.mock.calls.flat().map(String).join(' ')).not.toContain(MARKER)
+    expect(h.convertPdf.mock.calls.flat().map(String).join(' ')).not.toContain(MARKER)
+    expectNothingChanged()
+  })
+
+  it('is no field at all where there is none', async () => {
+    const { body } = await preview()
+    expect('internalPart' in body).toBe(false)
+  })
+
+  it('asks who may read it, and hands it to nobody else', async () => {
+    h.isAdmin.mockReturnValue(false)
+    h.isVotingMember.mockResolvedValue(true)
+    h.isMemberOf.mockResolvedValue(false)
+    h.internal.mockResolvedValue(MARKER)
+    const { res, body } = await preview()
+    expect(res.status).toBe(200)
+    expect('internalPart' in body).toBe(false)
+    expect(h.internal).not.toHaveBeenCalled()
+
+    h.isMemberOf.mockResolvedValue(true)
+    expect((await preview()).body.internalPart).toBe(MARKER)
+  })
+
+  it('makes another hash when it changes', async () => {
+    h.internalDigest.mockResolvedValue('digest-1')
+    const first = (await preview()).body.hash
+    h.internalDigest.mockResolvedValue('digest-2')
+    expect((await preview()).body.hash).not.toBe(first)
+  })
+
+  // a change between the two reads then leaves a hash that no publish accepts, not an unseen text
+  it('takes the digest before the text it shows', async () => {
+    const order: string[] = []
+    h.internalDigest.mockImplementation(async () => { order.push('digest'); return 'd' })
+    h.internal.mockImplementation(async () => { order.push('text'); return MARKER })
+    await preview()
+    expect(order).toEqual(['digest', 'text'])
+  })
+
+  // without a preview there is no hash, so nobody can publish what was never shown
+  it.each([
+    ['the text', h.internal],
+    ['its digest', h.internalDigest],
+  ])('gives no preview while %s cannot be read', async (_name, read) => {
+    read.mockRejectedValue(new Error('unreachable'))
+    await expect(Promise.resolve(GET(ev()))).rejects.toThrow('unreachable')
+    expectNothingChanged()
   })
 })

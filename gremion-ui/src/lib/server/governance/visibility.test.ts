@@ -10,11 +10,13 @@ const h = vi.hoisted(() => ({ isMemberOf: vi.fn(), getOrgUnitIdsForUser: vi.fn()
 vi.mock('./org-units-db', () => ({ isMemberOf: h.isMemberOf, getOrgUnitIdsForUser: h.getOrgUnitIdsForUser }))
 
 import {
+  canReadInternalPart,
   canSeeOrgUnit,
   canSeeProtocol,
   filterVisibleProtocols,
   filterVisiblePublished,
   seesAllGovernance,
+  viewerCanReadInternalPart,
   viewerCanSeeProtocol,
   visiblePublishedWithoutMembership,
   visibleProtocolsWithoutMembership,
@@ -76,6 +78,37 @@ describe('whoever may approve the minutes reads them', () => {
       if (!verdict.ok) continue
       for (const unit of [OPEN, CLOSED]) expect(canSeeProtocol(viewer, unit, 'submitted', onRoster)).toBe(true)
     }
+  })
+})
+
+// The internal part of the minutes is read by the unit's roster and the governance administrators,
+// before and after publishing. The unit's visibility does not widen that circle.
+describe('who reads the internal part of the minutes', () => {
+  it.each(TABLE)('%s', async (_name, role, onRoster) => {
+    const viewer = { id: 'someone', roles: [role] }
+    const reads = onRoster || role === Role.CouncilAdmin || role === Role.ITAdmin
+    h.isMemberOf.mockResolvedValue(onRoster)
+    expect(canReadInternalPart(viewer, onRoster)).toBe(reads)
+    expect(await viewerCanReadInternalPart(viewer, 'u')).toBe(reads)
+  })
+
+  it('a member outside the unit reads the published minutes of an open unit, not their internal part', () => {
+    expect(canSeeProtocol(MEMBER, OPEN, 'published', false)).toBe(true)
+    expect(canReadInternalPart(MEMBER, false)).toBe(false)
+  })
+
+  it('no session reads nothing, and nothing is looked up', async () => {
+    expect(canReadInternalPart(null, true)).toBe(false)
+    expect(await viewerCanReadInternalPart(undefined, 'u')).toBe(false)
+    expect(h.isMemberOf).not.toHaveBeenCalled()
+  })
+
+  it('asks for the roster only when it could change the answer', async () => {
+    expect(await viewerCanReadInternalPart(ADMIN, 'u')).toBe(true)
+    expect(h.isMemberOf).not.toHaveBeenCalled()
+    h.isMemberOf.mockResolvedValue(true)
+    expect(await viewerCanReadInternalPart(MEMBER, 'u')).toBe(true)
+    expect(h.isMemberOf).toHaveBeenCalledWith('u', 'member')
   })
 })
 

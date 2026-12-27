@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { tick } from 'svelte'
+  import { beforeNavigate } from '$app/navigation'
   import { deleteRequest } from '$lib/auth/sign-in-again'
   import { currentIntlTag } from '$lib/i18n/format'
   import { t } from '$lib/i18n'
@@ -30,6 +32,7 @@
   import { checkResolutionAgainstAttendance, type AttendanceBasis } from '$lib/governance/resolution-plausibility'
   import { protocolBodyMode } from '$lib/governance/protocol-body-mode'
   import ProtocolBodyEditor from '$lib/components/protocols/ProtocolBodyEditor.svelte'
+  import InternalPartEditor from '$lib/components/protocols/InternalPartEditor.svelte'
   import ProtokollgenehmigungPanel from '$lib/components/protocols/ProtokollgenehmigungPanel.svelte'
   import MinutesDatesPanel from '$lib/components/protocols/MinutesDatesPanel.svelte'
   import PublicPreviewPanel from '$lib/components/protocols/PublicPreviewPanel.svelte'
@@ -320,8 +323,31 @@
     return false
   }
 
+  // The two boxes of a draft, while they are on the page.
+  let bodyEditor = $state<ProtocolBodyEditor>()
+  let internalEditor = $state<InternalPartEditor>()
+  const unsavedBoxes = () => [bodyEditor, internalEditor].filter((editor) => editor?.hasUnsavedText())
+
+  // the draft was deleted: its text cannot be kept any more, so nothing is asked
+  let deleted = false
+  // Leaving or loading the page again would lose text that is not saved: asked first.
+  beforeNavigate((navigation) => {
+    if (deleted || unsavedBoxes().length === 0) return
+    // closing or reloading the tab: the browser asks itself once the navigation is cancelled
+    if (navigation.type === 'leave') return navigation.cancel()
+    if (!confirm($t('protocols.leaveUnsaved'))) navigation.cancel()
+  })
+
   async function submitForVote() {
     submitError = null
+    // Not over unsaved text: the page loads again afterwards. Each box says so; the first takes the focus.
+    const unsaved = unsavedBoxes()
+    if (unsaved.length > 0) {
+      for (const editor of unsaved) editor?.sayUnsaved()
+      await tick() // the sentence is there before the box is read
+      unsaved[0]?.focusBox()
+      return
+    }
     const res = await fetch(`/api/protocols/${data.protocol.id}/submit`, { method: 'POST' })
     if (res.ok) {
       location.reload()
@@ -356,6 +382,7 @@
       if (res === null) return
       if (res.ok) {
         // the draft is gone: back to the list of the body
+        deleted = true
         location.assign(`/members/committees/${data.committeeId}/protokolle`)
         return
       }
@@ -536,7 +563,10 @@
       </p>
     {:else if bodyMode === 'in-app'}
       <!-- R33b: no Collabora editor (files module off, or no ODT) -> in-app body editor. -->
-      <ProtocolBodyEditor protocolId={data.protocol.id} bodyHtml={data.protocol.body_html} />
+      <!-- keyed: client navigation between two records must not keep the other one's text -->
+      {#key data.protocol.id}
+        <ProtocolBodyEditor bind:this={bodyEditor} protocolId={data.protocol.id} bodyHtml={data.protocol.body_html} />
+      {/key}
     {:else if !data.protocol.body_html && data.protocol.hasDraftDocument && data.protocol.status !== 'published'}
       <!-- The text of this record is the draft document (ODT), not an in-app body: the page has
            nothing to show, so it points to the document instead of claiming there is no content. -->
@@ -549,6 +579,29 @@
       </div>
     {/if}
   </section>
+
+  <!-- data.internalPart exists only for a reader of it; an administrator writes it in the draft.
+       A reader whose text could not be read is told so: no box, so nothing seems to be missing. -->
+  {#if data.internalPartUnavailable}
+    <section class="space-y-2" data-testid="internal-part">
+      <h3 class="font-medium">{$t('protocols.internalPart')}</h3>
+      <p role="alert" class="rounded-md border p-4 text-sm">{$t('protocols.internalPartUnavailable')}</p>
+    </section>
+  {:else if data.internalPart !== undefined && (data.internalPart || (isAdmin && isEditable))}
+    <section class="space-y-2" data-testid="internal-part">
+      <h3 class="font-medium">{$t('protocols.internalPart')}</h3>
+      {#if isAdmin && isEditable}
+        <!-- keyed: client navigation between two records must not keep the other one's text -->
+        {#key data.protocol.id}
+          <InternalPartEditor bind:this={internalEditor} protocolId={data.protocol.id} internalPart={data.internalPart} />
+        {/key}
+      {:else}
+        <p class="text-sm text-ink-muted">{$t('protocols.internalPartReaders')}</p>
+        <!-- text, never markup -->
+        <p class="rounded-md border p-4 text-sm whitespace-pre-wrap" data-testid="internal-part-text">{data.internalPart}</p>
+      {/if}
+    </section>
+  {/if}
 
   <section class="space-y-2">
     <h3 class="font-medium">{$t('minutes.resolutions')}</h3>
