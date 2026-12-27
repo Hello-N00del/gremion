@@ -893,15 +893,23 @@ EOF
 }
 
 # The phase customer-reset against fakes. RS_BAD names the one thing that goes wrong; empty is a system that behaves.
-# The mailbox is a file of UIDs: a request that mails somebody appends one.
+# The mailbox is a file of UIDs: a request that mails somebody appends one. sleep lets the time pass without waiting,
+# and with RS_SLOW a mail lands only after the next sleep.
 reset_world='
-sleep() { :; }
+sleep() {
+    echo "sleep $1" >> "$PROOF_OUT/session.log"; SECONDS=$(( SECONDS + $1 ))
+    if [[ -f "$PROOF_OUT/underway" ]]; then cat "$PROOF_OUT/underway" >> "$PROOF_OUT/mailbox"; rm "$PROOF_OUT/underway"; fi
+}
 imap_ready() { :; }
-imap_uids() { [[ "$RS_BAD" != mailbox ]] || return 1; cat "$PROOF_OUT/mailbox"; }
+imap_uids() { [[ "$RS_BAD" != mailbox ]] || return 1; echo "mailbox read" >> "$PROOF_OUT/session.log"; cat "$PROOF_OUT/mailbox"; }
 imap_get() { echo "mail $1" > "$2"; }
 svc() { echo "cid-$2"; }
 reset_subject() { echo "Passwort zurücksetzen"; }
-deliver() { local n; n="$(tail -n1 "$PROOF_OUT/mailbox")"; echo "$((n + 1))" >> "$PROOF_OUT/mailbox"; }
+deliver() {
+    local n into="$PROOF_OUT/mailbox"; n="$(cat "$into" "$PROOF_OUT/underway" 2>/dev/null | tail -n1 || true)"
+    [[ -z "${RS_SLOW:-}" ]] || into="$PROOF_OUT/underway"
+    echo "$((n + 1))" >> "$into"
+}
 skc() {
     case "$*" in
         *"-r proof-x -q email=roles+proof-x-it@"*) echo "[{\"id\":\"u-it\"}]" ;;
@@ -960,7 +968,7 @@ session() {
 reset_story() { # <RS_BAD> [code run instead of the phase]
     export RS_BAD="$1"
     mkdir -p "$PROOF_OUT/secrets"
-    rm -f "$PROOF_OUT/session.log" "$PROOF_OUT/ledger/reset-factors.log" "$PROOF_OUT/secrets/admin-it-reset-pw"
+    rm -f "$PROOF_OUT/underway" "$PROOF_OUT/session.log" "$PROOF_OUT/ledger/reset-factors.log" "$PROOF_OUT/secrets/admin-it-reset-pw"
     seq 1 7 > "$PROOF_OUT/mailbox"
     echo 'Admin-first-Aa1!' > "$PROOF_OUT/secrets/admin-it-pw"
     echo FIRSTSECRET > "$PROOF_OUT/secrets/admin-it-totp"
@@ -1017,6 +1025,18 @@ reset_red() {
     cp_unit_setup "$SHA_A"
     reset_red nobodymail 'a mail went out for an address nobody has'
     reset_red otherpage 'not the page an account gets'
+}
+
+@test "customer-reset waits for a mail to nobody as long as case 1 needed, and a margin more" {
+    cp_unit_setup "$SHA_A"
+    export RS_SLOW=1
+    reset_story ""
+    local waited after
+    waited="$(sed -n 's/.*customer-reset: case 1: exactly one new mail.*(\([0-9]*\) s)$/\1/p' <<< "$output")"
+    [[ "$output" == *"RED=0 "* && -n "$waited" ]] && (( waited >= 3 )) || { echo "$output" >&2; return 1; }
+    [[ "$output" == *"case 3: no mail within $(( waited + 15 )) s"* ]] || { echo "$output" >&2; return 1; }
+    after="$(grep -A2 '^reset-ask .* --ask roles+proof-x-nobody@' "$PROOF_OUT/session.log" | tail -n2 | tr '\n' ' ')"
+    [ "$after" = "sleep $(( waited + 15 )) mailbox read " ] || { echo "after the question for nobody: ${after}(case 1 waited ${waited} s)" >&2; return 1; }
 }
 
 @test "customer-reset is RED when the address meant for nobody is taken, and when a signed-in person is asked for a name" {
