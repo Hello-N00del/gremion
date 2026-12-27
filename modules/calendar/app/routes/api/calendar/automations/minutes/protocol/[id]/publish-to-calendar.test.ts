@@ -46,6 +46,11 @@ vi.mock('$lib/server/protocols/protocol-db', () => ({
   listActionItems: async () => h.actionItems,
   isVotingMemberOfBody: async (committeeId: string, userId: string) => committeeId === UNIT && h.voters.has(userId),
 }))
+// These minutes have no internal part; preview and publish both ask.
+vi.mock('$lib/server/protocols/protocol-internal-db', () => ({
+  readInternalPart: async () => null,
+  internalPartDigest: async () => null,
+}))
 vi.mock('$lib/server/db', () => ({
   getDb: () => ({ begin: async (cb: (tx: unknown) => unknown) => cb({ __tx: true }) }),
 }))

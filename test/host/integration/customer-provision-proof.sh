@@ -151,8 +151,9 @@
 #                    (kernel-call.mjs): a read; startMembership; issueAuthzGrant, refused for the step-up at loa1
 #                    and done at loa2; each write read back from the customer's database; a changed signature and
 #                    the token on proof-y's host are 401. Then the app's own POST /api/members/invite with that
-#                    person's session, and no 'identity provider unavailable' line in kernel-api's log
-#   customer-invited  scratch only, after customer-kernel-token: the person it invited goes in as customer-admins'
+#                    person's session, and no 'identity provider unavailable' line in kernel-api's log.
+#                    Once per customer: where the grant it issues is already there, it stops before it writes through the API
+#   customer-invited scratch only, after customer-kernel-token: the person it invited goes in as customer-admins'
 #                    administrators do: the mail at Stalwart, password and second factor through its link, the
 #                    sign-in at the app, 200 on / with the dashboard PageTitle. Once per customer
 #   customer-after   TRD-440: the container set and the services unchanged
@@ -1383,7 +1384,11 @@ mailed_sign_in() {
             --password-file "$(host_path "$OUT/secrets/${stem}-pw")" --totp-secret-in "$(host_path "$OUT/secrets/${stem}-totp")" \
             --resolve "${host}=https://127.0.0.1:${port}" ${tls[@]+"${tls[@]}"} 2> "$OUT/ledger/${stem}-signin.err")"; then
         printf '%s %s\n' "$(now)" "$(jq -c 'del(.trace)' <<< "$out")" | ledger admin-signin.log
-        ok "${P}: ${who} signed in with password + TOTP through $(jq -r .authorize <<< "$out"); / answered 200 with the dashboard PageTitle"
+        # A sign-in at the app asks for the password; the second factor belongs to the step-up. So the password and
+        # the start page are required, and the line names whatever was asked.
+        if jq -e '.path == "/" and (.kinds | index("password") != null)' >/dev/null 2>&1 <<< "$out"; then
+            ok "${P}: ${who} signed in through $(jq -r '"\(.authorize), asked for \(.kinds | join(", "))"' <<< "$out" | tr -d '\r'); / answered 200 with the dashboard PageTitle"
+        else bad "${P}: ${who} sign-in: not asked for the password, or not ending on /: ${out}"; fi
     else bad "${P}: ${who} sign-in: $(tail -n1 "$OUT/ledger/${stem}-signin.err") ${out}"; fi
 }
 
@@ -2045,6 +2050,11 @@ phase_customer_kernel_token() {
     other="$(kt_person "$db" "$uid_it")" || other=""
     [[ -n "$body" && -n "$unit" && -n "$app_unit" && -n "$self" && -n "$other" ]] \
         || { bad "${P}: no committee, or no active person for one of the administrators (committee '${row}', persons '${self}' '${other}')"; return; }
+    grants="SELECT count(*) FROM idt.authz_grant WHERE subject_person_id = '${other}' AND role_key = 'body_admin' AND resource_id = '${unit}' AND state IN ('scheduled', 'active')"
+    # the writes below happen once: a second run would find the first one's grant and count it against the refused one
+    out="$(q "$db" "$grants")" || out=""
+    [[ -n "$out" ]] || { bad "${P}: the committee admin grants could not be read from ${X}'s database, so nothing is written"; return; }
+    [[ "$out" == 0 ]] || { bad "${P}: the grant this phase issues is already in ${X}'s database (${out} row(s)): once per customer, on a fresh stack"; return; }
     # nobody places or grants themselves, except as a non-voting helper
     ans="$(kt_call "$app" "$host" "$tok" POST "/api/v1/bodies/${body}/memberships" \
         "$(jq -cn --arg p "$self" --arg u "$unit" --arg d "$(date -u +%F)" '{personId: $p, orgUnitId: $u, participationKind: "non_voting_helper", voting: false, validFrom: $d}')")" || ans=""
@@ -2053,7 +2063,6 @@ phase_customer_kernel_token() {
     out="$(q "$db" "SELECT count(*) FROM idt.membership WHERE membership_id::text = '${mid}' AND person_id = '${self}' AND org_unit_id = '${unit}'")" || out=""
     kt_judge_rows "${P}: the membership" "$out" 1
     grant_body="$(jq -cn --arg b "$body" --arg p "$other" --arg u "$unit" '{bodyId: $b, subjectPersonId: $p, grantKind: "role", key: "body_admin", granterRole: "council_admin", resource: {kind: "org_unit", id: $u}}')"
-    grants="SELECT count(*) FROM idt.authz_grant WHERE subject_person_id = '${other}' AND role_key = 'body_admin' AND resource_id = '${unit}' AND state IN ('scheduled', 'active')"
     ans="$(kt_call "$app" "$host" "$low" POST /api/v1/authz/grants "$grant_body")" || ans=""
     kt_judge_answer "${P}: issueAuthzGrant without the level is the step-up refusal" "$ans" 401 insufficient-user-authentication
     out="$(q "$db" "$grants")" || out=""

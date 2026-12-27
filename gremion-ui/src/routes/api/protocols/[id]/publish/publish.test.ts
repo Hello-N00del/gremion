@@ -81,6 +81,7 @@ const { mockBegin, mockGetDb } = vi.hoisted(() => {
   const begin = vi.fn(async (cb: (tx: unknown) => unknown) => cb({ __tx: true }))
   return { mockBegin: begin, mockGetDb: vi.fn(() => ({ begin })) }
 })
+vi.mock('$lib/server/protocols/protocol-internal-db', () => ({ internalPartDigest: async () => null }))
 vi.mock('$lib/server/db', () => ({ getDb: mockGetDb }))
 // INV-5 adoption-time quorum gate: publish refuses a protocol that carries
 // binding resolutions when the meeting was not beschlussfähig.

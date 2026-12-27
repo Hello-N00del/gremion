@@ -58,4 +58,6 @@ export interface PublicPreview {
   /** What of the document is not published; absent for in-app text. */
   readonly leftOut?: LeftOut
   readonly resolutions: readonly PreviewedResolution[]
+  /** The internal part, which is not published; only for a reader of it, and only when there is one. */
+  readonly internalPart?: string
 }
