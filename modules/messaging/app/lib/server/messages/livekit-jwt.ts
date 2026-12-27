@@ -104,6 +104,15 @@ export function livekitDisplayName(matrixUserId: string): string {
 }
 
 /**
+ * The LiveKit identity of a publisher. Element Call asks `/sfu/get` with its device id and shows and plays
+ * another person only under `<user_id>:<device_id>`, the identity it computes from that person's call
+ * membership. A device id with a colon could read as part of a user id and is not taken.
+ */
+function participantIdentity(matrixUserId: string, deviceId: unknown): string {
+  return typeof deviceId === 'string' && /^[A-Za-z0-9._=-]{1,255}$/.test(deviceId) ? `${matrixUserId}:${deviceId}` : matrixUserId
+}
+
+/**
  * Validates the OpenID token, verifies the caller is a MEMBER of the requested
  * Matrix room (#257-1), then mints a LiveKit JWT for the room. Throws
  * RoomMembershipError when the caller is not a confirmed member so any
@@ -129,7 +138,7 @@ export async function handleSfuRequest(body: SfuRequest): Promise<SfuResponse> {
 
   const jwt = await mintToken({
     roomName,
-    identity: matrixUserId,
+    identity: participantIdentity(matrixUserId, body.device_id),
     displayName: livekitDisplayName(matrixUserId),
     canPublish: true,
   })
