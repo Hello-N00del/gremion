@@ -838,7 +838,7 @@ admin_addr() { printf '%s+%s-%s@%s' "${PROOF_ADMIN_MAILBOX:-roles}" "$1" "$2" "$
 menv() { sed -n "s/^$1=//p" "$PENV/mail.env" 2>/dev/null | tr -d '"\r' | tail -n1; }
 # A scratch stack's edge and mail server carry no real certificate (no ACME).
 scratch_tls() { [[ "$PSTACK" == t040-* || "$PSTACK" == t043-* ]]; }
-# roles@'s INBOX, over IMAPS inside the Stalwart container's network namespace
+# The helpers below read roles@'s INBOX, over IMAPS inside the Stalwart container's network namespace
 # (the pinned curl image; the password rides in the curl config on stdin,
 # never on an argv).
 imap_ready() { # sets IMAP_DOM, IMAP_STAL, IMAP_IMG, IMAP_PW and IMAP_K
