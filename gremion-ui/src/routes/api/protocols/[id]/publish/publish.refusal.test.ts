@@ -28,6 +28,7 @@ vi.mock('$lib/server/governance/org-units-db', () => ({
   getOrgUnit: async () => ({ id: 'c1', name: 'Finanzausschuss', visibility: 'all_members' }),
 }))
 vi.mock('$lib/server/governance/quorum', () => ({ getQuorumContext: vi.fn() }))
+vi.mock('$lib/server/protocols/protocol-internal-db', () => ({ internalPartDigest: async () => null, readInternalPart: async () => null }))
 vi.mock('$lib/server/db', () => ({ getDb: () => ({ begin: h.begin }) }))
 vi.mock('$lib/auth', () => ({ hasRole: () => true, Role: { CouncilAdmin: 'council-admin' } }))
 

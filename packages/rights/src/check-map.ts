@@ -238,6 +238,7 @@ const kernelApi: CheckSite[] = [
   protocols('[id]/+server.ts')('DELETE:DELETE:1', 'kernel', 'idt.protocol.write', 'unit', COUNCIL, 'admins may delete any draft'),
   protocols('[id]/action-items/+server.ts')('fn:requireAdmin:1', 'kernel', 'idt.protocol.write', 'unit', COUNCIL),
   protocols('[id]/action-items/[itemId]/+server.ts')('fn:requireAdmin:1', 'kernel', 'idt.protocol.write', 'unit', COUNCIL),
+  protocols('[id]/internal-part/+server.ts')('fn:requireAdmin:1', 'kernel', 'idt.protocol.write', 'unit', COUNCIL),
   file(`${UI}lib/server/protocols/public-preview-access.ts`)('fn:requirePreviewableProtocol:1', 'kernel', 'idt.protocol.publish', 'unit', COUNCIL,
     'the preview before publishing: an admin, or a person the two-person rule lets approve (a voting member of the body)'),
   protocols('[id]/publish/+server.ts')('POST:POST:1', 'kernel', 'idt.protocol.publish', 'unit', COUNCIL),

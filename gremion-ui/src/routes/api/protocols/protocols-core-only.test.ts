@@ -32,6 +32,7 @@ vi.mock('$lib/server/governance/org-units-db', () => ({
   getOrgUnit: vi.fn(async () => ({ id: 'c1', visibility: 'all_members' })), isMemberOf: vi.fn(async () => true),
 }))
 vi.mock('$lib/server/documents/collabora-convert', () => ({ convertOdtToHtml: h.convert, convertOdtToPdf: h.convertPdf }))
+vi.mock('$lib/server/protocols/protocol-internal-db', () => ({ internalPartDigest: async () => null }))
 vi.mock('$lib/server/db', () => ({
   getDb: () => ({ begin: async (cb: (tx: unknown) => unknown) => cb({ __tx: true }) }),
 }))

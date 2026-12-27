@@ -6,12 +6,13 @@ import {
   getProtocol, updateProtocol, upsertAttendance,
   listAttendance, listResolutions, listActionItems, deleteProtocol,
 } from '$lib/server/protocols/protocol-db'
+import { readInternalPart } from '$lib/server/protocols/protocol-internal-db'
 import { sanitizeRichHtml } from '$lib/server/security/html-sanitize'
 import { removeMarkedText } from '$lib/server/protocols/struck-html'
 import { resolveTenantProtocolDocumentPort } from '$lib/server/protocols/document-port'
 import { requireUuidParams } from '$lib/server/protocols/route-ids'
 import { getOrgUnit } from '$lib/server/governance/org-units-db'
-import { seesAllGovernance, viewerCanSeeProtocol } from '$lib/server/governance/visibility'
+import { seesAllGovernance, viewerCanReadInternalPart, viewerCanSeeProtocol } from '$lib/server/governance/visibility'
 import { canDeleteDraft, LIFECYCLE_MESSAGES } from '$lib/governance/protocol-lifecycle'
 import { ProtocolNotDeletableError } from '$lib/server/protocols/protocol-status-changed'
 import { m } from '$lib/i18n/paraglide/messages.js'
@@ -21,6 +22,27 @@ function requireAuth(event: RequestEvent): SessionUser {
   const user = event.locals.user as SessionUser | undefined
   if (!user) throw error(401, 'Unauthenticated')
   return user
+}
+
+// The internal part goes only to those who may read it. Everybody else gets no field at all, so
+// nobody learns whether there is one. The page still opens when a look-up fails: a reader whose text
+// cannot be read is told only that, so it does not look as if there were no internal part to write
+// in; where the right itself cannot be looked up there is no field. An administrator's right needs
+// no look-up.
+async function internalPartFor(
+  user: SessionUser,
+  protocol: { id: string; committee_id: string },
+): Promise<{ internalPart?: string | null; internalPartUnavailable?: true }> {
+  let reads = false
+  try {
+    reads = await viewerCanReadInternalPart(user, protocol.committee_id)
+    if (!reads) return {}
+    return { internalPart: await readInternalPart(protocol.id) }
+  } catch (e) {
+    const { code, name } = e as { code?: unknown; name?: unknown }
+    console.error('[api/protocols] the internal part could not be read:', code ?? name)
+    return reads ? { internalPartUnavailable: true } : {}
+  }
 }
 
 // R29-F104-KTWIN (kernel twin of F1-FIX-04 / H19, operator decision D-3):
@@ -39,10 +61,11 @@ export async function GET(event: RequestEvent) {
     }
   }
 
-  const [attendance, resolutions, actionItems] = await Promise.all([
+  const [attendance, resolutions, actionItems, internal] = await Promise.all([
     listAttendance(protocol.id),
     listResolutions(protocol.id),
     listActionItems(protocol.id),
+    internalPartFor(user, protocol),
   ])
 
   const { nextcloud_draft_path: draftPath, ...safeProtocol } = protocol
@@ -60,7 +83,9 @@ export async function GET(event: RequestEvent) {
   // directly-written row can never reach the page as live markup (G-011).
   if (safeProtocol.body_html) safeProtocol.body_html = sanitizeRichHtml(safeProtocol.body_html)
 
-  return json({ protocol: { ...safeProtocol, hasDraftDocument, draftDocumentMissing }, attendance, resolutions, actionItems })
+  return json({
+    protocol: { ...safeProtocol, hasDraftDocument, draftDocumentMissing }, attendance, resolutions, actionItems, ...internal,
+  })
 }
 
 export async function PATCH(event: RequestEvent) {

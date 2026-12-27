@@ -35,7 +35,8 @@ export const load: PageServerLoad = async ({ params, fetch, locals, parent }) =>
 
   const res = await fetch(`/api/protocols/${params.protocolId}`)
   if (!res.ok) throw error(res.status, m['api.minutesNotFound']())
-  const { protocol, attendance, resolutions, actionItems } = await res.json()
+  const answer = await res.json()
+  const { protocol, attendance, resolutions, actionItems } = answer
   // R29-F104-KTWIN (D-3): the roster below is read by the URL's committee id,
   // so the protocol must belong to that committee. Otherwise a readable protocol
   // of one unit would carry another unit's roster (the layout gate judges the
@@ -199,5 +200,8 @@ export const load: PageServerLoad = async ({ params, fetch, locals, parent }) =>
     approval,
     pendingApprovals,
     committeeId: params.id,
+    // only for a reader of the internal part: the answer has no such field for anybody else
+    ...('internalPart' in answer ? { internalPart: answer.internalPart as string | null } : {}),
+    ...(answer.internalPartUnavailable === true && { internalPartUnavailable: true }),
   }
 }
