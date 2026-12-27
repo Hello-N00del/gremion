@@ -599,6 +599,14 @@ EOF
     [ "$output" = "$own" ]
 }
 
+@test "both verify steps of a deploy report a wrong sign-in page and do not count it" {
+    stub_all
+    shim gremion-verify 'printf "%s\n" "${GREMION_VERIFY_SIGNIN:-UNSET}" >> "${GREMION_ROOT}/runtime/verify-signin.log"; exit 0'
+    run bash -c "printf 'TOKEN t\n' | '$DEPLOY' dist-v1.2.3"
+    grep -qE ' STEP 11 verify-public ok$' "${GREMION_ROOT}/runtime/deploy.log"
+    [ "$(cat "${GREMION_ROOT}/runtime/verify-signin.log")" = $'report\nreport' ]
+}
+
 @test "release.json without overlap fails with exit 1" {
     stub_all
     export FIXTURE_RELEASE="${FIXTURES}/missing-overlap"

@@ -1239,6 +1239,7 @@ case "$1" in
   ps)
     [ -f "$DK/ps.fail" ] && exit 1
     [ -f "$DK/running" ] && cat "$DK/running"
+    case " $* " in *" -a "*) [ -f "$DK/stopped" ] && cat "$DK/stopped" ;; esac
     exit 0 ;;
   inspect)
     id="${@: -1}"
@@ -1465,6 +1466,334 @@ removed_refs() { grep '^docker rmi ' "$SHIM_LOG" | cut -d' ' -f3; }
     # the images are still judged on the first line of the answer only
     run removed_refs
     [[ "$output" == *"pilot-eeeeeeeeeeee"* ]]
+}
+
+# -- a service that was started through `current` ----------------------------------------------
+# Docker records the source as it was written. What the container really holds is read from the
+# kernel: the fake proc below is $CD_PROC_DIR/<pid>/mountinfo.
+
+# linked_ctr PID SOURCE DESTINATION -- the running container c1 with one mount.
+linked_ctr() {
+    export CD_PROC_DIR="${GREMION_ROOT}/.proc"
+    printf '%s %s %s\n%s\t%s\n' "gremion-ui:pilot-${NEW12}" "sha256:$(printf 'b%.0s' $(seq 1 64))" "$1" "$2" "$3" > "$DK/ctr.c1"
+}
+
+# fake_mountinfo PID ROOT DESTINATION -- field 4 is the path inside the file system.
+fake_mountinfo() {
+    mkdir -p "${CD_PROC_DIR}/$1"
+    printf '%s\n' "22 1 8:1 / / rw,relatime - ext4 /dev/sda1 rw" \
+        "36 22 8:1 $2 $3 rw,noatime shared:1 - ext4 /dev/sda1 rw" > "${CD_PROC_DIR}/$1/mountinfo"
+}
+
+# held_trees -- cccccccccccc is the tree the service was started from, 123456789abc one nobody uses.
+held_trees() {
+    mkdir -p "${GREMION_ROOT}/releases/cccccccccccc/docker/theme" "${GREMION_ROOT}/releases/123456789abc/docker"
+}
+
+current_to() { ln -sfn "${GREMION_ROOT}/releases/$1" "${GREMION_ROOT}/current"; }
+
+prune_run() { run cdc_lib '. "${HOST_SRC}/lib/cd/docker.sh"; cd_commit_prune; echo "rc=$?"'; }
+
+prune_line() { grep prune_done "${GREMION_ROOT}/data/cd/history.jsonl" | tail -n 1; }
+
+@test "prune: the folder a running service was started from through current is kept while current moves on over two releases" {
+    # "a release tree that a running container mounts from is kept", above, gives the source as a
+    # real path only. Here it is written through <root>/current, as docker records it for a
+    # service that was started there.
+    seed_prune
+    held_trees
+    linked_ctr 4242 "${GREMION_ROOT}/current/docker/theme" /theme
+    fake_mountinfo 4242 "${GREMION_ROOT}/releases/cccccccccccc/docker/theme" /theme
+    # first release since the service started: cccccccccccc is now the previous one
+    jq --arg r "$GREMION_ROOT" '
+        .live |= (.sha = ("a" * 40) | .sha12 = "aaaaaaaaaaaa" | .tag = "pilot-aaaaaaaaaaaa" | .tree = $r + "/releases/aaaaaaaaaaaa")
+        | .previous |= (.sha = ("c" * 40) | .sha12 = "cccccccccccc" | .tag = "pilot-cccccccccccc" | .tree = $r + "/releases/cccccccccccc")' \
+        "${GREMION_ROOT}/data/cd/state.json" > "${GREMION_ROOT}/state.new"
+    cat "${GREMION_ROOT}/state.new" > "${GREMION_ROOT}/data/cd/state.json"
+    current_to "$OLD12"
+    prune_run
+    [[ "$output" == *"rc=0"* ]]
+    [ -d "${GREMION_ROOT}/releases/cccccccccccc/docker/theme" ]
+    # second release: current moves on once more and cccccccccccc is neither live nor previous
+    seed_committed
+    current_to "$NEW12"
+    held_trees
+    prune_run
+    [[ "$output" == *"rc=0"* ]]
+    [ -d "${GREMION_ROOT}/releases/cccccccccccc/docker/theme" ]
+    [ ! -e "${GREMION_ROOT}/releases/123456789abc" ]
+    [[ "$(prune_line)" != *trees_unknown* ]]
+}
+
+@test "prune: the kernel's path without the leading part (a file system of its own) still names the tree" {
+    seed_prune
+    held_trees
+    current_to "$NEW12"
+    linked_ctr 4242 "${GREMION_ROOT}/current/docker/theme" /theme
+    fake_mountinfo 4242 /releases/cccccccccccc/docker/theme /theme
+    prune_run
+    [[ "$output" == *"rc=0"* ]]
+    [ -d "${GREMION_ROOT}/releases/cccccccccccc/docker/theme" ]
+    [ ! -e "${GREMION_ROOT}/releases/123456789abc" ]
+}
+
+@test "prune: a folder the kernel shows as deleted is an answer: its tree stays if present, the other trees are cleaned" {
+    seed_prune
+    held_trees
+    current_to "$NEW12"
+    linked_ctr 4242 "${GREMION_ROOT}/current/docker/theme" /theme
+    fake_mountinfo 4242 /releases/cccccccccccc//deleted /theme
+    prune_run
+    [ -d "${GREMION_ROOT}/releases/cccccccccccc" ]
+    [ ! -e "${GREMION_ROOT}/releases/123456789abc" ]
+    # a tree that is already gone holds nothing back
+    held_trees
+    fake_mountinfo 4242 /releases/999999999999/docker/theme//deleted /theme
+    prune_run
+    [[ "$output" == *"rc=0"* ]]
+    [ ! -e "${GREMION_ROOT}/releases/cccccccccccc" ]
+    [ ! -e "${GREMION_ROOT}/releases/123456789abc" ]
+    [[ "$(prune_line)" != *trees_unknown* ]]
+}
+
+@test "prune: with no answer from the kernel every release tree stays, and the history and stderr say so" {
+    seed_prune
+    held_trees
+    current_to "$NEW12"
+    linked_ctr 4242 "${GREMION_ROOT}/current/docker/theme" /theme
+    # no mountinfo to read
+    prune_run
+    [[ "$output" == *"rc=0"* ]]
+    [[ "$output" == *"no release tree was removed"* ]]
+    [ -d "${GREMION_ROOT}/releases/cccccccccccc" ]
+    [ -d "${GREMION_ROOT}/releases/123456789abc" ]
+    [[ "$(prune_line)" == *'"trees_unknown":1'* ]]
+    [[ "$(prune_line)" == *'"trees":0'* ]]
+    # the images are cleaned as usual
+    run removed_refs
+    [[ "$output" == *"pilot-eeeeeeeeeeee"* ]]
+    # a mountinfo without a line for the destination
+    fake_mountinfo 4242 /releases/cccccccccccc/docker/theme /elsewhere
+    prune_run
+    [ -d "${GREMION_ROOT}/releases/123456789abc" ]
+    [[ "$(prune_line)" == *'"trees_unknown":1'* ]]
+    # no process: a container that is restarting reports pid 0
+    linked_ctr 0 "${GREMION_ROOT}/current/docker/theme" /theme
+    prune_run
+    [ -d "${GREMION_ROOT}/releases/123456789abc" ]
+    [[ "$(prune_line)" == *'"trees_unknown":1'* ]]
+}
+
+@test "prune: a source written as a real path, or through a link that does not lead into releases, needs no answer from the kernel" {
+    seed_prune
+    held_trees
+    current_to "$NEW12"
+    linked_ctr 4242 "${GREMION_ROOT}/releases/cccccccccccc/docker/theme" /theme
+    mkdir -p "${GREMION_ROOT}/elsewhere"
+    ln -s "${GREMION_ROOT}/elsewhere" "${GREMION_ROOT}/etc/linked"
+    printf '%s\t%s\n' "${GREMION_ROOT}/etc/linked" /linked >> "$DK/ctr.c1"
+    prune_run
+    [[ "$output" == *"rc=0"* ]]
+    [ -d "${GREMION_ROOT}/releases/cccccccccccc" ]
+    [ ! -e "${GREMION_ROOT}/releases/123456789abc" ]
+    [[ "$(prune_line)" != *trees_unknown* ]]
+}
+
+# outside_link -- a link that lies outside the root and leads to it. Prints its path.
+outside_link() {
+    mkdir -p "${BATS_TEST_TMPDIR}/out"
+    ln -s "$GREMION_ROOT" "${BATS_TEST_TMPDIR}/out/alias"
+    printf '%s\n' "${BATS_TEST_TMPDIR}/out/alias"
+}
+
+@test "prune: a source written through a link outside the root is looked up in the kernel too" {
+    seed_prune
+    held_trees
+    current_to "$NEW12"
+    local alias
+    alias="$(outside_link)"
+    linked_ctr 4242 "${alias}/current/docker/theme" /theme
+    fake_mountinfo 4242 "${GREMION_ROOT}/releases/cccccccccccc/docker/theme" /theme
+    prune_run
+    [[ "$output" == *"rc=0"* ]]
+    [ -d "${GREMION_ROOT}/releases/cccccccccccc/docker/theme" ]
+    [ ! -e "${GREMION_ROOT}/releases/123456789abc" ]
+    [[ "$(prune_line)" != *trees_unknown* ]]
+    # with no answer every tree stays
+    held_trees
+    rm -rf "${CD_PROC_DIR:?}/4242"
+    prune_run
+    [[ "$output" == *"no release tree was removed"* ]]
+    [ -d "${GREMION_ROOT}/releases/123456789abc" ]
+    [[ "$(prune_line)" == *'"trees_unknown":1'* ]]
+}
+
+@test "prune: with current missing, a source written through it still needs an answer from the kernel" {
+    seed_prune
+    held_trees
+    rm -f "${GREMION_ROOT}/current"
+    local alias src
+    alias="$(outside_link)"
+    for src in "${GREMION_ROOT}/current/docker/theme" "${alias}/current/docker/theme" "${alias}/current"; do
+        linked_ctr 4242 "$src" /theme
+        prune_run
+        [[ "$output" == *"rc=0"* ]]
+        [ -d "${GREMION_ROOT}/releases/cccccccccccc" ]
+        [ -d "${GREMION_ROOT}/releases/123456789abc" ]
+        [[ "$(prune_line)" == *'"trees_unknown":1'* ]]
+    done
+}
+
+@test "prune: the kernel's answer counts even when the link a source was written through is gone" {
+    seed_prune
+    held_trees
+    current_to "$NEW12"
+    linked_ctr 4242 "${BATS_TEST_TMPDIR}/out/alias/current/docker/theme" /theme
+    fake_mountinfo 4242 "${GREMION_ROOT}/releases/cccccccccccc/docker/theme" /theme
+    prune_run
+    [[ "$output" == *"rc=0"* ]]
+    [ -d "${GREMION_ROOT}/releases/cccccccccccc/docker/theme" ]
+    [ ! -e "${GREMION_ROOT}/releases/123456789abc" ]
+}
+
+@test "prune: a release folder that is not named by a short SHA is an answer too: it stays, the other trees are cleaned" {
+    # gremion-deploy names a tree after the tag; the clean-up never removes such a tree
+    seed_prune
+    held_trees
+    mkdir -p "${GREMION_ROOT}/releases/dist-v1.2.3/docker/theme"
+    current_to "$NEW12"
+    linked_ctr 4242 "${GREMION_ROOT}/current/docker/theme" /theme
+    fake_mountinfo 4242 "${GREMION_ROOT}/releases/dist-v1.2.3/docker/theme" /theme
+    prune_run
+    [[ "$output" == *"rc=0"* ]]
+    [ -d "${GREMION_ROOT}/releases/dist-v1.2.3/docker/theme" ]
+    [ ! -e "${GREMION_ROOT}/releases/123456789abc" ]
+    [[ "$(prune_line)" != *trees_unknown* ]]
+}
+
+@test "prune: a mount point with a space is found the way the kernel writes it" {
+    seed_prune
+    held_trees
+    current_to "$NEW12"
+    linked_ctr 4242 "${GREMION_ROOT}/current/docker/theme" "/the me"
+    fake_mountinfo 4242 /releases/cccccccccccc/docker/theme '/the\040me'
+    prune_run
+    [[ "$output" == *"rc=0"* ]]
+    [ -d "${GREMION_ROOT}/releases/cccccccccccc" ]
+    [ ! -e "${GREMION_ROOT}/releases/123456789abc" ]
+    [[ "$(prune_line)" != *trees_unknown* ]]
+}
+
+@test "prune: the tree of a stopped service that docker can start again is kept, that of a one-shot that ran is not" {
+    seed_prune
+    held_trees
+    printf 'c8\nc9\n' > "$DK/stopped"
+    printf '%s\n%s\n' unless-stopped "${GREMION_ROOT}/releases/cccccccccccc/docker/theme" > "$DK/ctr.c8"
+    printf '%s\n%s\n' no "${GREMION_ROOT}/releases/123456789abc/docker" > "$DK/ctr.c9"
+    prune_run
+    [[ "$output" == *"rc=0"* ]]
+    [ -d "${GREMION_ROOT}/releases/cccccccccccc/docker/theme" ]
+    [ ! -e "${GREMION_ROOT}/releases/123456789abc" ]
+    # stopped containers are asked for in the three projects of this stack only
+    for p in state app-blue app-green; do
+        assert_recorded docker "ps -a -q --filter label=com.docker.compose.project=teststack-${p}"
+    done
+}
+
+# -- the look at the sign-in page around the clean-up -----------------------------------------
+
+# looks_run WORD... -- the clean-up with cd_watch_signin (watch.sh) answering one word per call.
+# $DK/seen says whether the unused tree was still there at each call, $DK/at holds the clock.
+looks_run() {
+    printf '%s\n' "$@" > "$DK/signin"
+    mkdir -p "${GREMION_ROOT}/releases/123456789abc"
+    : > "$DK/seen"
+    : > "$DK/at"
+    run cdc_lib '. "${HOST_SRC}/lib/cd/docker.sh"
+        cd_watch_signin() {
+            local w
+            w="$(head -n 1 "$DK/signin")"
+            sed -i 1d "$DK/signin"
+            if [[ -d "${GREMION_ROOT}/releases/123456789abc" ]]; then echo there >> "$DK/seen"; else echo gone >> "$DK/seen"; fi
+            cd_now >> "$DK/at"
+            printf "%s\n" "$w"
+            case "$w" in ok) return 0 ;; not_looked) return 2 ;; *) return 1 ;; esac
+        }
+        cd_commit_prune; echo "rc=$?"'
+}
+
+signin_events() { grep -c '"event":"signin_' "${GREMION_ROOT}/data/cd/history.jsonl" || true; }
+
+@test "prune: the sign-in page good before the clean-up and bad after it is an ALERT, never a rollback" {
+    seed_prune
+    looks_run ok http_500 http_500
+    [[ "$output" == *"rc=0"* ]]
+    # one look before anything is removed, one after, and one more before the ALERT
+    [ "$(cat "$DK/seen")" = $'there\ngone\ngone' ]
+    run grep signin_broken_by_cleanup "${GREMION_ROOT}/data/cd/history.jsonl"
+    [[ "$output" == *'"class":"http_500"'* ]]
+    grep -q 'sign-in page' "${GREMION_ROOT}/data/cd/ALERT"
+    grep -q http_500 "${GREMION_ROOT}/data/cd/ALERT"
+    [ "$(calls 'fake cd_rollback_run')" -eq 0 ]
+    [ "$(st '.hold')" = null ]
+}
+
+@test "prune: one missed look after the clean-up is looked at again after a short wait" {
+    seed_prune
+    local w
+    for w in not_looked no_answer http_503; do
+        looks_run ok "$w" ok
+        [[ "$output" == *"rc=0"* ]]
+        [ "$(wc -l < "$DK/seen")" -eq 3 ]
+        [ "$(($(sed -n 3p "$DK/at") - $(sed -n 2p "$DK/at")))" -ge 10 ]
+        [ "$(signin_events)" = 0 ]
+        [ ! -e "${GREMION_ROOT}/data/cd/ALERT" ]
+    done
+    # a good second look is not repeated
+    looks_run ok ok
+    [ "$(wc -l < "$DK/seen")" -eq 2 ]
+}
+
+# Measured with the real sign-in service: it goes on answering 200 from memory for five seconds after
+# the folder of its pages is gone, so a look taken at once sees nothing.
+@test "prune: the look after the clean-up waits until the sign-in service no longer answers from memory" {
+    seed_prune
+    looks_run ok ok
+    [ "$(cat "$DK/seen")" = $'there\ngone' ]
+    [ "$(($(sed -n 2p "$DK/at") - $(sed -n 1p "$DK/at")))" -ge 10 ]
+    # nothing to compare with: no wait
+    looks_run http_500 http_500
+    [ "$(($(sed -n 2p "$DK/at") - $(sed -n 1p "$DK/at")))" -lt 10 ]
+}
+
+@test "prune: a page that cannot be looked at after a good look before is an ALERT too" {
+    seed_prune
+    looks_run ok not_looked not_looked
+    grep -q signin_broken_by_cleanup "${GREMION_ROOT}/data/cd/history.jsonl"
+    [ -e "${GREMION_ROOT}/data/cd/ALERT" ]
+}
+
+@test "prune: a sign-in page that was bad already is another history line and no ALERT" {
+    seed_prune
+    looks_run http_500 http_500
+    [[ "$output" == *"rc=0"* ]]
+    run grep signin_bad_before_cleanup "${GREMION_ROOT}/data/cd/history.jsonl"
+    [[ "$output" == *'"before":"http_500"'* ]]
+    [[ "$output" == *'"class":"http_500"'* ]]
+    run grep -c signin_broken_by_cleanup "${GREMION_ROOT}/data/cd/history.jsonl"
+    [ "$output" = 0 ]
+    [ ! -e "${GREMION_ROOT}/data/cd/ALERT" ]
+}
+
+@test "prune: a sign-in page that is good after the clean-up says nothing; one that was never looked at says so" {
+    seed_prune
+    looks_run ok ok
+    [ "$(signin_events)" = 0 ]
+    looks_run http_503 ok
+    [ "$(signin_events)" = 0 ]
+    looks_run not_looked not_looked
+    grep -q signin_not_looked "${GREMION_ROOT}/data/cd/history.jsonl"
+    [ ! -e "${GREMION_ROOT}/data/cd/ALERT" ]
 }
 
 @test "prune: the three compose config calls carry a time limit" {

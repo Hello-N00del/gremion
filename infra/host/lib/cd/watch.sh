@@ -7,7 +7,8 @@
 # top level. It calls core.sh (cd_now, cd_cfg, cd_state_get, cd_state_set, cd_hist,
 # cd_atomic_write, cd_mkdir, cd_iso), docker.sh (cd_envfile, cd_kv_get, cd_traefik_api,
 # cd_svc_cid, cd_project_cids, cd_wait_healthy, cd_colour_other), colour.sh
-# (cd_colour_probe, cd_colour_portal_probe, cd_colour_identity, cd_colour_workers) and
+# (cd_colour_probe, cd_colour_portal_probe, cd_colour_identity, cd_colour_workers),
+# common.sh (signin_customers, signin_look) and
 # notify.sh (cd_notify) when they exist, and docker, curl, jq, timeout and coreutils.
 #
 # WHAT IS HERE
@@ -20,6 +21,8 @@
 #                                  verified). Prints "<readyz status> <login status>"; 0 only
 #                                  when /readyz is 200 with {"ready":true} and the login page
 #                                  answers below 500. One code path: the sample calls it.
+#   cd_watch_signin                one look at the authorization page of the probe host's
+#                                  realm (the clean-up after a release, not the watch).
 #   cd_watch_accesslog_count SINCE the 5xx answers of app@file and public@file since SINCE
 #                                  (an epoch) from the edge access log; prints an integer, and
 #                                  returns non-zero (prints nothing) when the log cannot be
@@ -189,6 +192,33 @@ cd_watch_probe_public() {
     [[ "$login" =~ ^[1-4][0-9][0-9]$ ]] || rc=1
     printf '%s %s\n' "$ready" "$login"
     return "$rc"
+}
+
+# -- the look at the sign-in page ------------------------------------------------------
+
+# cd_watch_signin - ONE look at the sign-in page of the probe host's customer through the
+# real edge (common.sh signin_look, certificate verified): the clean-up after a release
+# (commit.sh) asks before and after. The watch itself does not judge this page. The realm is
+# that of the customer's realm router whose host is the probe host. Prints one word: ok, the
+# class of what is wrong (0 ok, 1 wrong), or not_looked (2: no probe host, no edge address,
+# no answer of the edge's API, or no realm router for the host).
+cd_watch_signin() {
+    local host edge ip port api t routers h r realm='' verdict
+    if ! { host="$(_cd_watch_probe_host 2>/dev/null)" && edge="$(_cd_watch_edge 2>/dev/null)" \
+        && api="$(cd_traefik_api 2>/dev/null)" && t="$(_cd_watch_ct)"; }; then
+        printf 'not_looked\n'
+        return 2
+    fi
+    ip="${edge%% *}"
+    port="${edge##* }"
+    routers="$(curl -fsS --max-time "$t" "${api}/api/http/routers?per_page=10000" </dev/null 2>/dev/null)" || routers='[]'
+    while read -r h r; do
+        if [[ "$h" == "$host" ]]; then realm="$r"; fi
+    done < <(signin_customers "$routers")
+    [[ -n "$realm" ]] || { printf 'not_looked\n'; return 2; }
+    verdict="$(signin_look "$host" "$port" "$ip" "$realm" gremion-ui "https://${host}/auth/callback/keycloak" "$t")"
+    printf '%s\n' "$verdict"
+    [[ "$verdict" == ok ]]
 }
 
 # -- the access log -------------------------------------------------------------------
