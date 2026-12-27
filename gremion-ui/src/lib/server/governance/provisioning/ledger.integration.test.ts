@@ -69,6 +69,12 @@ describe('provisioning ledger', () => {
     expect(await getResourceMark(u.id, 'matrix')).toBe(mark)
     expect(await listDueOrgUnitIds()).not.toContain(u.id)
 
+    // a wait of more than an hour is cut to an hour, as the backoff is
+    await deferResource(u.id, 'matrix', 7_200_000)
+    const capped = (await getResource(u.id, 'matrix'))!.next_attempt_at!.getTime() - before
+    expect(capped).toBeGreaterThan(3_590_000)
+    expect(capped).toBeLessThan(3_620_000)
+
     await ensureResourceRow(u.id, 'nextcloud')
     await markResourceOk(u.id, 'nextcloud', '5:ou-a')
     await deferResource(u.id, 'nextcloud', 58_000)
