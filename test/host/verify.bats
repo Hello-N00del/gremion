@@ -3168,7 +3168,7 @@ ops_realm() {
     assert_recorded curl "--resolve tenant-a.example.org:8443:127.0.0.1"
     # (the -w argument holds a newline, so the address is on the log line after the call's first)
     grep -qF "client_id=gremion-ui&redirect_uri=https%3A%2F%2Ftenant-a.example.org%2Fauth%2Fcallback%2Fkeycloak&" "$SHIM_LOG"
-    grep -qF "client_id=account-console&redirect_uri=https%3A%2F%2Fexample.org%3A8443%2Fauth%2Frealms%2Fplatform%2Faccount%2F&" "$SHIM_LOG"
+    grep -qF "client_id=account-console&redirect_uri=https%3A%2F%2Fexample.org%2Fauth%2Frealms%2Fplatform%2Faccount%2F&" "$SHIM_LOG"
 }
 
 @test "sign-in: a 500, a 200 without a form and no answer are failures that name their class" {
