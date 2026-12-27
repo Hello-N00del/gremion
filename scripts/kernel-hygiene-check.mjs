@@ -1570,6 +1570,7 @@ const IMPORT_REALM_CARRIERS = new Set([
   'services/kernel-api/test/harness/stack-proof.sh',
   'services/kernel-api/test/keycloak/audience.int.test.ts',
   'services/kernel-api/test/keycloak/stepup-deny.int.test.ts',
+  'services/kernel-api/test/keycloak/reauth-prompt.int.test.ts',
 ])
 
 // The two operator-approved design specs that B0 tracks are the FROZEN record

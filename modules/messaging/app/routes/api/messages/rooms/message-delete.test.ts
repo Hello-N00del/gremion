@@ -78,8 +78,8 @@ const OTHER = '@other_40example.org:matrix.test'
 const TOKEN = 'token-of-the-caller'
 
 const MEMBER = { id: 'm-1', roles: [Role.Member], groups: [], email: 'm@example.org', name: 'm' }
-const COUNCIL_ADMIN = { id: 'ca-1', roles: [Role.CouncilAdmin], groups: [], email: 'ca@example.org', name: 'ca' }
-const IT_ADMIN = { id: 'it-1', roles: [Role.ITAdmin], groups: [], email: 'it@example.org', name: 'it' }
+const COUNCIL_ADMIN = { id: 'ca-1', roles: [Role.CouncilAdmin], groups: [], email: 'ca@example.org', name: 'ca', signInAt: Math.floor(Date.now() / 1000) }
+const IT_ADMIN = { id: 'it-1', roles: [Role.ITAdmin], groups: [], email: 'it@example.org', name: 'it', signInAt: Math.floor(Date.now() / 1000) }
 
 const eventBy = (sender: string, type = 'm.room.message') => ({ sender, type, deleted: false })
 

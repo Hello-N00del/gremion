@@ -9,6 +9,7 @@ import type { BoardBackendPort, UpdateCardPatch } from '$lib/server/board/backen
 import { isMemberOf } from '$lib/server/governance/org-units-db'
 import { timedCardRequest, type RunStage } from '$lib/server/board/stage-timing'
 import { m } from '$lib/i18n/paraglide/messages.js'
+import { requireRecentSignIn } from '$lib/server/auth/recent-sign-in'
 
 // Shared gate: authenticated member + the board's org-unit is in the user's scope.
 async function gate(locals: App.Locals, boardId: string, backend: BoardBackendPort): Promise<SessionUser> {
@@ -122,11 +123,17 @@ export const DELETE: RequestHandler = mapBoardUnavailable(async ({ params, url, 
   if (resolved instanceof Response) return resolved
   const backend = resolved
   return timedCardRequest('DELETE', params.id, async (stage) => {
-    await stage('gate', () => gate(locals, params.id, backend))
+    const user = await stage('gate', () => gate(locals, params.id, backend))
     const cardId = url.searchParams.get('cardId')
     if (!cardId) throw error(400, m['board.cardMissing']())
     const deck = await stage('deckFor', () => backend.deckFor(params.id))
-    if (!deck.cards.some((c) => c.id === cardId)) throw error(404, m['api.cardNotFound']())
+    const card = deck.cards.find((c) => c.id === cardId)
+    if (!card) throw error(404, m['api.cardNotFound']())
+    // A card somebody else created goes only right after a sign-in.
+    if (card.created_by !== user.id) {
+      const again = requireRecentSignIn(locals)
+      if (again) return again
+    }
     if (!(await stage('write', () => backend.deleteCard(cardId)))) throw error(404, m['api.cardNotFound']())
     return json({ data: { id: cardId, deleted: true } })
   })

@@ -142,10 +142,12 @@ export async function updateRoleFlow(site: string, e: Entered, event: Parameters
   return success(roleOut(out.value, role.ownerAppUnitId), out.warnings)
 }
 
-export async function retireRoleFlow(site: string, e: Entered, event: Parameters<typeof authorise>[0], key: string): Promise<Response> {
+export async function retireRoleFlow(site: string, e: Entered, event: Parameters<typeof authorise>[0], key: string, confirm?: () => Response | null): Promise<Response> {
   const located = await locateRole(key)
   const denied = await authorise(event, e.user, 'idt.role.manage', located.scope, site)
   if (denied !== null) return refuse(e, 'role.retire', denied, located.row ? [located.row.roleKey] : [])
+  const again = confirm?.()
+  if (again) return again
   const role = located.row!
   const out = await commit<RoleView>({
     actor: e.actor,

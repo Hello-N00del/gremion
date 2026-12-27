@@ -15,6 +15,7 @@ import { seesAllGovernance, viewerCanSeeProtocol } from '$lib/server/governance/
 import { canDeleteDraft, LIFECYCLE_MESSAGES } from '$lib/governance/protocol-lifecycle'
 import { ProtocolNotDeletableError } from '$lib/server/protocols/protocol-status-changed'
 import { m } from '$lib/i18n/paraglide/messages.js'
+import { requireRecentSignIn } from '$lib/server/auth/recent-sign-in'
 
 function requireAuth(event: RequestEvent): SessionUser {
   const user = event.locals.user as SessionUser | undefined
@@ -126,6 +127,11 @@ export async function DELETE(event: RequestEvent) {
   }
   const verdict = canDeleteDraft(protocol, { userId: user.id, isAdmin })
   if (!verdict.ok) throw error(verdict.reason === 'wrong-state' ? 400 : 403, verdict.message)
+  // the author's own draft is own content; another person's draft asks for a recent sign-in first
+  if (protocol.created_by !== user.id) {
+    const signInAgain = requireRecentSignIn(event.locals)
+    if (signInAgain) return signInAgain
+  }
 
   try {
     await deleteProtocol(protocol.id, { draftOnly: true })

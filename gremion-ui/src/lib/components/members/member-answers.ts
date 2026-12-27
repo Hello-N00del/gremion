@@ -67,11 +67,18 @@ const CODE = /^[a-z][a-z0-9_]*$/
 
 export const isStepUp = (status: number, body: AnswerBody): boolean => status === 401 && body.error === 'STEP_UP_REQUIRED'
 
+/** A deletion that asks the person to sign in again first (/auth/confirm). */
+export const isSignInAgain = (status: number, body: AnswerBody): boolean => status === 403 && body.code === 'SIGN_IN_AGAIN'
+
+/** What the person is just back from: true = the second factor, 'confirm' = signing in again. */
+export type CameBack = boolean | 'confirm'
+
 /** The sentence for an answer that is no success. `fallback` stands for a failure that carries neither a known code nor a text. */
 export function answerText(status: number, body: AnswerBody, t: Translate, fallback: string): string {
   // first of all: a write that may have been done is never told as "nothing happened"
   if (body.outcomeUnknown === true) return t('members.admin.detail.outcome_unknown')
   if (isStepUp(status, body)) return t('members.admin.detail.step_up_needed')
+  if (isSignInAgain(status, body)) return t('auth.signInAgainMessage')
   const code = typeof body.code === 'string' ? body.code : typeof body.error === 'string' && CODE.test(body.error) ? body.error : null
   if (code !== null) {
     const key = SHARED_TEXT[code] ?? (OWN_TEXT.has(code) ? code : null)
@@ -115,13 +122,13 @@ export const FIELD =
   'min-h-[var(--touch-target-min)] w-full rounded-md border border-border-strong bg-paper px-3 py-2 text-base focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent'
 export const BUTTON = 'min-h-[var(--touch-target-min)] min-w-[var(--touch-target-min)]'
 
-export type Outcome = { kind: 'done'; notices: string[] } | { kind: 'step_up' } | { kind: 'error'; text: string }
+export type Outcome = { kind: 'done'; notices: string[] } | { kind: 'step_up'; via?: 'confirm' } | { kind: 'error'; text: string }
 
 /**
  * One write from a member panel: done (with what it still has to say), a fresh login that is missing, or a sentence about what went wrong. `cameBack`
- * says the person is just back from the second factor: then a missing login is said and not followed, so the page never goes a second time by itself.
+ * says what the person is just back from: a demand for that same trip is said and not followed, so the page never goes a second time by itself.
  */
-export async function attempt(url: string, method: string, body: unknown, t: Translate, cameBack: boolean): Promise<Outcome> {
+export async function attempt(url: string, method: string, body: unknown, t: Translate, cameBack: CameBack): Promise<Outcome> {
   let res: Awaited<ReturnType<typeof send>>
   try {
     res = await send(url, method, body)
@@ -129,6 +136,7 @@ export async function attempt(url: string, method: string, body: unknown, t: Tra
     return { kind: 'error', text: t('members.admin.detail.connection') }
   }
   if (res.ok && res.body.success !== false) return { kind: 'done', notices: warningTexts(res.body, t) }
-  if (isStepUp(res.status, res.body)) return cameBack ? { kind: 'error', text: t('members.admin.detail.step_up_unconfirmed') } : { kind: 'step_up' }
+  if (isStepUp(res.status, res.body)) return cameBack === true ? { kind: 'error', text: t('members.admin.detail.step_up_unconfirmed') } : { kind: 'step_up' }
+  if (isSignInAgain(res.status, res.body) && cameBack !== 'confirm') return { kind: 'step_up', via: 'confirm' }
   return { kind: 'error', text: answerText(res.status, res.body, t, t('settings.errorWithStatus', { status: res.status })) }
 }

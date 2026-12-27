@@ -346,6 +346,7 @@ function sessionUserFromPayload(payload: Record<string, unknown>, vocabulary: re
     groups: (payload.groups as string[] | undefined) ?? [],
     loa: acrToLoa(payload.acr as string | undefined),
     authTime: typeof payload.auth_time === 'number' ? (payload.auth_time as number) : 0,
+    signInAt: typeof payload.auth_time === 'number' ? (payload.auth_time as number) : undefined,
   }
 }
 

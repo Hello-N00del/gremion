@@ -7,6 +7,7 @@ import { createPollsClient, NextcloudPollsClient } from '$lib/server/polls/polls
 import { protocolReferencesPoll } from '$lib/server/protocols/protocol-db'
 import { pollAccessStatus } from '$lib/server/polls/tenant-scope'
 import { forgetRunningPolls } from '$lib/server/polls/running-polls-cache'
+import { requireRecentSignIn } from '$lib/server/auth/recent-sign-in'
 
 const voteSchema = z.object({
   optionId: z.number().int().min(1),
@@ -133,6 +134,8 @@ export const DELETE: RequestHandler = async ({ params, locals }) => {
     if (await protocolReferencesPoll(String(who.id))) {
       return json({ success: false, error: 'Poll is referenced by a protocol' }, { status: 409 })
     }
+    const again = requireRecentSignIn(locals)
+    if (again) return again
     await NextcloudPollsClient.deletePoll(who.id)
     forgetRunningPolls()
   } catch (e) {

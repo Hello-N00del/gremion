@@ -13,7 +13,6 @@ import { portDeps } from '$lib/server/roster/kernel-port'
 import { kernelRead } from '$lib/server/roster/kernel-read'
 import { projectRealmRoles } from '$lib/server/roster/realm-projection'
 import { kernelWrite } from '$lib/server/roster/system-writer'
-import { TENANT_HOST } from '$lib/server/roster/testing/port-world'
 import { startRightsWorld, type Person, type RightsWorld, type Unit } from './testing/world'
 import { inviteDeps, type InviteKc } from './invite'
 
@@ -130,7 +129,7 @@ interface Opts {
 }
 
 async function call(handler: unknown, p: Person | null, o: Opts = {}, method = 'POST'): Promise<Response> {
-  const user = p === null ? null : { id: p.sub, roles: [], groups: [], loa: o.loa ?? 2, authTime: o.authTime ?? now(), email: o.email ?? `${p.handle}@example.org` }
+  const user = p === null ? null : { id: p.sub, roles: [], groups: [], loa: o.loa ?? 2, authTime: o.authTime ?? now(), signInAt: now(), email: o.email ?? `${p.handle}@example.org` }
   const url = 'http://localhost/api/members/invite'
   const event = {
     locals: { user },
@@ -242,7 +241,7 @@ describe('a new address', () => {
     expect(dir.created).toHaveLength(1)
     const sub = dir.created[0]!.id
     expect(dir.created[0]).toMatchObject({ email: 'ada.example@example.org', locale: 'de', requiredActions: ['UPDATE_PASSWORD'] })
-    expect(dir.mails).toEqual([{ userId: sub, actions: ['UPDATE_PASSWORD'], opts: { lifespanSeconds: 259200, clientId: 'gremion-ui', redirectUri: `https://${TENANT_HOST}/` } }])
+    expect(dir.mails).toEqual([{ userId: sub, actions: ['UPDATE_PASSWORD'], opts: { lifespanSeconds: 259200, clientId: 'gremion-ui' } }])
     expect(await memberships(sub)).toMatchObject([{ unit: u1.appUnitId, kind: 'initiative_member', voting: true, live: true }])
     expect(realmRolesOf(sub)).toEqual(['member'])
     const [row] = await rows()

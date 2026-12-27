@@ -5,6 +5,7 @@ import type { RequestHandler } from './$types'
 import { requireContentAuthor } from '$lib/server/content/route-auth'
 import { resolveContentBackendOr503 } from '$lib/server/content/backend/resolve'
 import { requireContentId } from '$lib/server/content/ids'
+import { requireRecentSignIn } from '$lib/server/auth/recent-sign-in'
 
 export const DELETE: RequestHandler = async (event) => {
   requireContentAuthor(event.locals.user)
@@ -12,6 +13,8 @@ export const DELETE: RequestHandler = async (event) => {
   const resolved = resolveContentBackendOr503()
   if (resolved instanceof Response) return resolved
   const backend = resolved
+  const again = requireRecentSignIn(event.locals)
+  if (again) return again
   await backend.deleteMailingList(listId)
   return json({ ok: true })
 }

@@ -6,6 +6,7 @@
 //   step_up  the server wants a fresh second factor; the same request with the new login completes it
 //   unknown  it may have happened (no answer, or the server says so): look before repeating
 //   refused  nothing to show but the reason; `message` is the server's catalogue text where it sent one
+import { m } from '$lib/i18n/paraglide/messages.js'
 import type { Warning } from '../../../routes/members/roles/rights-client'
 
 interface InviteSteps {
@@ -54,6 +55,8 @@ export async function postInvite<T>(url: string, body?: unknown): Promise<Invite
   }
   const answer = (await res.json().catch(() => null)) as Body | null
   if (res.status === 401 && answer?.error === 'STEP_UP_REQUIRED') return { kind: 'step_up' }
+  // taking back an invitation asks to sign in again first: nothing was done
+  if (res.status === 403 && answer?.code === 'SIGN_IN_AGAIN') return { kind: 'refused', code: 'SIGN_IN_AGAIN', message: m['auth.signInAgainMessage'](), inviteId: null }
   if (answer?.outcomeUnknown === true) return { kind: 'unknown' }
   if (res.ok && answer?.success === true) return { kind: 'ok', data: answer.data as T, warnings: answer.warnings ?? [] }
   // an answer that is not the API's own (a gateway, an unexpected error), after a request that may have reached the server

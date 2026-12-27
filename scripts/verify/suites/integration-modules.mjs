@@ -23,7 +23,7 @@ const KERNEL_API_EXCLUDED = [`${KERNEL_API_TEST_DIR}/bodies/live.int.test.ts`, `
  * The sum of the `integration` block of services/kernel-api/test/suite-size.test.ts; dropping a case means
  * lowering it here, in review.
  */
-export const KERNEL_API_DB_MIN_TESTS = 66
+export const KERNEL_API_DB_MIN_TESTS = 67
 
 /** The repo-relative spec files of the kernel API's integration suite, as they stand on disk. */
 export function kernelApiDbSpecFiles(root) {

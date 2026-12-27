@@ -63,3 +63,18 @@ describe('GrantPanel', () => {
     expect(onStepUp).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('GrantPanel: sign in again', () => {
+  it('hands the trip to the sign-in confirmation on, and says it when asked again after it', async () => {
+    server.answer = { status: 403, body: { code: 'SIGN_IN_AGAIN' } }
+    const view = mount()
+    await fireEvent.click(screen.getByRole('button', { name: /^Entziehen/ }))
+    await fireEvent.click(screen.getByRole('button', { name: 'Ja, entziehen' }))
+    await waitFor(() => expect(onStepUp).toHaveBeenCalledWith({ id: 'g1' }, 'confirm'))
+    view.unmount()
+    mount({ initial: { id: 'g1' }, cameBack: 'confirm' })
+    await fireEvent.click(screen.getByRole('button', { name: 'Ja, entziehen' }))
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('erneut'))
+    expect(onStepUp).toHaveBeenCalledTimes(1)
+  })
+})

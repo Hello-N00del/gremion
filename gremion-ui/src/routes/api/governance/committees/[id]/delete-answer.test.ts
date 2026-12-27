@@ -31,9 +31,10 @@ vi.mock('$lib/server/governance/committee-delete', () => ({ deleteCommitteeInKer
 import { DELETE } from './+server'
 
 const ADMIN = { id: 'admin', roles: [Role.CouncilAdmin] }
-const remove = async () => {
-  const res = await DELETE({ params: { id: '3f0c9c1e-6a53-4f6e-9a3b-2f4a1c7d8e90' }, locals: { auth: async () => ({ user: ADMIN }) } } as never)
-  return { status: res.status, body: (await res.json()) as { success: boolean; data: unknown } }
+const signedInAgo = (seconds: number) => Math.floor(Date.now() / 1000) - seconds
+const remove = async (age = 5) => {
+  const res = await DELETE({ params: { id: '3f0c9c1e-6a53-4f6e-9a3b-2f4a1c7d8e90' }, locals: { user: { ...ADMIN, signInAt: signedInAgo(age) }, auth: async () => ({ user: ADMIN }) } } as never)
+  return { status: res.status, body: (await res.json()) as { success: boolean; data: unknown; code?: string } }
 }
 /** What each mode's teardown answers when it kept these subsystems. */
 const teardownKeeps = (kept: string[]) => {
@@ -62,5 +63,23 @@ describe.each(['app', 'kernel'] as const)('the answer of a unit delete (%s mode)
   it('has no data where everything was deleted', async () => {
     teardownKeeps([])
     expect(await remove()).toMatchObject({ status: 200, body: { success: true, data: null } })
+  })
+})
+
+describe.each(['app', 'kernel'] as const)('a unit delete asks for a recent sign-in (%s mode)', (source) => {
+  beforeEach(() => {
+    h.source = source
+    teardownKeeps([])
+  })
+
+  it('an old sign-in answers 403 SIGN_IN_AGAIN and deletes nothing', async () => {
+    expect(await remove(900)).toMatchObject({ status: 403, body: { code: 'SIGN_IN_AGAIN' } })
+    expect(h.report).not.toHaveBeenCalled()
+    expect(h.kernelDelete).not.toHaveBeenCalled()
+  })
+
+  it('a recent sign-in deletes the unit', async () => {
+    expect((await remove(5)).status).toBe(200)
+    expect(source === 'kernel' ? h.kernelDelete : h.report).toHaveBeenCalledTimes(1)
   })
 })
