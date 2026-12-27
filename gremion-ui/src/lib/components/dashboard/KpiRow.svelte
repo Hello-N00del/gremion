@@ -17,6 +17,7 @@
     approvalsCount,
     budgetSummary,
     gremienPlural,
+    partial = false,
   }: {
     isMember: boolean
     financeEnabled: boolean
@@ -27,13 +28,23 @@
     approvalsCount: number
     budgetSummary: BudgetSummary | null
     gremienPlural: string
+    /** The calendar was not read whole: a count of 0 of its events is not known. */
+    partial?: boolean
   } = $props()
 </script>
 
+{#snippet eventCount(count: number)}
+  {#if partial && count === 0}
+    <div class="val budget-empty"><span aria-hidden="true">—</span><span class="sr-only">{$t('dashboard.countUnknown')}</span></div>
+  {:else}
+    <div class="val">{count}</div>
+  {/if}
+{/snippet}
+
 {#if isMember}
   <div class="kpi-grid kpi-row">
-    <div class="kpi"><div class="label">{$t('dashboard.upcomingMeetings')}</div><div class="val">{upcomingCount}</div><div class="delta">{$t('dashboard.next30Days')}</div></div>
-    <div class="kpi"><div class="label">{$t('dashboard.my', { gremienPlural })}</div><div class="val">{myEventCount}</div><div class="delta">{$t('dashboard.whichMine')}</div></div>
+    <div class="kpi"><div class="label">{$t('dashboard.upcomingMeetings')}</div>{@render eventCount(upcomingCount)}<div class="delta">{$t('dashboard.next30Days')}</div></div>
+    <div class="kpi"><div class="label">{$t('dashboard.my', { gremienPlural })}</div>{@render eventCount(myEventCount)}<div class="delta">{$t('dashboard.whichMine')}</div></div>
     <div class="kpi"><div class="label">{$t('nav.item.votes')}</div><div class="val">{liveVotesCount}</div><div class="delta">{$t('dashboard.open')}</div></div>
     <div class="kpi"><div class="label">{$t('dashboard.unreadMatrix')}</div><div class="val">{unreadCount}</div><div class="delta">{unreadCount === 0 ? $t('dashboard.kpi.allRead') : unreadCount === 1 ? $t('dashboard.kpi.newMessageOne') : $t('dashboard.kpi.newMessages')}</div></div>
   </div>
@@ -62,7 +73,7 @@
       </div>
       <div class="kpi">
         <div class="label">{$t('dashboard.upcomingMeetings')}</div>
-        <div class="val">{upcomingCount}</div>
+        {@render eventCount(upcomingCount)}
         <div class="delta">{$t('dashboard.next30Days')}</div>
       </div>
     {:else}
@@ -73,10 +84,10 @@
       </div>
       <div class="kpi">
         <div class="label">{$t('dashboard.upcomingMeetings')}</div>
-        <div class="val">{upcomingCount}</div>
+        {@render eventCount(upcomingCount)}
         <div class="delta">{$t('dashboard.next30Days')}</div>
       </div>
-      <div class="kpi"><div class="label">{$t('dashboard.my', { gremienPlural })}</div><div class="val">{myEventCount}</div><div class="delta">{$t('dashboard.whichMine')}</div></div>
+      <div class="kpi"><div class="label">{$t('dashboard.my', { gremienPlural })}</div>{@render eventCount(myEventCount)}<div class="delta">{$t('dashboard.whichMine')}</div></div>
       <div class="kpi"><div class="label">{$t('dashboard.unreadMatrix')}</div><div class="val">{unreadCount}</div><div class="delta">{unreadCount === 0 ? $t('dashboard.kpi.allRead') : unreadCount === 1 ? $t('dashboard.kpi.newMessageOne') : $t('dashboard.kpi.newMessages')}</div></div>
     {/if}
   </div>

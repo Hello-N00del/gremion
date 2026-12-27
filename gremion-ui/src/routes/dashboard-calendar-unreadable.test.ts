@@ -60,6 +60,22 @@ describe('dashboard load: a calendar that cannot be read', () => {
     expect(await load(eventStub())).toMatchObject({ upcomingEvents: [], weekEvents: [], eventsPartial: true })
   })
 
+  test.each([
+    ['28P01', '28P01'],
+    ['marker is no code', 'UNKNOWN'],
+  ])('logs the class and a short code, never the message: code %s', async (code, logged) => {
+    registerDataProvider('calendar:upcoming-events', async () => {
+      throw Object.assign(new TypeError('marker: the message of the error'), { code })
+    })
+    vi.mocked(console.error).mockClear()
+    await load(eventStub())
+    expect(console.error).toHaveBeenCalledExactlyOnceWith(
+      '[dashboard] the upcoming events could not be read:',
+      'TypeError',
+      logged,
+    )
+  })
+
   test('shows nothing, and no note, for a calendar that is switched off, which is not asked', async () => {
     const provider = vi.fn(async () => {
       throw new Error('tenant_not_provisioned')

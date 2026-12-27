@@ -6,6 +6,7 @@ import { getOrgUnitIdsWithOfficesForUser } from '$lib/server/governance/org-unit
 import { deriveHue } from '$lib/governance/committee-color'
 import { getDataProvider, type DashBudgetSummary, type UpcomingEventRow } from '$lib/server/modules/runtime-registry'
 import { moduleStateForCurrentTenant } from '$lib/server/module-gate'
+import { errorCode } from '$lib/server/module-level1'
 import type { Viewer } from '$lib/server/governance/visibility'
 import { weekWindowEnd } from '$lib/components/dashboard/week-window'
 import { councilAdminNames } from './unplaced.server'
@@ -68,7 +69,7 @@ async function readUpcoming(
     const events = await getDataProvider('calendar:upcoming-events')?.({ from, to, viewer, onViewerLookupFailed })
     return { events: events ?? [], eventsPartial }
   } catch (err) {
-    console.error('[dashboard] the upcoming events could not be read:', err instanceof Error ? err.name : typeof err)
+    console.error('[dashboard] the upcoming events could not be read:', err instanceof Error ? err.name : typeof err, errorCode(err))
     return { events: [], eventsPartial: true }
   }
 }

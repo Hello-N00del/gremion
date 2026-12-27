@@ -34,7 +34,10 @@
         <span class="row-bar" style="background: oklch(55% 0.13 {ev.hue});" aria-hidden="true"></span>
       </div>
     {:else}
-      <div class="empty-row">{isMember ? $t('dashboard.noUpcomingMeetingsWeek') : $t('dashboard.noUpcomingMeetingsNext')}</div>
+      <!-- while dates may be missing, the note above is all that is known -->
+      {#if !partial}
+        <div class="empty-row">{isMember ? $t('dashboard.noUpcomingMeetingsWeek') : $t('dashboard.noUpcomingMeetingsNext')}</div>
+      {/if}
     {/each}
   </div>
 </div>

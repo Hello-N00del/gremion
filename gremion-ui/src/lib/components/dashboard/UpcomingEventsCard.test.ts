@@ -31,6 +31,13 @@ describe('UpcomingEventsCard', () => {
     expect(screen.getByText('Gerade fehlen möglicherweise Termine. Bitte lade die Seite später erneut.')).toBeTruthy()
   })
 
+  it.each([true, false])('does not call the calendar empty while dates may be missing: member %s', (isMember) => {
+    const { container } = render(UpcomingEventsCard, { props: { isMember, upcoming: [], week: [], partial: true } })
+    expect(screen.getByText('Gerade fehlen möglicherweise Termine. Bitte lade die Seite später erneut.')).toBeTruthy()
+    expect(container.textContent).not.toContain('Keine')
+    expect(container.querySelector('.empty-row')).toBeNull()
+  })
+
   it('staff: keeps the 30-day preview and its empty text', () => {
     render(UpcomingEventsCard, { props: { isMember: false, upcoming: [inThreeDays, inEightDays], week: [inThreeDays] } })
     expect(screen.getByRole('heading', { name: 'Anstehend' })).toBeTruthy()
