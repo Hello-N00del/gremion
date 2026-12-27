@@ -481,6 +481,8 @@ describe('panel-session, a forgotten password', () => {
     await ask(USER)
     const same = await follow('k1')
     assert.equal(same.code, 1, 'a device name in use is turned down')
+    assert.match(same.err, /the configure-totp form came back/)
+    assert.equal(kc.users[0].otps.length, 1, 'and no second device is kept')
     await ask(USER)
     writeFileSync(file('new-pw'), 'Admin-third-Aa1!\n')
     const r = await follow('k2', ['--totp-label', 'reset-1'])
@@ -491,7 +493,9 @@ describe('panel-session, a forgotten password', () => {
   })
   it('asks of the link only the pages that are wanted', async () => {
     await ask('n-plain')
-    assert.equal((await follow('k1')).code, 1)
+    const both = await follow('k1')
+    assert.equal(both.code, 1)
+    assert.deepEqual(json(both).kinds, ['update-password'], 'the page for the second factor is missing, nothing else')
     await ask('n-plain')
     writeFileSync(file('new-pw'), 'Admin-third-Aa1!\n')
     const r = await follow('k2', ['--require', 'update-password'])
@@ -522,8 +526,6 @@ describe('panel-session, a forgotten password', () => {
     assert.equal(json(taken).refused, false)
   })
   it('a form that comes back without an error line is not a refusal', async () => {
-    kc.users[0].password = null // the stand-in turns every password down
-    const plain = stubForm
     const r = await new Promise((resolve) => {
       const quiet = http.createServer((req, res) => {
         const u = new URL(req.url, `https://${HOST}`)
@@ -533,7 +535,7 @@ describe('panel-session, a forgotten password', () => {
           res.writeHead(404)
           return res.end()
         }
-        return page(res, plain(`${KC}/login-actions/authenticate`, '<input name="username"><input name="password">'))
+        return page(res, stubForm(`${KC}/login-actions/authenticate`, '<input name="username"><input name="password">'))
       })
       quiet.listen(0, '127.0.0.1', async () => {
         const other = `http://127.0.0.1:${quiet.address().port}`

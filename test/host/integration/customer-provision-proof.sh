@@ -1617,7 +1617,7 @@ phase_customer_reset() {
     nobody="$(admin_addr "$X" nobody)"
     out="$(skc get users -r "$X" -q "email=${nobody}" --fields id | jq -r 'length' | tr -d '\r')" || out=""
     if [[ -z "$waited" ]]; then
-        bad "${P}: case 3 is not judged: case 1 saw no mail arrive, so no wait would prove anything"
+        bad "${P}: case 3 is not judged: case 1 did not end with one accepted mail, so no wait would prove anything"
     elif [[ "$out" != 0 ]]; then
         bad "${P}: case 3: an account holds the address meant for nobody, or that could not be read"
     elif mark="$(imap_mark)"; then
