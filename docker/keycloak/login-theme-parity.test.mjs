@@ -57,7 +57,7 @@ test('the English sign-in bundle has exactly the key set of the German one', () 
 test('the pinned list of formal parent keys is covered by both language bundles', () => {
   const pinned = JSON.parse(readFileSync(join(HERE, 'parent-formal-keys.json'), 'utf8')).login
   assert.ok(pinned.length > 100, 'the pinned key list was read')
-  for (const [name, map] of [['messages_de.properties', de], ['messages_en.properties', en]]) {
+  for (const [name, map] of Object.entries({ 'messages_de.properties': de, 'messages_en.properties': en })) {
     assert.deepEqual(pinned.filter((k) => !map.get(k)?.trim()), [], `${name} misses a text`)
   }
 })
@@ -100,7 +100,8 @@ test('every message key a template asks for is in all three bundles', () => {
   const asked = templates.flatMap(({ source }) => [...source.matchAll(/msg\(\s*"([^"]+)"/g)].map((m) => m[1]))
   assert.ok(asked.length > 20, 'the templates were read')
   const problems = []
-  for (const [name, map] of [['messages.properties', fallback], ['messages_de.properties', de], ['messages_en.properties', en]]) {
+  const bundles = { 'messages.properties': fallback, 'messages_de.properties': de, 'messages_en.properties': en }
+  for (const [name, map] of Object.entries(bundles)) {
     for (const key of new Set(asked)) if (!map.has(key)) problems.push(`${key} is not in ${name}`)
   }
   assert.deepEqual(problems, [])
