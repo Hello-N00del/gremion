@@ -1104,6 +1104,36 @@ reset_red() {
     [ ! -e "$PROOF_OUT/session.log" ]
 }
 
+@test "where no mail comes, the causes the sign-in service printed under its mail errors are shown, masked" {
+    cp_unit_setup "$SHA_A"
+    local world='svc() { echo cid; }; since=2026-01-01T00:00:00Z; docker() { printf "%s\n" "$SERVICE_LOG"; }'
+    export SERVICE_LOG
+    SERVICE_LOG="$(cat <<'EOT'
+2026-01-01 10:00:00,000 ERROR [org.keycloak.services] (executor-thread-1) KC-SERVICES0029: Failed to send email: jakarta.mail.MessagingException: Could not connect to SMTP host;
+  nested exception is:
+	java.net.SocketTimeoutException: Read timed out
+	at org.eclipse.angus.mail.smtp.SMTPTransport.openServer(SMTPTransport.java:1)
+Caused by: java.net.ConnectException: Connection refused
+	at java.base/sun.nio.ch.Net.connect0(Native Method)
+2026-01-01 10:00:00,001 INFO  [org.keycloak.events] (executor-thread-1) an event
+Caused by: java.lang.IllegalStateException: printed under an event
+2026-01-01 10:00:00,002 ERROR [org.keycloak.storage] (executor-thread-2) the store is busy
+Caused by: java.sql.SQLException: printed under another error
+2026-01-01 10:00:00,003 WARN  [org.keycloak.services] (executor-thread-3) mail turned down, see https://h.example.org/help
+Caused by: org.eclipse.angus.mail.smtp.SMTPAddressFailedException: 550 5.1.1 <somebody@d.example.org> unknown
+EOT
+)"
+    run_cp "$world"'; reset_mail_log'
+    [ "$status" -eq 0 ] || { echo "$output" >&2; return 1; }
+    local wanted
+    for wanted in 'Could not connect to SMTP host' 'SocketTimeoutException: Read timed out' 'ConnectException: Connection refused' \
+        'mail turned down' '550 5.1.1 <<address>> unknown' '<link>'; do
+        [[ "$output" == *"$wanted"* ]] || { echo "missing '${wanted}': $output" >&2; return 1; }
+    done
+    [[ "$output" != *@* && "$output" != *://* && "$output" != *'SMTPTransport.java'* && "$output" != *'under an event'* \
+        && "$output" != *'under another error'* && "$output" != *'the store is busy'* ]] || { echo "$output" >&2; return 1; }
+}
+
 @test "a new mail is one above the mark, and a search that fails or lost the marked mail is no empty answer" {
     cp_unit_setup "$SHA_A"
     local world='imap_ready() { IMAP_DOM=d.example.org; }; imap_request() { printf "%s" "$ANSWER"; return "${RC:-0}"; }'

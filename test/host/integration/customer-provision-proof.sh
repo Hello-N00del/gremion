@@ -1485,7 +1485,13 @@ reset_subject() {
 mask_text() { sed -E -e 's#[A-Za-z][A-Za-z0-9+.-]*://[^[:space:]"]+#<link>#g' -e 's#[^[:space:]"<>(),;:=]+@[^[:space:]"<>(),;:]+#<address>#g'; }
 reset_err() { tail -n1 "$1" 2>/dev/null | mask_text || true; }
 reset_mail_log() { # what the sign-in service logged about mail since the phase began
-    docker logs --since "$since" "$(svc state keycloak)" 2>&1 | grep -E ' (WARN|ERROR) ' | grep -iE 'mail|smtp' | tail -n3 | mask_text | tr '\n' ' ' || true
+    # the reason a mail server gave stands below the record, on lines without a level
+    docker logs --since "$since" "$(svc state keycloak)" 2>&1 | awk '
+        / (WARN|ERROR) / { mail = tolower($0) ~ /mail|smtp/; if (mail) print; next }
+        /^[0-9][0-9][0-9][0-9]-/ { mail = 0; next }
+        mail && (nested || /^Caused by: /) { print }
+        { nested = /nested exception is:/ }
+    ' | tail -n8 | mask_text | tr '\n' ' ' || true
 }
 # reset_ask <stem> <host> <realm url> <what is typed> [more options] -- reads link_text, sent, port, tls of the phase
 reset_ask() {
