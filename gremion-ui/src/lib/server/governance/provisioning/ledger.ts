@@ -234,6 +234,16 @@ export async function postponeResource(orgUnitId: string, subsystem: Subsystem):
       AND status <> 'ok' AND (next_attempt_at IS NULL OR next_attempt_at <= now())`
 }
 
+/** Keeps a row for the time another system asks for (a 429). This is a wait and no failed attempt: status, attempts,
+ *  reason and mark stay. The failure clock restarts as in postponeResource, so that the retry is not lost to
+ *  GIVE_UP_AFTER_SECONDS. The wait is capped like the backoff. */
+export async function deferResource(orgUnitId: string, subsystem: Subsystem, waitMs: number): Promise<void> {
+  const seconds = Math.min(3600, Math.ceil(waitMs / 1000))
+  await getDb()`
+    UPDATE provisioning_resources SET next_attempt_at = now() + make_interval(secs => ${seconds}), first_failed_at = NULL
+    WHERE org_unit_id = ${orgUnitId} AND subsystem = ${subsystem} AND status <> 'ok'`
+}
+
 /** Org-units with at least one non-ok resource whose retry time has arrived,
  *  excluding resources that have been failing longer than GIVE_UP_AFTER_SECONDS
  *  wall-clock (terminal — stops retry storms; resets on any successful recovery).
