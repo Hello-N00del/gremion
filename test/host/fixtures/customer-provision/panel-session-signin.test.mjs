@@ -223,8 +223,10 @@ describe('panel-session signin, realm on the app host (Q16)', () => {
 // ── a forgotten password (phase customer-reset) ──────────────────────────
 // A stand-in that refuses like Keycloak 26.6.1: the reset page answers "sent" whether or not it mails anybody
 // (ResetCredentialChooseUser, ResetCredentialEmail), a signed-in browser is not asked for a name, a link works once,
-// and a wrong password, a wrong code, a used device name or a request without its session are turned down.
+// and a wrong password, a wrong code, a used device name or a request without its session are turned down. After a
+// sign-in that was asked for again, that page shows the notice to sign in again instead of the sentence about a mail.
 const SENT = 'Du solltest in Kürze eine E-Mail mit weiteren Anweisungen erhalten.'
+const AGAIN = 'Bitte melde dich erneut an, um fortzufahren.'
 const FORGOT = 'Passwort vergessen?'
 const KC = `/auth/realms/${SLUG}`
 const NEW_SECRET = 'NEWSTUBSECRETNEWSTUBSECRET'
@@ -245,6 +247,8 @@ const fresh = () => ({
   foreignForgotLink: false,
   linkEndsOnApp: false,
   unknownNameSentence: null, // a service that answers differently where it mails nobody
+  namedNotice: ['success', SENT], // what the page shows once a name was sent
+  signedInNotice: ['info', AGAIN], // what it shows where the password was asked for again
   appDropsPrompt: false,
   signInEndsOnPage: false,
 })
@@ -310,22 +314,22 @@ async function resetStub(req, res) {
       return res.end('<p>Cookie nicht gefunden.</p>')
     }
   }
-  const sendReset = (user) => {
+  const sendReset = (user, notice) => {
     // one page for every outcome: unknown name, disabled account, or a mail on its way
     if (user?.enabled && user.email) {
       kc.outbox.push(user.id)
       kc.links.set(`k${kc.links.size + 1}`, { user: user.id, used: false })
     }
-    return page(res, loginPage(tab, ['success', user ? SENT : (kc.unknownNameSentence ?? SENT)]))
+    return page(res, loginPage(tab, !user && kc.unknownNameSentence ? ['success', kc.unknownNameSentence] : notice))
   }
   if (u.pathname === `${KC}/login-actions/reset-credentials`) {
-    if (identity) return sendReset(identity)
+    if (identity) return sendReset(identity, kc.signedInNotice)
     return page(res, stubForm(`${KC}/login-actions/reset-submit?tab_id=${tab}`, '<input id="username" name="username" value="">'))
   }
   if (u.pathname === `${KC}/login-actions/reset-submit`) {
     if (post.has('password')) return page(res, 'a password was sent to the reset form')
     const typed = post.get('username')
-    return sendReset(kc.users.find((x) => x.username === typed || x.email === typed))
+    return sendReset(kc.users.find((x) => x.username === typed || x.email === typed), kc.namedNotice)
   }
   if (u.pathname === `${KC}/login-actions/authenticate`) {
     if (u.searchParams.get('step') === 'otp') {
@@ -442,7 +446,7 @@ describe('panel-session, a forgotten password', () => {
     assert.match(unknown.page, /^[0-9a-f]{16}$/)
     assert.notEqual(unknown.page, known.page)
   })
-  const signedIn = () => ask(USER, ['--signed-in-user', USER, '--password-file', file('pw'), '--totp-secret-in', file('totp')])
+  const signedIn = (extra = []) => ask(USER, ['--signed-in-user', USER, '--password-file', file('pw'), '--totp-secret-in', file('totp'), ...extra])
   it('fails, and asks for nothing, where the app does not have the password asked again', async () => {
     kc.appDropsPrompt = true
     const r = await signedIn()
@@ -458,12 +462,40 @@ describe('panel-session, a forgotten password', () => {
     assert.deepEqual(kc.outbox, [])
   })
   it('does not ask a signed-in person for a name: asked for the password again, the link mails that account', async () => {
-    const r = await ask(USER, ['--signed-in-user', USER, '--password-file', file('pw'), '--totp-secret-in', file('totp')])
+    const r = await signedIn(['--or-says', AGAIN])
     assert.equal(r.code, 0, r.err)
     assert.equal(json(r).nameForm, false)
-    assert.equal(json(r).says, true)
     assert.deepEqual(kc.outbox, ['u1'])
     assert.match(kc.authorizeQueries.at(-1), /prompt=login&max_age=0/)
+    assert.equal(json(r).alert, 'info')
+    assert.equal(json(r).says, false, 'the sentence about a mail is not on the page')
+    assert.equal(json(r).orSays, true, 'the notice to sign in again is')
+  })
+  it('says which of the two sentences a signed-in person is shown, where it is the one about a mail', async () => {
+    kc.signedInNotice = ['success', SENT]
+    const out = json(await signedIn(['--or-says', AGAIN]))
+    assert.equal(out.says, true)
+    assert.equal(out.orSays, false)
+  })
+  it('takes neither sentence for a third one, and names the kind of the notice', async () => {
+    kc.signedInNotice = ['info', 'Bitte bestätige zuerst deine Adresse.']
+    const out = json(await signedIn(['--or-says', AGAIN]))
+    assert.equal(out.says, false)
+    assert.equal(out.orSays, false)
+    assert.equal(out.alert, 'info')
+  })
+  it('takes the notice to sign in again for no mail on its way where no second sentence is given', async () => {
+    kc.namedNotice = ['info', AGAIN]
+    const out = json(await ask(USER))
+    assert.equal(out.says, false)
+    assert.ok(!('orSays' in out), JSON.stringify(out))
+  })
+  it('asks for nothing where the second sentence is empty, which every page would carry', async () => {
+    const r = await signedIn(['--or-says', ''])
+    assert.equal(r.code, 1)
+    assert.match(r.err, /--or-says is required/)
+    assert.deepEqual(kc.authorizeQueries, [])
+    assert.deepEqual(kc.outbox, [])
   })
   it('fails where the sign-in page offers no such link, or one that leaves the realm', async () => {
     kc.noForgotLink = true
