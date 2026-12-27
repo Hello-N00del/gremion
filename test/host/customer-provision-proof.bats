@@ -572,3 +572,210 @@ open|repeat|want a plain success
 touched|rerun|the live customer changed
 EOF
 }
+
+# ── customer-kernel-token: a signed-in request through the kernel API ─────
+@test "the helpers of customer-kernel-token pass their own tests (code flow, the app's invite, the call from inside the container)" {
+    command -v node >/dev/null || skip "node not on PATH"
+    run node --test "$REPO_ROOT/test/host/fixtures/customer-provision/kernel-token.test.mjs"
+    [ "$status" -eq 0 ] || { printf '%s\n' "$output" | tail -30; return 1; }
+    [[ "$output" =~ pass\ ([0-9]+) ]] && [ "${BASH_REMATCH[1]}" -ge 11 ]
+}
+
+# judged <one judge call> -- prints the judge's line and RED=0|1
+judged() { cp_unit_setup "$SHA_A"; run_cp "$1"'; echo "RED=$RED CHECKS=$CHECKS"'; [ "$status" -eq 0 ] || { echo "$output" >&2; return 1; }; }
+green() { judged "$1" && [[ "$output" == *"RED=0 CHECKS=1"* ]] || { echo "not green: $1 -> $output" >&2; return 1; }; }
+red()   { judged "$1" && [[ "$output" == *"RED=1 CHECKS=1"* ]] || { echo "not red: $1 -> $output" >&2; return 1; }; }
+
+@test "kt_judge_answer is green for the wanted status and problem type alone: a 503, another 401 and no answer are red" {
+    green "kt_judge_answer read '{\"status\":200,\"type\":null,\"id\":null}' 200"
+    green "kt_judge_answer low '{\"status\":401,\"type\":\"insufficient-user-authentication\"}' 401 insufficient-user-authentication"
+    red "kt_judge_answer read '{\"status\":503,\"type\":\"identity-unavailable\"}' 200"
+    [[ "$output" == *"answered 503 identity-unavailable, want 200"* ]]
+    red "kt_judge_answer low '{\"status\":401,\"type\":\"unauthorized\"}' 401 insufficient-user-authentication"
+    red "kt_judge_answer bad '{\"status\":503,\"type\":\"identity-unavailable\"}' 401 unauthorized"
+    red "kt_judge_answer read '' 200"
+    red "kt_judge_answer read 'not json' 200"
+}
+
+@test "kt_judge_token asks for the level, the issuer, the client, the kernel audience and auth_time" {
+    local good='{"acr":"loa2","iss":"https://h/auth/realms/x","azp":"gremion-ui","aud":["gremion-ui","gremion-kernel-api"],"authTime":true}'
+    green "kt_judge_token t '$good' loa2 https://h/auth/realms/x"
+    red "kt_judge_token t '$good' loa1 https://h/auth/realms/x"
+    red "kt_judge_token t '$good' loa2 https://h/auth/realms/y"
+    red "kt_judge_token t '${good/gremion-kernel-api/other}' loa2 https://h/auth/realms/x"
+    red "kt_judge_token t '${good/\"authTime\":true/\"authTime\":false}' loa2 https://h/auth/realms/x"
+    red "kt_judge_token t '${good/\"azp\":\"gremion-ui\"/\"azp\":\"other\"}' loa2 https://h/auth/realms/x"
+    red "kt_judge_token t '' loa2 https://h/auth/realms/x"
+}
+
+@test "kt_judge_rows is green for the wanted number of rows alone, and red for an unread one" {
+    green "kt_judge_rows m 1 1"
+    green "kt_judge_rows m 0 0"
+    red "kt_judge_rows m 0 1"
+    red "kt_judge_rows m 1 0"
+    red "kt_judge_rows m '' 0"
+}
+
+@test "kt_judge_invite wants a 2xx answer that placed the person, gave the right and sent the mail: a partial one, a 503 and none are red" {
+    local good='{"status":201,"result":"created","code":null,"steps":{"account":"ok","mail":"ok","placement":"ok","roles":"ok"}}'
+    green "kt_judge_invite i '$good'"
+    red "kt_judge_invite i '${good/\"roles\":\"ok\"/\"roles\":\"failed\"}'"
+    red "kt_judge_invite i '${good/\"placement\":\"ok\"/\"placement\":\"skipped\"}'"
+    red "kt_judge_invite i '${good/\"mail\":\"ok\"/\"mail\":\"failed\"}'"
+    red "kt_judge_invite i '{\"status\":503,\"code\":\"kernel_unavailable\",\"steps\":null}'"
+    red "kt_judge_invite i ''"
+}
+
+@test "kt_judge_logs is red on one 'identity provider unavailable' line, and on a log that holds no refused token" {
+    local refused='{"level":40,"msg":"kernel-api: token refused"}'
+    green "kt_judge_logs l '$refused'"
+    red "kt_judge_logs l \$'$refused\n{\"msg\":\"kernel-api: identity provider unavailable\"}'"
+    [[ "$output" == *"1 line(s)"* ]]
+    red "kt_judge_logs l '{\"msg\":\"listening\"}'"
+    red "kt_judge_logs l ''"
+}
+
+@test "kt_call hands the token to the container on stdin, never on an argument" {
+    cp_unit_setup "$SHA_A"
+    printf 'aaa.bbb.ccc\n' > "${BATS_TEST_TMPDIR}/token"
+    printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$@" > "%s/argv"\ncat > "%s/stdin"\necho "{\\"status\\":200}"\n' "$BATS_TEST_TMPDIR" "$BATS_TEST_TMPDIR" > "${BATS_TEST_TMPDIR}/bin/docker"
+    run_cp "kt_call app-cid rat.proof-x.test '${BATS_TEST_TMPDIR}/token' POST /api/v1/authz/grants '{\"key\":\"body_admin\"}'"
+    [ "$status" -eq 0 ] || { echo "$output" >&2; return 1; }
+    [ "$output" = '{"status":200}' ]
+    ! grep -q 'aaa.bbb.ccc' "${BATS_TEST_TMPDIR}/argv" || { echo "the token is on an argument" >&2; return 1; }
+    [ "$(jq -c . < "${BATS_TEST_TMPDIR}/stdin" | tr -d '\r')" = '{"host":"rat.proof-x.test","token":"aaa.bbb.ccc","method":"POST","path":"/api/v1/authz/grants","body":{"key":"body_admin"}}' ]
+    grep -q '^exec$' "${BATS_TEST_TMPDIR}/argv" && grep -q '^app-cid$' "${BATS_TEST_TMPDIR}/argv" && grep -q 'x-proxy-trust' "${BATS_TEST_TMPDIR}/argv"
+}
+
+# The whole phase against fakes: KT_BAD= (a system that behaves) or ca (the kernel API cannot reach the sign-in service).
+kernel_world='
+skc() {
+    printf "%s\n" "$*" >> "$PROOF_OUT/skc.log"
+    case "$*" in
+        *"get users -r proof-x -q email=roles+proof-x-rat@"*) echo "[{\"id\":\"11111111-1111-4111-8111-111111111111\"}]" ;;
+        *"get users -r proof-x -q email=roles+proof-x-it@"*) echo "[{\"id\":\"22222222-2222-4222-8222-222222222222\"}]" ;;
+        *"get clients -r proof-x -q clientId=gremion-ui"*) echo "[{\"id\":\"c-ui\"}]" ;;
+        *"get clients/c-ui/client-secret"*) echo "{\"value\":\"the-client-secret\"}" ;;
+        "get realms/proof-x"*|"update users/"*) echo "{}" ;;
+        *) echo "fake skc: unhandled: $*" >&2; return 1 ;;
+    esac
+}
+q() { case "$2" in
+    *"FROM tenant WHERE slug"*) echo 0b7c2e1a-3f4d-7a5b-8c6d-7e8f9a0b1c2d ;;
+    *"FROM idt.org_unit"*) echo "body-1|unit-1|app-unit-1" ;;
+    *"idp_subject = "*11111111*) echo person-rat ;;
+    *"idp_subject = "*22222222*) echo person-it ;;
+    *"FROM idt.membership WHERE membership_id"*) [[ "$KT_BAD" == ca ]] && echo 0 || echo 1 ;;
+    *"JOIN idt.person"*) [[ "$KT_BAD" == ca ]] && echo 0 || echo 1 ;;
+    *"FROM idt.authz_grant"*) if [[ -e "$PROOF_OUT/granted" ]]; then echo 1; else echo 0; fi ;;
+    *) echo "fake q: $2" >&2; return 1 ;; esac; }
+svc() { echo "cid-$2"; }
+kt() {
+    printf "%s\n" "$*" >> "$PROOF_OUT/kt.log"
+    local verb="$1" acr="" out="" a; shift
+    local -a all=("$@"); for ((a=0; a<${#all[@]}; a++)); do
+        case "${all[a]}" in --acr) acr="${all[a+1]}" ;; --token-out|--out) out="${all[a+1]}" ;; esac; done
+    case "$verb" in
+        token) echo "tok-$acr" > "$out"; echo "{\"acr\":\"$acr\",\"iss\":\"https://rat.proof-x.proof.example.org/auth/realms/proof-x\",\"azp\":\"gremion-ui\",\"aud\":[\"gremion-kernel-api\"],\"authTime\":true}" ;;
+        tamper) [[ "${KT_TAMPER_FAILS:-}" != 1 ]] || return 1; echo tok-bad > "$out" ;;
+        invite) if [[ "$KT_BAD" == ca ]]; then echo "{\"status\":503,\"code\":\"kernel_unavailable\",\"steps\":null}"
+                else echo "{\"status\":201,\"result\":\"created\",\"steps\":{\"placement\":\"ok\",\"roles\":\"ok\",\"mail\":\"ok\"}}"; fi ;;
+    esac
+}
+kt_call() { # <container> <host> <token file> <method> <path> [body]
+    local t; t="$(cat "$3")"
+    printf "%s %s %s %s %s\n" "$1" "$2" "$t" "$4" "$5" >> "$PROOF_OUT/calls.log"
+    [[ "$5" == /healthz ]] && { echo "{\"status\":200}"; return; }
+    # as the real API: an empty bearer is refused before any signature is looked at
+    [[ -n "$t" ]] || { echo "{\"status\":401,\"type\":\"unauthorized\"}"; return; }
+    [[ "$KT_BAD" == ca ]] && { echo "{\"status\":503,\"type\":\"identity-unavailable\"}"; return; }
+    if [[ "$t" == tok-bad || "$2" == rat.proof-y.* ]]; then echo "{\"status\":401,\"type\":\"unauthorized\"}"
+    elif [[ "$5" == /api/v1/authz/grants && "$t" == tok-loa1 ]]; then [[ "${KT_REFUSED_WRITES:-}" != 1 ]] || : > "$PROOF_OUT/granted"; echo "{\"status\":401,\"type\":\"insufficient-user-authentication\"}"
+    elif [[ "$5" == /api/v1/authz/grants ]]; then : > "$PROOF_OUT/granted"; echo "{\"status\":201,\"id\":\"33333333-3333-4333-8333-333333333333\"}"
+    elif [[ "$4" == POST ]]; then echo "{\"status\":201,\"id\":\"44444444-4444-4444-8444-444444444444\"}"
+    else echo "{\"status\":200}"; fi
+}'
+
+kernel_story() { # <KT_BAD>
+    export KT_BAD="$1"
+    mkdir -p "${BATS_TEST_TMPDIR}/root/runtime"; echo blue > "${BATS_TEST_TMPDIR}/root/runtime/active-colour"
+    rm -f "${PROOF_OUT:?}/granted" "${PROOF_OUT:?}/kt.log" "${PROOF_OUT:?}/calls.log" "${PROOF_OUT:?}/skc.log" "${PROOF_OUT:?}/docker.argv" "${PROOF_OUT:?}/docker.stdin"
+    local line='{"msg":"kernel-api: token refused"}'
+    [[ "$1" != ca ]] || line='{"msg":"kernel-api: identity provider unavailable"}'
+    # the fake docker keeps its arguments and, apart from them, what it was given on stdin
+    printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "$PROOF_OUT/docker.argv"\ncase " $* " in *" -i "*) cat >> "$PROOF_OUT/docker.stdin" ;; *" logs "*) echo %q ;; esac\n' "$line" > "${BATS_TEST_TMPDIR}/bin/docker"
+    run_cp "$kernel_world"'; phase_customer_kernel_token; echo "RED=$RED CHECKS=$CHECKS"'
+}
+
+@test "customer-kernel-token runs through on a system that behaves, and prints no secret" {
+    cp_unit_setup "$SHA_A"
+    kernel_story ""
+    [ "$status" -eq 0 ] || { echo "$output" >&2; return 1; }
+    [[ "$output" == *"RED=0 CHECKS=16"* ]] || { echo "$output" >&2; return 1; }
+    [[ "$output" != *the-client-secret* && "$output" != *tok-loa* ]] || { echo "a secret is in the output" >&2; return 1; }
+    # without customer-admins' credentials the phase prepares the account itself, then signs in at both levels
+    grep -q 'requiredActions=\["CONFIGURE_TOTP"\]' "$PROOF_OUT/skc.log"
+    grep -q -- '--acr loa1' "$PROOF_OUT/kt.log"
+    grep -q -- '--acr loa2' "$PROOF_OUT/kt.log"
+    # the prepared password reaches kcadm on stdin, never on an argument
+    local pw; pw="$(cat "$PROOF_OUT/secrets/admin-rat-pw")"
+    [ -n "$pw" ]
+    grep -q 'reset-password' "$PROOF_OUT/docker.argv"
+    grep -qF "$pw" "$PROOF_OUT/docker.stdin"
+    ! grep -qF "$pw" "$PROOF_OUT/docker.argv" "$PROOF_OUT/skc.log" || { echo "the password is on an argument" >&2; return 1; }
+    # the other customer's host got the first customer's good token
+    grep -q '^cid-gremion-ui rat.proof-y.proof.example.org tok-loa2 GET ' "$PROOF_OUT/calls.log"
+}
+
+@test "customer-kernel-token keeps the sign-in customer-admins left" {
+    cp_unit_setup "$SHA_A"
+    mkdir -p "$PROOF_OUT/secrets"; echo pw > "$PROOF_OUT/secrets/admin-rat-pw"; echo totp > "$PROOF_OUT/secrets/admin-rat-totp"
+    kernel_story ""
+    [[ "$output" == *"RED=0"* ]] || { echo "$output" >&2; return 1; }
+    ! grep -q '^update users/' "$PROOF_OUT/skc.log"
+}
+
+@test "customer-kernel-token is RED with 503 on every request when the kernel API cannot reach the sign-in service" {
+    cp_unit_setup "$SHA_A"
+    kernel_story ca
+    [ "$status" -eq 0 ] || { echo "$output" >&2; return 1; }
+    [[ "$output" == *"RED=1"* ]] || { echo "$output" >&2; return 1; }
+    local want
+    # the last four are read back from the customer's database: they are red only if the phase looks there
+    for want in "a read as the signed-in person" "startMembership" "issueAuthzGrant with the level" "a changed signature" "POST /api/members/invite" "kernel-api's log" \
+        "the membership: " "the grant: " "the invited person's membership: " "the invited person's committee admin right: "; do
+        grep -qF "FAIL customer-kernel-token: ${want}" <<< "$output" || { echo "not RED for ${want}: $output" >&2; return 1; }
+    done
+    grep -q 'answered 503 identity-unavailable' <<< "$output"
+}
+
+@test "customer-kernel-token is RED when a grant that was refused is in the database all the same" {
+    cp_unit_setup "$SHA_A"
+    export KT_REFUSED_WRITES=1
+    kernel_story ""
+    [[ "$output" == *"RED=1 CHECKS=16"* ]] || { echo "$output" >&2; return 1; }
+    grep -qF "FAIL customer-kernel-token: the refused grant wrote nothing: 1 row(s)" <<< "$output" || { echo "$output" >&2; return 1; }
+    [ "$(grep -c '^  FAIL ' <<< "$output")" -eq 1 ]
+}
+
+@test "customer-kernel-token is RED, and sends nothing in its place, when the token cannot be changed" {
+    cp_unit_setup "$SHA_A"
+    mkdir -p "$PROOF_OUT/secrets"; echo tok-left > "$PROOF_OUT/secrets/kt-bad"
+    export KT_TAMPER_FAILS=1
+    kernel_story ""
+    [[ "$output" == *"RED=1 CHECKS=16"* ]] || { echo "$output" >&2; return 1; }
+    grep -qF "FAIL customer-kernel-token: the token could not be changed" <<< "$output" || { echo "$output" >&2; return 1; }
+    [ "$(grep -c '^  FAIL ' <<< "$output")" -eq 1 ]
+    [[ "$output" != *"a changed signature is refused"* ]] || { echo "a signature was judged: $output" >&2; return 1; }
+    ! grep -qE '^cid-gremion-ui [^ ]+ (tok-left|) GET ' "$PROOF_OUT/calls.log" || { echo "a request went out instead" >&2; return 1; }
+    [ ! -e "$PROOF_OUT/secrets/kt-bad" ]
+}
+
+@test "customer-kernel-token is dispatched and documented, and refuses a host" {
+    grep -q '^        customer-kernel-token) phase_customer_kernel_token ;;$' "$PROOF"
+    grep -q '^#   customer-kernel-token ' "$PROOF"
+    cp_unit_setup "$SHA_A"
+    PROOF_GREMION_ROOT=/opt/gremion run_cp 'phase_customer_kernel_token; echo reached'
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"scratch"* && "$output" != *reached* ]]
+}

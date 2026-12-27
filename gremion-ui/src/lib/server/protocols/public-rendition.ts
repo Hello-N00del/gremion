@@ -155,14 +155,17 @@ export interface PreviewedContent {
   readonly body: PublicBody
   readonly source: PublicSource
   readonly resolutions: readonly ProtocolResolution[]
+  /** A digest of the internal part, never its text; null when there is none. */
+  readonly internalPartDigest: string | null
 }
 
 /**
  * One hash over everything the preview stands for: title, date, the body's name and whether it is
- * public, the source (the cleaned copy of the document, or the in-app text, never a converter's output) and
- * the resolutions the publish adopts. JSON of an array, so no value can run into its neighbour.
+ * public, the source (the cleaned copy of the document, or the in-app text, never a converter's output), the
+ * resolutions the publish adopts and the internal part, so that a change of it asks for a new preview too.
+ * JSON of an array, so no value can run into its neighbour.
  */
-export function previewHash({ protocol, body, source, resolutions }: PreviewedContent): string {
+export function previewHash({ protocol, body, source, resolutions, internalPartDigest }: PreviewedContent): string {
   const sourceHash = createHash('sha256')
     .update(source.kind === 'document' ? source.bytes : source.bodyHtml)
     .digest('hex')
@@ -177,6 +180,7 @@ export function previewHash({ protocol, body, source, resolutions }: PreviewedCo
       r.id, r.sequence_nr, r.text, r.result, r.required_majority, r.adoption_mode,
       r.votes_yes, r.votes_no, r.votes_abstain,
     ]),
+    internalPartDigest,
   ]
   return createHash('sha256').update(JSON.stringify(content)).digest('hex')
 }
