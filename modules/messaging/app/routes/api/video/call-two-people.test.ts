@@ -411,7 +411,11 @@ describe('two people press the call button in the same room', () => {
     expect(anna.inCall()).toEqual(['anna'])
   })
 
-  it('keys, reactions and redactions of the other arrive', async () => {
+  // An event of the key type that somebody sends into the room is handed on like any other. It is NOT how the
+  // pinned window passes its keys: matrix-js-sdk 3f05dc4d src/matrixrtc/MatrixRTCSession.ts builds only the
+  // ToDeviceKeyTransport, which sends them encrypted to devices and takes no other (ToDeviceKeyTransport.ts).
+  // The host carries no to-device messages. The rooms of a call are not encrypted, so the window uses no keys.
+  it('reactions, redactions and events sent into the room by the other arrive', async () => {
     const anna = await annaInCall()
     const ben = await benJoins()
     await ben.send('io.element.call.encryption_keys', { keys: [{ index: 0, key: 'a2V5' }] })

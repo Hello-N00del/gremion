@@ -202,9 +202,9 @@ export interface SyncResponse {
     unreadCount: number
     /** Ids of events redacted in this batch, empty when there is none. */
     redactions: string[]
-    /** Ids of polls with a vote or an end in this batch, empty when there is none. */
     /** Events a running call window may be told about, on live batches only (components/call-events.ts). */
     callEvents?: CallEvent[]
+    /** Ids of polls with a vote or an end in this batch, empty when there is none. */
     pollUpdates: string[]
     /** Set only when the chat server cut this timeline off (more happened than the batch holds): where the
      *  history before the batch begins, a `from` for the history. */
