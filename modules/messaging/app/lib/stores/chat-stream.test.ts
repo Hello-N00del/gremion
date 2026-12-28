@@ -89,7 +89,45 @@ describe('the chat stream of a tab', () => {
     Stream.all[1]!.readyState = 2
     Stream.all[1]!.onerror!()
     leave()
-    vi.advanceTimersByTime(15_000)
+    vi.advanceTimersByTime(30_000)
     expect(Stream.all).toHaveLength(2)
+  })
+
+  it('asks less and less often while it is refused, at least every five minutes, and soon again once it was open', () => {
+    vi.useFakeTimers()
+    join({})
+    /** The browser gives up on the newest stream; how long until the next one is there. */
+    const refused = () => {
+      const stream = Stream.all.at(-1)!
+      stream.readyState = 2
+      stream.onerror!()
+      const streams = Stream.all.length
+      let waited = 0
+      while (Stream.all.length === streams && waited < 3_600_000) {
+        vi.advanceTimersByTime(1_000)
+        waited += 1_000
+      }
+      return waited / 1_000
+    }
+    expect(Array.from({ length: 7 }, refused)).toEqual([10, 20, 40, 80, 160, 300, 300])
+    Stream.all.at(-1)!.onopen!()
+    expect(refused()).toBe(10)
+  })
+
+  it('waits the short time again for whoever comes after all have left', () => {
+    vi.useFakeTimers()
+    const leave = join({})
+    for (const wait of [10_000, 20_000]) {
+      Stream.all.at(-1)!.readyState = 2
+      Stream.all.at(-1)!.onerror!()
+      vi.advanceTimersByTime(wait)
+    }
+    leave()
+    join({})
+    const streams = Stream.all.length
+    Stream.all.at(-1)!.readyState = 2
+    Stream.all.at(-1)!.onerror!()
+    vi.advanceTimersByTime(10_000)
+    expect(Stream.all).toHaveLength(streams + 1)
   })
 })

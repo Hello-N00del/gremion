@@ -12,12 +12,15 @@ export interface ChatStreamListener {
 
 const URL = '/api/messages/sync'
 // The browser gives a stream up for good when the server refuses it (a release, a sign-in that ran out).
+// It does not say which of the two, so the wait doubles with every refusal in a row.
 const REOPEN_AFTER_MS = 10_000
+const REOPEN_AT_LEAST_EVERY_MS = 300_000
 
 const listeners = new Set<ChatStreamListener>()
 const observers = new Set<(data: string) => void>()
 let source: EventSource | null = null
 let reopen: ReturnType<typeof setTimeout> | null = null
+let wait = REOPEN_AFTER_MS
 
 function close(): void {
   if (reopen !== null) clearTimeout(reopen)
@@ -33,6 +36,7 @@ function open(): void {
   let first = true
   stream.onopen = () => {
     first = true
+    wait = REOPEN_AFTER_MS
     for (const l of listeners) l.open?.()
   }
   stream.onerror = () => {
@@ -42,7 +46,8 @@ function open(): void {
     reopen = setTimeout(() => {
       close()
       open()
-    }, REOPEN_AFTER_MS)
+    }, wait)
+    wait = Math.min(wait * 2, REOPEN_AT_LEAST_EVERY_MS)
   }
   stream.addEventListener('sync-error', () => {
     for (const l of listeners) l.syncError?.()
@@ -65,7 +70,9 @@ export function joinChatStream(listener: ChatStreamListener, { fresh = false } =
   if (!source) open()
   return () => {
     listeners.delete(listener)
-    if (listeners.size === 0) close()
+    if (listeners.size > 0) return
+    close()
+    wait = REOPEN_AFTER_MS
   }
 }
 
