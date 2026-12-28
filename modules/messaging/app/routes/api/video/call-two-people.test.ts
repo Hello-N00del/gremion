@@ -179,6 +179,13 @@ function person(who: string, roomId: string) {
   let since: string | undefined
   let credentials: Parameters<Parameters<typeof createCallHost>[0]['setCredentials']>[0] | null = null
   const locals = { auth: async () => ({ accessToken: who }) }
+  let answersHeld: Promise<void> | null = null
+  /** The next answers of the server to this page stay on their way until the returned function is called. */
+  function holdAnswers() {
+    let release!: () => void
+    answersHeld = new Promise((done) => (release = done))
+    return release
+  }
 
   const host: CallHost = createCallHost({
     widgetId: 'element-call-pip',
@@ -189,7 +196,9 @@ function person(who: string, roomId: string) {
     fetch: (async (path: string, init?: RequestInit) => {
       const request = new Request(`http://page.test${path}`, init)
       const route = path === '/api/video/openid-token' ? openIdRoute : widgetAction
-      return route({ locals, request } as never)
+      const response = await route({ locals, request } as never)
+      await answersHeld
+      return response
     }) as typeof fetch,
   })
 
@@ -264,7 +273,7 @@ function person(who: string, roomId: string) {
       .filter((e) => e.type === 'org.matrix.msc3401.call.member' && Object.keys(e.content).length > 0)
       .filter((e) => state.get(`m.room.member|${e.sender}`)?.content.membership === 'join')
   return {
-    host, userId, received, timeline, open, load, read, tick, joinCall,
+    host, userId, received, timeline, open, load, read, tick, joinCall, holdAnswers,
     inCall: () => members().map((e) => name(e.sender)).toSorted(byName),
     /** The others whose picture and sound the window gets. */
     hears: () =>
@@ -418,6 +427,26 @@ describe('two people press the call button in the same room', () => {
     const sent = await anna.send('m.reaction', { 'm.relates_to': { rel_type: 'm.annotation', event_id: '$x', key: 'h' } })
     await anna.tick()
     expect(anna.timeline.filter((e) => e.event_id === sent.event_id)).toHaveLength(1)
+  })
+
+  it('nor when the stream brings it back before the server has answered the send', async () => {
+    const anna = await annaInCall()
+    const ben = await benJoins()
+    await anna.tick()
+    const release = anna.holdAnswers()
+    const sending = anna.send('m.reaction', { 'm.relates_to': { rel_type: 'm.annotation', event_id: '$x', key: 'h' } })
+    await new Promise((done) => setTimeout(done))
+    const other = await ben.send('io.element.call.reaction', { emoji: 'ok' })
+    // the same person, not this window: waits like the own echo, and is not lost
+    const elsewhere = server.append(ROOM, anna.userId, 'm.reaction', {})
+    await anna.tick()
+    // what the other did in the meantime is not kept waiting
+    expect(anna.timeline.map((e) => e.event_id)).toContain(other.event_id)
+    release()
+    const sent = await sending
+    await new Promise((done) => setTimeout(done))
+    expect(anna.timeline.filter((e) => e.event_id === sent.event_id)).toHaveLength(1)
+    expect(anna.timeline.filter((e) => e.event_id === elsewhere.event_id)).toHaveLength(1)
   })
 
   it('a change the stream missed while it was reconnecting is read again', async () => {

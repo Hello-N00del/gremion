@@ -107,6 +107,10 @@ export function createCallHost(deps: CallHostDeps): CallHost {
   const seen = new Set<string>()
   const stateTime = new Map<string, number>()
   const stateOf = (e: CallEvent) => `${e.type}|${e.state_key}`
+  // The stream brings a timeline event of the window back too, perhaps before the send is answered and the
+  // event's id is known. The person's own ones wait while a send is on its way.
+  let sending = 0
+  let own: CallEvent[] = []
 
   /** Takes note of an event the window now has; false for one it has already, or a state older than that. */
   function note(e: CallEvent): boolean {
@@ -123,6 +127,10 @@ export function createCallHost(deps: CallHostDeps): CallHost {
     for (const e of events) {
       if (e.room_id !== deps.roomId()) continue
       if (!(e.state_key === undefined ? receives.events : receives.state).has(e.type)) continue
+      if (sending > 0 && e.state_key === undefined && e.sender === deps.credentials()?.userId) {
+        own.push(e)
+        continue
+      }
       if (!note(e)) continue
       const redacts = e.redacts ?? e.content.redacts
       sendToWidget('send_event', e.type === 'm.room.redaction' && typeof redacts === 'string' ? { ...e, redacts } : e)
@@ -193,6 +201,7 @@ export function createCallHost(deps: CallHostDeps): CallHost {
         // a window that loads knows nothing yet
         windowHasRead = false
         held = []
+        own = []
         seen.clear()
         stateTime.clear()
         receives = receivable(ELEMENT_CALL_CAPABILITIES)
@@ -240,6 +249,8 @@ export function createCallHost(deps: CallHostDeps): CallHost {
           // Widget API top-level field for m.room.redaction
           redacts?: string
         }
+        const onTimeline = d.state_key === undefined
+        if (onTimeline) sending++
         deps.fetch('/api/video/matrix-widget-action', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -262,9 +273,6 @@ export function createCallHost(deps: CallHostDeps): CallHost {
             } else if (result.eventId) {
               const eventResponse = { room_id: d.room_id ?? deps.roomId(), event_id: result.eventId }
               respond(eventResponse, eventResponse)
-              // the stream brings this event back: a timeline event must not arrive twice. A state
-              // event may, the stream's order then settles what the state is.
-              if (d.state_key === undefined) seen.add(result.eventId)
               const creds = deps.credentials()
               if (typeof d.state_key === 'string' && creds) {
                 // State event: push via update_state so element-call's RoomWidgetClient
@@ -283,6 +291,9 @@ export function createCallHost(deps: CallHostDeps): CallHost {
                   ],
                 })
               } else if (creds) {
+                // the stream brings this event back: a timeline event must not arrive twice. A state
+                // event may, the stream's order then settles what the state is.
+                seen.add(result.eventId)
                 // Timeline event: inject via send_event toWidget so element-call's
                 // ReactionsReader sees its own outgoing events. Without this push,
                 // redactions never fire MatrixRoomEvent.Redaction in the local room
@@ -313,6 +324,12 @@ export function createCallHost(deps: CallHostDeps): CallHost {
           })
           .catch(() => {
             respond({ error: { message: 'network error' } })
+          })
+          .finally(() => {
+            if (!onTimeline || --sending > 0) return
+            const waited = own
+            own = []
+            forward(waited)
           })
         break
       }
