@@ -216,13 +216,22 @@ function person(who: string, roomId: string) {
     await host.takeBatch(batch, first)
   }
 
-  async function open() {
+  /** The window's page is there; it has not read the room yet. */
+  async function load() {
     await ask('supported_api_versions')
     await ask('content_loaded')
+  }
+  async function read() {
     for (const type of ['m.room.create', 'm.room.name', 'm.room.member', 'm.room.encryption', 'org.matrix.msc3401.call.member']) {
       const { events } = await ask<{ events: CallEvent[] }>('org.matrix.msc2876.read_events', { type, state_key: true, room_ids: [roomId] })
       events.forEach(put)
     }
+    // what the host held for the window goes out just after it answered the last read
+    await new Promise((done) => setTimeout(done))
+  }
+  async function open() {
+    await load()
+    await read()
   }
 
   async function joinCall(): Promise<{ error?: { message: string } }> {
@@ -243,7 +252,7 @@ function person(who: string, roomId: string) {
       .filter((e) => e.type === 'org.matrix.msc3401.call.member' && Object.keys(e.content).length > 0)
       .filter((e) => state.get(`m.room.member|${e.sender}`)?.content.membership === 'join')
   return {
-    host, userId, received, timeline, open, tick, joinCall,
+    host, userId, received, timeline, open, load, read, tick, joinCall,
     inCall: () => members().map((e) => name(e.sender)).toSorted(byName),
     /** The others whose picture and sound the window gets. */
     hears: () =>
@@ -318,6 +327,49 @@ describe('two people press the call button in the same room', () => {
     await anna.open()
     expect(anna.inCall()).toEqual(['ben'])
     expect(ben.inCall()).toEqual(['ben'])
+  })
+
+  it('what arrives after the window has loaded and before it has read the room is handed over after the read', async () => {
+    const anna = person('anna', ROOM)
+    const ben = person('ben', ROOM)
+    await anna.tick()
+    await anna.load()
+    const hand = await ben.send('m.reaction', { 'm.relates_to': { rel_type: 'm.annotation', event_id: '$x', key: 'h' } })
+    await anna.tick()
+    expect(anna.received).toEqual([])
+    await anna.read()
+    expect(anna.received.map((e) => e.event_id)).toEqual([hand.event_id])
+  })
+
+  it('a join held for the window is not replayed after the leave the window has read', async () => {
+    const anna = person('anna', ROOM)
+    await anna.tick()
+    await anna.load()
+    const ben = await benJoins()
+    await anna.tick()
+    await ben.leaveCall()
+    await anna.read()
+    expect(anna.inCall()).toEqual([])
+  })
+
+  it('both press at about the same time: each reads an empty room, joins, and hears of the other', async () => {
+    const anna = person('anna', ROOM)
+    const ben = person('ben', ROOM)
+    await anna.tick()
+    await ben.tick()
+    await anna.open()
+    await ben.open()
+    expect([anna.inCall(), ben.inCall()]).toEqual([[], []])
+    await anna.joinCall()
+    await ben.joinCall()
+    await anna.tick()
+    await ben.tick()
+
+    expect(anna.inCall()).toEqual(['anna', 'ben'])
+    expect(ben.inCall()).toEqual(['anna', 'ben'])
+    expect(sfu.size).toBe(1)
+    expect(anna.hears()).toEqual(['ben'])
+    expect(ben.hears()).toEqual(['anna'])
   })
 
   it('one who leaves is gone for the other, also when the window just disappears', async () => {
