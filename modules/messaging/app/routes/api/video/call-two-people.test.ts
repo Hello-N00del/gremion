@@ -157,6 +157,17 @@ let server: ReturnType<typeof chatServer>
 /** The identities the media server has in its rooms, from the tokens the token service gave out. */
 let sfu: Map<string, Set<string>>
 
+// What the window asks to receive (element-call b4dd44bd src/widget.ts: receiveState and receiveEvent). It
+// answers the host's 'capabilities' request with it: the request again, with a `response` (matrix-widget-api
+// 1.20.0 src/transport/PostmessageTransport.ts reply).
+const ASKED = [
+  ...['m.room.create', 'm.room.name', 'm.room.member', 'm.room.encryption', 'org.matrix.msc3401.call.member'].map((t) => `org.matrix.msc2762.receive.state.event:${t}`),
+  ...[
+    'org.matrix.rageshake_request', 'io.element.call.encryption_keys', 'm.reaction', 'm.room.redaction',
+    'io.element.call.reaction', 'org.matrix.msc4310.rtc.decline', 'org.matrix.msc4143.rtc.member',
+  ].map((t) => `org.matrix.msc2762.receive.event:${t}`),
+]
+
 // ── one person: the chat page's host, the chat stream of their page, and the call window ──────────────
 function person(who: string, roomId: string) {
   const userId = server.userOf(who)
@@ -187,6 +198,7 @@ function person(who: string, roomId: string) {
   function receive(message: unknown) {
     const m = structuredClone(message) as { api: string; action: string; requestId: string; response?: unknown; data?: { room_id?: string; state?: CallEvent[] } & Partial<CallEvent> }
     if (m.api === 'fromWidget') return answers.get(m.requestId)?.(m.response)
+    if (m.action === 'capabilities') host.handle({ ...m, response: { capabilities: ASKED } }, receive)
     if (m.action === 'send_event') {
       const event = m.data as CallEvent
       received.push(event)
@@ -439,6 +451,16 @@ describe('two people press the call button in the same room', () => {
     const stray = (room: string, type: string): CallEvent => ({ event_id: `$stray-${type}-${room}`, type, sender: server.userOf('ben'), room_id: room, origin_server_ts: 999, content: {} })
     await anna.host.takeBatch({ rooms: [{ roomId: OTHER, callEvents: [stray(OTHER, 'm.reaction')] }, { roomId: ROOM, callEvents: [stray(OTHER, 'm.reaction'), stray(ROOM, 'm.room.message'), stray(ROOM, 'm.room.power_levels')] }] }, false)
     expect(anna.received.slice(before)).toEqual([])
+  })
+
+  it('what is handed on is what the window asked to receive', async () => {
+    const anna = await annaInCall()
+    await anna.tick()
+    const before = anna.received.length
+    server.append(ROOM, server.userOf('ben'), 'org.matrix.msc3401.call', {}, '')
+    server.append(ROOM, server.userOf('ben'), 'org.matrix.msc4310.rtc.decline', {})
+    await anna.tick()
+    expect(anna.received.slice(before).map((e) => e.type)).toEqual(['org.matrix.msc4310.rtc.decline'])
   })
 
   it('an ordinary member may join: the room the product makes lets them write their membership', async () => {

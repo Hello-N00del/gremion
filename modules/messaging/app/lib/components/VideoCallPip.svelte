@@ -321,8 +321,10 @@
     // Validate origin — only accept messages from our element-call instance
     if (event.origin !== elementCallOrigin) return
 
-    const msg = event.data as { api?: string; widgetId?: string }
-    if (msg.api !== 'fromWidget' || msg.widgetId !== WIDGET_ID) return
+    const msg = event.data as { api?: string; widgetId?: string; response?: unknown }
+    // its own requests, and its replies to the host's (a reply keeps `toWidget` and adds a `response`)
+    const fromWindow = msg.api === 'fromWidget' || (msg.api === 'toWidget' && msg.response !== undefined)
+    if (!fromWindow || msg.widgetId !== WIDGET_ID) return
 
     // event.source is the iframe's contentWindow — always valid when a message
     // arrives from the frame, regardless of whether iframeRef has been set yet.

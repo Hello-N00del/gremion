@@ -27,6 +27,9 @@ const TYPES: ReadonlySet<string> = new Set([
   'io.element.call.reaction',
   'm.reaction',
   'm.room.redaction',
+  'org.matrix.msc4143.rtc.member',
+  'org.matrix.msc4310.rtc.decline',
+  'org.matrix.rageshake_request',
 ])
 
 /** The call events of one room of a sync batch, in the order given, each with the room it is from. */

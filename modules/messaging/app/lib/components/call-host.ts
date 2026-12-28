@@ -32,7 +32,7 @@ export interface CallBatch {
 }
 
 export interface CallHost {
-  /** A `fromWidget` message of the call window; `post` sends into that window. */
+  /** A message of the call window: its own request, or its reply to one of the host. `post` sends into that window. */
   handle(message: unknown, post: (message: unknown) => void): void
   /** A batch of the chat stream; `first` on the first batch of a stream, before which events may be missing. */
   takeBatch(batch: CallBatch, first: boolean): Promise<void>
@@ -72,11 +72,14 @@ const ELEMENT_CALL_CAPABILITIES = [
   'm.always_on_screen',
 ]
 
-/** The event types of one kind the window was granted to receive. */
-const granted = (kind: string): ReadonlySet<string> =>
-  new Set(ELEMENT_CALL_CAPABILITIES.filter((c) => c.startsWith(kind)).map((c) => c.slice(kind.length)))
-const RECEIVED_STATE = granted('org.matrix.msc2762.receive.state.event:')
-const RECEIVED_EVENTS = granted('org.matrix.msc2762.receive.event:')
+/** The event types of one kind among the capabilities the window was granted. */
+const granted = (capabilities: readonly string[], kind: string): ReadonlySet<string> =>
+  new Set(capabilities.filter((c) => c.startsWith(kind)).map((c) => c.slice(kind.length)))
+/** What may be handed to a window that was granted these: state types and event types. */
+const receivable = (capabilities: readonly string[]) => ({
+  state: granted(capabilities, 'org.matrix.msc2762.receive.state.event:'),
+  events: granted(capabilities, 'org.matrix.msc2762.receive.event:'),
+})
 
 export function createCallHost(deps: CallHostDeps): CallHost {
   let post: (message: unknown) => void = () => {}
@@ -99,6 +102,8 @@ export function createCallHost(deps: CallHostDeps): CallHost {
   // with the whole event; a state event among them updates the window's state.
   let windowHasRead = false // the window has read who is in the call: what follows may be sent
   let held: CallEvent[] = []
+  // the host grants what the window asks for; until the window has said what that is, the host's own list
+  let receives = receivable(ELEMENT_CALL_CAPABILITIES)
   const seen = new Set<string>()
   const stateTime = new Map<string, number>()
   const stateOf = (e: CallEvent) => `${e.type}|${e.state_key}`
@@ -117,7 +122,7 @@ export function createCallHost(deps: CallHostDeps): CallHost {
   function forward(events: CallEvent[]): void {
     for (const e of events) {
       if (e.room_id !== deps.roomId()) continue
-      if (!(e.state_key === undefined ? RECEIVED_EVENTS : RECEIVED_STATE).has(e.type)) continue
+      if (!(e.state_key === undefined ? receives.events : receives.state).has(e.type)) continue
       if (!note(e)) continue
       const redacts = e.redacts ?? e.content.redacts
       sendToWidget('send_event', e.type === 'm.room.redaction' && typeof redacts === 'string' ? { ...e, redacts } : e)
@@ -152,7 +157,14 @@ export function createCallHost(deps: CallHostDeps): CallHost {
 
   function handle(message: unknown, into: (message: unknown) => void): void {
     post = into
-    const msg = message as { requestId?: string; action?: string; data?: unknown }
+    const msg = message as { api?: string; requestId?: string; action?: string; data?: unknown; response?: { capabilities?: unknown } }
+
+    // the window's reply to a request of the host; nothing is answered to a reply
+    if (msg.api === 'toWidget') {
+      const asked = msg.response?.capabilities
+      if (msg.action === 'capabilities' && Array.isArray(asked)) receives = receivable(asked as string[])
+      return
+    }
 
     function respond(response: unknown, topLevel?: Record<string, unknown>): void {
       // element-call's PostmessageTransport.handleResponse resolves promises with
@@ -183,13 +195,12 @@ export function createCallHost(deps: CallHostDeps): CallHost {
         held = []
         seen.clear()
         stateTime.clear()
+        receives = receivable(ELEMENT_CALL_CAPABILITIES)
         respond({})
         sendToWidget('capabilities', { capabilities: ELEMENT_CALL_CAPABILITIES })
         break
 
       // element-call declares required capabilities; approve all of them.
-      // Handles both the v0.0.2 fromWidget request and any response to our
-      // proactive toWidget capabilities grant above.
       case 'capabilities':
       case 'org.matrix.msc2762.capabilities': {
         const caps = (msg.data as { capabilities?: string[] })?.capabilities ?? []

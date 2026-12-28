@@ -45,11 +45,38 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-const batch = (roomId: string, id: string) =>
+const batch = (roomId: string, id: string, type = 'org.matrix.msc3401.call.member') =>
   JSON.stringify({
     nextBatch: 's',
-    rooms: [{ roomId, events: [], callEvents: [{ event_id: id, type: 'org.matrix.msc3401.call.member', state_key: `_${id}`, sender: '@ben:platform.example.org', room_id: roomId, origin_server_ts: 5, content: {} }] }],
+    rooms: [{ roomId, events: [], callEvents: [{ event_id: id, type, ...(type === 'm.reaction' ? {} : { state_key: `_${id}` }), sender: '@ben:platform.example.org', room_id: roomId, origin_server_ts: 5, content: {} }] }],
   })
+
+/** A call in ROOM with its frame: what the frame says to the page, and what the page posts into it. */
+async function running() {
+  const r = render(VideoCallPip, { props: { user: { name: 'Test Person' } as never } })
+  startRoomCall(ROOM, 'Testraum')
+  const frame = await waitFor(() => {
+    const el = r.container.ownerDocument.querySelector('iframe')
+    if (!el) throw new Error('no iframe yet')
+    return el.contentWindow as Window
+  })
+  const post = vi.spyOn(frame, 'postMessage')
+  const fromFrame = (data: unknown) => window.dispatchEvent(new MessageEvent('message', { origin: 'https://a.example.org', source: frame, data }))
+  const widget = (action: string, data: unknown = {}) => fromFrame({ api: 'fromWidget', widgetId: 'element-call-pip', requestId: action, action, data })
+  const posted = () => post.mock.calls.map((c) => c[0] as { action: string; data?: { event_id?: string } })
+  return {
+    r,
+    told: () => posted().filter((m) => m.action === 'send_event').map((m) => m.data!.event_id),
+    /** The window loads, answers the host where an answer is given, and reads who is in the call. */
+    read: async (reply?: unknown) => {
+      widget('content_loaded')
+      if (reply) fromFrame(reply)
+      widget('org.matrix.msc2876.read_events', { type: 'org.matrix.msc3401.call.member', state_key: true, room_ids: [ROOM] })
+      await waitFor(() => expect(posted().some((m) => m.action.endsWith('read_events'))).toBe(true))
+      await new Promise((done) => setTimeout(done))
+    },
+  }
+}
 
 describe('the call window and the chat stream', () => {
   it('passes on what the stream says about the room of the call, and stops with the call', async () => {
@@ -80,5 +107,17 @@ describe('the call window and the chat stream', () => {
 
     endCall()
     await waitFor(() => expect(Stream.all[0]!.readyState).toBe(2))
+  })
+
+  it('lets the window answer what it wants to receive, and hands on no other type', async () => {
+    const call = await running()
+    // the answer to the host's request, as the window's library posts it: still `toWidget`, with a response
+    await call.read({
+      api: 'toWidget', widgetId: 'element-call-pip', requestId: 'host-1', action: 'capabilities', data: {},
+      response: { capabilities: ['org.matrix.msc2762.receive.event:m.reaction'] },
+    })
+    Stream.all[0]!.onmessage!({ data: batch(ROOM, '$ben') })
+    Stream.all[0]!.onmessage!({ data: batch(ROOM, '$hand', 'm.reaction') })
+    await waitFor(() => expect(call.told()).toEqual(['$hand']))
   })
 })
