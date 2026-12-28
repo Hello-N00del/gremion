@@ -25,7 +25,10 @@
       : ev.colour.primary
   }
 
-  const WEEKDAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So']
+  // Monday first, short names in the person's language, formatted as the week view formats them.
+  // 1 January 2024 was a Monday.
+  const weekdayFormat = new Intl.DateTimeFormat(currentIntlTag(), { weekday: 'short' })
+  const WEEKDAYS = Array.from({ length: 7 }, (_, i) => weekdayFormat.format(new Date(2024, 0, 1 + i)))
 
   function getCells(anchor: Date): Date[] {
     const year = anchor.getFullYear()

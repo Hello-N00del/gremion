@@ -42,6 +42,13 @@ describe('message catalogue (TASK-062 TDD 3)', () => {
     expect(enKeys).toEqual(deKeys)
   })
 
+  test('German never writes end-to-end encryption half in English', () => {
+    const mixed = Object.entries(de as Catalogue).filter(([, v]) => /end-to-end[ -]verschl/i.test(v))
+    expect(mixed.map(([k]) => k)).toEqual([])
+    expect((de as Catalogue)['votes.endEndEncryptedAnonymous']).toContain('Ende-zu-Ende-verschlüsselt')
+    expect((de as Catalogue)['elections.endEndEncryptedAnonymous']).toContain('Ende-zu-Ende-verschlüsselt')
+  })
+
   test('no translation is empty', () => {
     for (const [locale, catalogue] of Object.entries(catalogues)) {
       const empty = Object.entries(catalogue)
