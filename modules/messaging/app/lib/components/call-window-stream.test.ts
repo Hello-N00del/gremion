@@ -72,7 +72,9 @@ async function running(rendered?: ReturnType<typeof render>) {
       widget('content_loaded')
       if (reply) fromFrame(reply)
       widget('org.matrix.msc2876.read_events', { type: 'org.matrix.msc3401.call.member', state_key: true, room_ids: [ROOM] })
-      await waitFor(() => expect(posted().some((m) => m.action.endsWith('read_events'))).toBe(true))
+      await waitFor(() => {
+        if (!posted().some((m) => m.action.endsWith('read_events'))) throw new Error('the room is not read yet')
+      })
       await new Promise((done) => setTimeout(done))
     },
   }
@@ -119,6 +121,16 @@ describe('the call window and the chat stream', () => {
     Stream.all[0]!.onmessage!({ data: batch(ROOM, '$ben') })
     Stream.all[0]!.onmessage!({ data: batch(ROOM, '$hand', 'm.reaction') })
     await waitFor(() => expect(call.told()).toEqual(['$hand']))
+  })
+
+  it('hands on the memberships to a window that asks for them as its library spells it', async () => {
+    const call = await running()
+    await call.read({
+      api: 'toWidget', widgetId: 'element-call-pip', requestId: 'host-1', action: 'capabilities', data: {},
+      response: { capabilities: ['org.matrix.msc2762.receive.state_event:org.matrix.msc3401.call.member'] },
+    })
+    Stream.all[0]!.onmessage!({ data: batch(ROOM, '$ben') })
+    await waitFor(() => expect(call.told()).toEqual(['$ben']))
   })
 
   it('posts nothing into the window of the next call before that window has read the room', async () => {

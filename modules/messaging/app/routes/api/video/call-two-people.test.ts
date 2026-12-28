@@ -159,9 +159,10 @@ let sfu: Map<string, Set<string>>
 
 // What the window asks to receive (element-call b4dd44bd src/widget.ts: receiveState and receiveEvent). It
 // answers the host's 'capabilities' request with it: the request again, with a `response` (matrix-widget-api
-// 1.20.0 src/transport/PostmessageTransport.ts reply).
+// 1.20.0 src/transport/PostmessageTransport.ts reply). The strings are spelled as that library builds them
+// (src/models/WidgetEventCapability.ts): `state_event` for state, `event` for the timeline.
 const ASKED = [
-  ...['m.room.create', 'm.room.name', 'm.room.member', 'm.room.encryption', 'org.matrix.msc3401.call.member'].map((t) => `org.matrix.msc2762.receive.state.event:${t}`),
+  ...['m.room.create', 'm.room.name', 'm.room.member', 'm.room.encryption', 'org.matrix.msc3401.call.member'].map((t) => `org.matrix.msc2762.receive.state_event:${t}`),
   ...[
     'org.matrix.rageshake_request', 'io.element.call.encryption_keys', 'm.reaction', 'm.room.redaction',
     'io.element.call.reaction', 'org.matrix.msc4310.rtc.decline', 'org.matrix.msc4143.rtc.member',

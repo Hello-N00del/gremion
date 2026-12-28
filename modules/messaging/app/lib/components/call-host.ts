@@ -46,17 +46,17 @@ export interface CallHost {
 const ELEMENT_CALL_CAPABILITIES = [
   'org.matrix.msc2762.receive.event:m.call.member',
   'org.matrix.msc2762.send.event:m.call.member',
-  'org.matrix.msc2762.receive.state.event:m.call.member',
-  'org.matrix.msc2762.send.state.event:m.call.member',
-  'org.matrix.msc2762.receive.state.event:org.matrix.msc3401.call',
-  'org.matrix.msc2762.send.state.event:org.matrix.msc3401.call',
-  'org.matrix.msc2762.receive.state.event:org.matrix.msc3401.call.member',
-  'org.matrix.msc2762.send.state.event:org.matrix.msc3401.call.member',
+  'org.matrix.msc2762.receive.state_event:m.call.member',
+  'org.matrix.msc2762.send.state_event:m.call.member',
+  'org.matrix.msc2762.receive.state_event:org.matrix.msc3401.call',
+  'org.matrix.msc2762.send.state_event:org.matrix.msc3401.call',
+  'org.matrix.msc2762.receive.state_event:org.matrix.msc3401.call.member',
+  'org.matrix.msc2762.send.state_event:org.matrix.msc3401.call.member',
   // the room state the window reads at its start, and is told of when it changes
-  'org.matrix.msc2762.receive.state.event:m.room.create',
-  'org.matrix.msc2762.receive.state.event:m.room.name',
-  'org.matrix.msc2762.receive.state.event:m.room.member',
-  'org.matrix.msc2762.receive.state.event:m.room.encryption',
+  'org.matrix.msc2762.receive.state_event:m.room.create',
+  'org.matrix.msc2762.receive.state_event:m.room.name',
+  'org.matrix.msc2762.receive.state_event:m.room.member',
+  'org.matrix.msc2762.receive.state_event:m.room.encryption',
   'org.matrix.msc2762.receive.event:io.element.call.encryption_keys',
   'org.matrix.msc2762.send.event:io.element.call.encryption_keys',
   // In-call emoji reactions
@@ -74,12 +74,15 @@ const ELEMENT_CALL_CAPABILITIES = [
   'm.always_on_screen',
 ]
 
+// A capability is spelled as the window's library builds it (matrix-widget-api 1.20.0
+// src/models/WidgetEventCapability.ts): `...receive.state_event:<type>` for state, `...receive.event:<type>` for the
+// timeline. The pinned window asks for no single state key, so none is read here.
 /** The event types of one kind among the capabilities the window was granted. */
 const granted = (capabilities: readonly string[], kind: string): ReadonlySet<string> =>
   new Set(capabilities.filter((c) => c.startsWith(kind)).map((c) => c.slice(kind.length)))
 /** What may be handed to a window that was granted these: state types and event types. */
 const receivable = (capabilities: readonly string[]) => ({
-  state: granted(capabilities, 'org.matrix.msc2762.receive.state.event:'),
+  state: granted(capabilities, 'org.matrix.msc2762.receive.state_event:'),
   events: granted(capabilities, 'org.matrix.msc2762.receive.event:'),
 })
 
