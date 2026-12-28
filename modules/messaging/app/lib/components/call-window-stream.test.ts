@@ -52,8 +52,8 @@ const batch = (roomId: string, id: string, type = 'org.matrix.msc3401.call.membe
   })
 
 /** A call in ROOM with its frame: what the frame says to the page, and what the page posts into it. */
-async function running() {
-  const r = render(VideoCallPip, { props: { user: { name: 'Test Person' } as never } })
+async function running(rendered?: ReturnType<typeof render>) {
+  const r = rendered ?? render(VideoCallPip, { props: { user: { name: 'Test Person' } as never } })
   startRoomCall(ROOM, 'Testraum')
   const frame = await waitFor(() => {
     const el = r.container.ownerDocument.querySelector('iframe')
@@ -119,5 +119,17 @@ describe('the call window and the chat stream', () => {
     Stream.all[0]!.onmessage!({ data: batch(ROOM, '$ben') })
     Stream.all[0]!.onmessage!({ data: batch(ROOM, '$hand', 'm.reaction') })
     await waitFor(() => expect(call.told()).toEqual(['$hand']))
+  })
+
+  it('posts nothing into the window of the next call before that window has read the room', async () => {
+    const first = await running()
+    await first.read()
+    endCall()
+    await waitFor(() => expect(first.r.container.ownerDocument.querySelector('iframe')).toBeNull())
+
+    const next = await running(first.r)
+    Stream.all.at(-1)!.onmessage!({ data: batch(ROOM, '$early') })
+    await new Promise((done) => setTimeout(done))
+    expect(next.told()).toEqual([])
   })
 })

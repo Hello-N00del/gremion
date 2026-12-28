@@ -303,7 +303,7 @@
   const inRoomCall = $derived(callStore.status !== 'idle' && callStore.matrixRoomId.startsWith('!'))
   $effect(() => {
     if (!inRoomCall) return
-    return joinChatStream({
+    const leave = joinChatStream({
       message: (data, first) => {
         let batch: CallBatch
         try {
@@ -315,6 +315,10 @@
         void host.takeBatch(batch, first)
       },
     })
+    return () => {
+      leave()
+      host.end()
+    }
   })
 
   function handleWidgetMessage(event: MessageEvent): void {

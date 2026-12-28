@@ -170,6 +170,7 @@ const ASKED = [
 
 // ── one person: the chat page's host, the chat stream of their page, and the call window ──────────────
 function person(who: string, roomId: string) {
+  let callRoom = roomId // what the page's call is in
   const userId = server.userOf(who)
   const state = new Map<string, CallEvent>()
   const timeline: CallEvent[] = []
@@ -189,7 +190,7 @@ function person(who: string, roomId: string) {
 
   const host: CallHost = createCallHost({
     widgetId: 'element-call-pip',
-    roomId: () => roomId,
+    roomId: () => callRoom,
     credentials: () => credentials,
     setCredentials: (c) => (credentials = c),
     hangUp: () => {},
@@ -273,6 +274,8 @@ function person(who: string, roomId: string) {
       .filter((e) => e.type === 'org.matrix.msc3401.call.member' && Object.keys(e.content).length > 0)
       .filter((e) => state.get(`m.room.member|${e.sender}`)?.content.membership === 'join')
   return {
+    startCallIn: (id: string) => (callRoom = id),
+    close: () => ask('io.element.close'),
     host, userId, received, timeline, open, load, read, tick, joinCall, holdAnswers,
     inCall: () => members().map((e) => name(e.sender)).toSorted(byName),
     /** The others whose picture and sound the window gets. */
@@ -490,6 +493,26 @@ describe('two people press the call button in the same room', () => {
     server.append(ROOM, server.userOf('ben'), 'org.matrix.msc4310.rtc.decline', {})
     await anna.tick()
     expect(anna.received.slice(before).map((e) => e.type)).toEqual(['org.matrix.msc4310.rtc.decline'])
+  })
+
+  it('nothing more is handed on after the window has said that the call is over', async () => {
+    const anna = await annaInCall()
+    await anna.tick()
+    await anna.close()
+    const before = anna.received.length
+    await benJoins()
+    await anna.tick()
+    expect(anna.received.slice(before)).toEqual([])
+  })
+
+  it('for a call in another room nothing is handed on before the new window has read that room', async () => {
+    const anna = await annaInCall()
+    await anna.tick()
+    const before = anna.received.length
+    anna.startCallIn(OTHER)
+    server.append(OTHER, server.userOf('cara'), 'm.reaction', {})
+    await anna.tick()
+    expect(anna.received.slice(before)).toEqual([])
   })
 
   it('an ordinary member may join: the room the product makes lets them write their membership', async () => {

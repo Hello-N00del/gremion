@@ -36,6 +36,8 @@ export interface CallHost {
   handle(message: unknown, post: (message: unknown) => void): void
   /** A batch of the chat stream; `first` on the first batch of a stream, before which events may be missing. */
   takeBatch(batch: CallBatch, first: boolean): Promise<void>
+  /** The call is over: what was known of its window is forgotten and nothing more is posted into it. */
+  end(): void
 }
 
 // All capabilities element-call needs for MatrixRTC widget mode.
@@ -100,7 +102,8 @@ export function createCallHost(deps: CallHostDeps): CallHost {
   // The window reads the room once, at its start (the host advertises no msc2762_update_state, so the
   // window's client reads each state type). Every later change reaches it only from here, as a `send_event`
   // with the whole event; a state event among them updates the window's state.
-  let windowHasRead = false // the window has read who is in the call: what follows may be sent
+  let readRoom: string | null = null // the room the window has read: what follows there may be sent
+  let loads = 0 // counts the windows: a read that was asked for an earlier one says nothing about this one
   let held: CallEvent[] = []
   // the host grants what the window asks for; until the window has said what that is, the host's own list
   let receives = receivable(ELEMENT_CALL_CAPABILITIES)
@@ -111,6 +114,22 @@ export function createCallHost(deps: CallHostDeps): CallHost {
   // event's id is known. The person's own ones wait while a send is on its way.
   let sending = 0
   let own: CallEvent[] = []
+
+  /** A window that loads, or one whose call is over, knows nothing. */
+  function forget(): void {
+    loads++
+    readRoom = null
+    held = []
+    own = []
+    seen.clear()
+    stateTime.clear()
+    receives = receivable(ELEMENT_CALL_CAPABILITIES)
+  }
+
+  function end(): void {
+    forget()
+    post = () => {}
+  }
 
   /** Takes note of an event the window now has; false for one it has already, or a state older than that. */
   function note(e: CallEvent): boolean {
@@ -152,7 +171,7 @@ export function createCallHost(deps: CallHostDeps): CallHost {
 
   async function takeBatch(batch: CallBatch, first: boolean): Promise<void> {
     const events = batch.rooms.filter((r) => r.roomId === deps.roomId()).flatMap((r) => r.callEvents ?? [])
-    if (!windowHasRead) {
+    if (readRoom !== deps.roomId()) {
       held.push(...events)
       return
     }
@@ -198,13 +217,7 @@ export function createCallHost(deps: CallHostDeps): CallHost {
       // Respond immediately, then proactively send our capability grant so
       // element-call can proceed with MatrixRTC without waiting (v0.0.1 flow).
       case 'content_loaded':
-        // a window that loads knows nothing yet
-        windowHasRead = false
-        held = []
-        own = []
-        seen.clear()
-        stateTime.clear()
-        receives = receivable(ELEMENT_CALL_CAPABILITIES)
+        forget()
         respond({})
         sendToWidget('capabilities', { capabilities: ELEMENT_CALL_CAPABILITIES })
         break
@@ -344,12 +357,13 @@ export function createCallHost(deps: CallHostDeps): CallHost {
           state_key?: string | boolean
           room_id?: string
         }
+        const asked = { load: loads, room: d.room_id ?? deps.roomId() }
         deps.fetch('/api/video/matrix-widget-action', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             action: 'read_events',
-            roomId: d.room_id ?? deps.roomId(),
+            roomId: asked.room,
             type: d.type,
             stateKey: d.state_key === true ? '*' : (d.state_key ?? '*'),
           }),
@@ -362,8 +376,8 @@ export function createCallHost(deps: CallHostDeps): CallHost {
           })
           .catch(() => respond({ events: [] }))
           .finally(() => {
-            if (d.type !== CALL_MEMBER_STATE) return
-            windowHasRead = true
+            if (d.type !== CALL_MEMBER_STATE || asked.load !== loads) return
+            readRoom = asked.room
             forward(held)
             held = []
           })
@@ -399,6 +413,7 @@ export function createCallHost(deps: CallHostDeps): CallHost {
       // Respond before calling endCall so the iframe receives the ack.
       case 'io.element.close':
         respond({})
+        end()
         deps.hangUp()
         break
 
@@ -408,5 +423,5 @@ export function createCallHost(deps: CallHostDeps): CallHost {
     }
   }
 
-  return { handle, takeBatch }
+  return { handle, takeBatch, end }
 }
