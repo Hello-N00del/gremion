@@ -25,7 +25,7 @@ beforeEach(() => {
       new Response(
         JSON.stringify(
           url === '/api/video/running-calls'
-            ? { rooms: running ? [{ roomId: ROOM, name: 'Finance', members: [{ key: 'k', sender: '@a:m', until: Date.now() + 3_600_000 }] }] : [] }
+            ? { rooms: running ? [{ roomId: ROOM, name: 'Finance', members: [{ key: 'k', sender: '@a:m', ts: 1, until: Date.now() + 3_600_000 }] }] : [] }
             : { success: true, data: [{ roomId: ROOM, name: 'Finance', unreadCount: 0, lastMessageTs: 0 }] },
         ),
       ),

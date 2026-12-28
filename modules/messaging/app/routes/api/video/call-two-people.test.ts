@@ -58,6 +58,11 @@ function chatServer() {
   const delayed = new Map<string, { room: string; type: string; key: string; content: Record<string, unknown>; sender: string }>()
   let n = 0
   const userOf = (token: string) => `@${token}:matrix.test`
+  // Synapse 1.166.0 keeps the answer to a sync for two minutes (config/cache.py sync_response_cache_duration,
+  // handlers/sync.py response_cache) and gives it again to the same question of the same person. Only an empty
+  // answer to a sync with a position is not kept. A read of a room's state or of the joined rooms is not cached.
+  const syncCache = new Map<string, { until: number; body: unknown }>()
+  const unreadable = new Set<string>()
 
   function append(room: string, sender: string, type: string, content: Record<string, unknown>, stateKey?: string): CallEvent {
     n++
@@ -77,6 +82,11 @@ function chatServer() {
     append(id, userOf(who), 'm.room.member', { membership: 'join' }, userOf(who))
   }
 
+  function leave(id: string, who: string) {
+    append(id, userOf(who), 'm.room.member', { membership: 'leave' }, userOf(who))
+    rooms.get(id)!.members.delete(userOf(who))
+  }
+
   const answer = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
   const forbidden = () => answer({ errcode: 'M_FORBIDDEN', error: 'not allowed' }, 403)
 
@@ -90,15 +100,21 @@ function chatServer() {
     if (url.pathname.endsWith('/openid/request_token')) return answer({ access_token: who, token_type: 'Bearer', matrix_server_name: 'matrix.test', expires_in: 3600 })
     if (url.pathname.endsWith('/openid/userinfo')) return answer({ sub: userOf(url.searchParams.get('access_token')!) })
     if (url.pathname.endsWith('/notifications')) return answer({ notifications: [] })
+    if (url.pathname.endsWith('/joined_rooms')) return answer({ joined_rooms: [...rooms].filter(([, r]) => r.members.has(user)).map(([id]) => id) })
     if (url.pathname.endsWith('/sync')) {
       const since = url.searchParams.get('since')
+      const asked = `${who}${url.search}`
+      const kept = syncCache.get(asked)
+      if (kept && kept.until > Date.now()) return answer(kept.body)
       const join: Record<string, unknown> = {}
       for (const [id, room] of rooms) {
         if (!room.members.has(user)) continue
         const events = log.slice(since ? Number(since) : 0).filter((e) => e.room_id === id)
         join[id] = since ? { timeline: { events } } : { state: { events: [...room.state.values()] }, timeline: { events: [] } }
       }
-      return answer({ next_batch: String(log.length), rooms: { join } })
+      const result = { next_batch: String(log.length), rooms: { join } }
+      if (!since || String(log.length) !== since) syncCache.set(asked, { until: Date.now() + 120_000, body: result })
+      return answer(result)
     }
     const at = path.indexOf('rooms')
     if (at >= 0) {
@@ -106,7 +122,7 @@ function chatServer() {
       const room = rooms.get(id)
       if (!room?.members.has(user)) return forbidden()
       const [verb, type, key] = [path[at + 2], path[at + 3]!, path[at + 4]!]
-      if (verb === 'state' && type === undefined) return answer([...room.state.values()])
+      if (verb === 'state' && type === undefined) return unreadable.has(id) ? answer({ errcode: 'M_UNKNOWN' }, 500) : answer([...room.state.values()])
       if (verb === 'state') {
         if ((room.levels.events[type] ?? room.levels.state_default) > 0) return forbidden()
         if (key.startsWith('@') && key !== user) return forbidden()
@@ -134,7 +150,7 @@ function chatServer() {
       append(d.room, d.sender, d.type, d.content, d.key)
     }
   }
-  return { rooms, addRoom, join, append, handle, fireDelayedLeaves, userOf }
+  return { rooms, addRoom, join, leave, append, handle, fireDelayedLeaves, userOf, unreadable }
 }
 let server: ReturnType<typeof chatServer>
 
@@ -387,11 +403,16 @@ describe('two people press the call button in the same room', () => {
 })
 
 describe('a call that is running is announced to the room', () => {
-  /** What the chat page of `who` is told about running calls. */
-  const announced = async (who: string) => {
+  type Told = { roomId: string; name: string; members: Array<{ until: number | null }> }
+  const ask = async (who: string) => {
     const res = await runningCallsRoute({ locals: { auth: async () => ({ accessToken: who }) } } as never)
-    return ((await res.json()) as { rooms: Array<{ roomId: string; name: string; members: Array<{ until: number }> }> }).rooms
+    return { status: res.status, rooms: ((await res.json()) as { rooms?: Told[] }).rooms ?? [] }
   }
+  /** The calls the chat page of `who` is told are running. */
+  const announced = async (who: string) =>
+    (await ask(who)).rooms
+      .map((room) => ({ ...room, members: room.members.filter((m) => m.until !== null && m.until > Date.now()) }))
+      .filter((room) => room.members.length > 0)
   // the server's clock in this test is a counter: a membership of now, as the window writes it
   beforeEach(() => vi.spyOn(Date, 'now').mockReturnValue(1_000))
   afterEach(() => vi.restoreAllMocks())
@@ -404,6 +425,32 @@ describe('a call that is running is announced to the room', () => {
     expect(call).toMatchObject({ roomId: ROOM, name: 'Finance committee' })
     expect(call!.members).toHaveLength(1)
     expect(await announced('cara')).toEqual([])
+    expect((await ask('cara')).rooms.map((r) => r.roomId)).toEqual([OTHER])
+  })
+
+  it('is told on the next question after somebody joined, and gone on the next after they left', async () => {
+    expect(await announced('ben')).toEqual([])
+    const anna = await annaInCall()
+    expect((await announced('ben')).map((r) => r.roomId)).toEqual([ROOM])
+    await anna.leaveCall()
+    expect(await announced('ben')).toEqual([])
+  })
+
+  it('does not count somebody who is no longer in the room', async () => {
+    await annaInCall()
+    server.leave(ROOM, 'anna')
+    expect(await announced('ben')).toEqual([])
+  })
+
+  it('still names the other rooms when one cannot be read, and keeps that one in the list', async () => {
+    server.join(OTHER, 'ben')
+    await annaInCall()
+    server.unreadable.add(OTHER)
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { status, rooms } = await ask('ben')
+    expect(status).toBe(200)
+    expect(rooms.map((r) => r.roomId)).toEqual([ROOM, OTHER])
+    expect((await announced('ben')).map((r) => r.roomId)).toEqual([ROOM])
   })
 
   it('goes away when the last person has left, or the server has sent the leave of a window that is gone', async () => {
