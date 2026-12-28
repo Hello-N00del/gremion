@@ -5,6 +5,7 @@
 // validateCreatePlacement applies when the form is submitted.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { Role } from '$lib/auth'
+import { inLocale } from '$lib/i18n/in-locale.testkit'
 import type { OrgSchema } from '$lib/server/governance/org-schema'
 
 const h = vi.hoisted(() => ({
@@ -138,5 +139,38 @@ describe('members/committees/new action: the display label', () => {
     const res = await outcome({ name: 'A', kind: 'group', kindLabel: 'x'.repeat(41) })
     expect(res).toMatchObject({ status: 400 })
     expect(h.createOrgUnit).not.toHaveBeenCalled()
+  })
+})
+
+describe('members/committees/new load: the kinds in the person\'s language', () => {
+  const labels = async (locale: 'de' | 'en') => {
+    const out = (await inLocale(locale, () => load(event([Role.CouncilAdmin])))) as { kinds: { label: string }[] }
+    return out.kinds.map((k) => k.label)
+  }
+
+  it('names the shipped kinds in the language of the request', async () => {
+    expect(await labels('en')).toEqual(['Committee', 'Department', 'Group'])
+    expect(await labels('de')).toEqual(['Gremium', 'Referat', 'Gruppe'])
+  })
+
+  it('leaves a label the customer chose as written in both languages', async () => {
+    h.loadOrgSchema.mockResolvedValue({
+      kinds: { ...SCHEMA.kinds, committee: { ...SCHEMA.kinds.committee, label: 'Kommission' } },
+    })
+    expect(await labels('en')).toEqual(['Committee', 'Kommission', 'Group'])
+    expect(await labels('de')).toEqual(['Gremium', 'Kommission', 'Gruppe'])
+  })
+})
+
+describe('members/committees/new action: the label says the same as the word the form shows', () => {
+  it('stores nothing when the typed label is the kind in the language of the request', async () => {
+    await inLocale('en', () => outcome({ name: 'A', kind: 'group', kindLabel: 'Group' }))
+    await inLocale('en', () => outcome({ name: 'B', kind: 'group', kindLabel: 'Gruppe' }))
+    expect(h.createOrgUnit.mock.calls.map((c) => c[1].kindLabel)).toEqual([null, null])
+  })
+
+  it('keeps an English word as a label of its own for a person who reads German', async () => {
+    await inLocale('de', () => outcome({ name: 'A', kind: 'group', kindLabel: 'Group' }))
+    expect(h.createOrgUnit.mock.calls.map((c) => c[1].kindLabel)).toEqual(['Group'])
   })
 })

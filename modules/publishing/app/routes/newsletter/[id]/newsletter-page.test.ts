@@ -198,3 +198,18 @@ describe('newsletter page: the send time field, in a browser on German time', ()
     expect(await schedule(null, '2026-07-02T09:30')).toEqual({ shown: '', sent: '2026-07-02T07:30:00.000Z' })
   })
 })
+
+describe('newsletter page: the editor language', () => {
+  it.each(['de', 'en'])('opens the editor in the person\'s language, %s', (locale) => {
+    document.documentElement.lang = locale
+    const data = {
+      newsletter: { id: 5, title: 'T', status: 'draft', error: null, scheduled_at: null, sent_at: null },
+      wopiToken: { editorUrl: 'https://office.example.test/cool.html?WOPISrc=wopi&access_token=tok', tokenTtl: 60 },
+    }
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { container } = render(Page, { props: { data } as any })
+    const src = new URL((container.querySelector('iframe') as HTMLIFrameElement).getAttribute('src') as string)
+    expect(src.searchParams.getAll('lang')).toEqual([locale])
+    expect(src.searchParams.get('closebutton')).toBe('1')
+  })
+})
