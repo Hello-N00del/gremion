@@ -553,7 +553,7 @@ describe('two people press the call button in the same room', () => {
     expect(anna.inCall()).toEqual(['anna'])
   })
 
-  it('a read the earlier window asked for, answered after the window loaded again, does not open the way for the new one', async () => {
+  it('a read the earlier window asked for, answered after the window loaded again, does not open the way for the new one; its own read does', async () => {
     const anna = person('anna', ROOM)
     await anna.tick()
     await anna.load()
@@ -563,6 +563,20 @@ describe('two people press the call button in the same room', () => {
     await anna.reload()
     release()
     await earlier
+    const ben = await benJoins()
+    await anna.tick()
+    expect(anna.received).toEqual([])
+    await anna.read()
+    await ben.leaveCall()
+    await anna.tick()
+    expect(anna.inCall()).toEqual([])
+  })
+
+  it('after the window loaded again, a read of another type does not open the way before it has read the call members', async () => {
+    const anna = await annaInCall()
+    await anna.tick()
+    await anna.reload()
+    await anna.readOne('m.room.name')
     await benJoins()
     await anna.tick()
     expect(anna.received).toEqual([])
