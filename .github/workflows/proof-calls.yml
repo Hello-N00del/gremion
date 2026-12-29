@@ -123,10 +123,10 @@ jobs:
           done
           # The two files gremion-render writes on a host, from the same templates; the relay stays off.
           PLATFORM_DOMAIN="$domain" PILOT_TENANT_HOST="$host" envsubst '${PLATFORM_DOMAIN} ${PILOT_TENANT_HOST}' \
-            < docker/element-call/config.json.tmpl > docker/element-call/config.json
+            < docker/element-call/config.json.tmpl | sudo tee docker/element-call/config.json >/dev/null
           LIVEKIT_RTC_PORT_END=45100 LIVEKIT_TURN_ENABLED=false LIVEKIT_TURN_DOMAIN=turn.invalid \
             envsubst '${LIVEKIT_RTC_PORT_END} ${LIVEKIT_TURN_ENABLED} ${LIVEKIT_TURN_DOMAIN}' \
-            < docker/livekit/livekit.yaml.tmpl > docker/livekit/livekit.yaml
+            < docker/livekit/livekit.yaml.tmpl | sudo tee docker/livekit/livekit.yaml >/dev/null
           jq -e .livekit.livekit_service_url docker/element-call/config.json >/dev/null
           echo "127.0.0.1 ${domain} ${host}" | sudo tee -a /etc/hosts >/dev/null
           {
