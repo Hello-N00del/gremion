@@ -51,7 +51,8 @@ gremion-ui/src/lib/server/profile/account-actions.ts#fn:startAccountAction:1 | i
 gremion-ui/src/lib/server/profile/own-name.ts#fn:saveOwnName:1 | if (!user || typeof user.id !== 'string' || user.id === '' || !(await checkRight(event, user, { right: 'idt.profile.edit', scope: 'customer', legacy: Role.Member, site: 'gremion-ui/src/lib/server/profile/own-name.ts#fn:saveOwnName:1', module: 'kernel' }))) {
 gremion-ui/src/lib/server/search/palette-search.ts#fn:searchForPalette:1 | const isAdmin = hasRole(roles, Role.CouncilAdmin) || hasRole(roles, Role.ITAdmin)
 gremion-ui/src/routes/+layout.server.ts#layout:load:1 | filterNavForSession(navSchema, helpers, [...roles, Role.Guest], disabledModules),
-gremion-ui/src/routes/+layout.server.ts#layout:load:2 | loadCounts(helpers.canApproveAny(), financeEnabled, modules.votes !== false),
+gremion-ui/src/routes/+layout.server.ts#layout:load:2 | const crumbPages = await loadCrumbPages(event, [...roles, Role.Guest])
+gremion-ui/src/routes/+layout.server.ts#layout:load:3 | loadCounts(helpers.canApproveAny(), financeEnabled, modules.votes !== false),
 gremion-ui/src/routes/+page.server.ts#load:load:1 | if (user && !hasRole(user.roles, Role.Member)) {
 gremion-ui/src/routes/+page.server.ts#load:load:2 | if (!helpers.canApproveAny()) {
 gremion-ui/src/routes/+page.server.ts#load:load:3 | const isAdmin = groups.includes('admin')

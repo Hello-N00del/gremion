@@ -6,6 +6,8 @@
  *   - at desktop width all three parts render in their wrappers; the live-call indicator only while a call runs;
  *   - below 768 px the chips are hidden (they live in the drawer) while the live-call indicator and the bell
  *     are kept, the bell's target at least the shell control size (44 CSS px);
+ *   - in the column bar (768 px and up) a running call stays whole whatever else the bar holds, and the chips are
+ *     shown whole or not at all;
  *   - the bell opens a popover whose width is min(348px, 100vw - 32px): 348 px on a desktop, never past a
  *     320 px viewport; opening it marks nothing read (no request is made); Escape closes it and returns focus.
  */
@@ -15,7 +17,7 @@ import { render, cleanup } from '@testing-library/svelte'
 import { page as vpage, userEvent } from 'vitest/browser'
 import Fixture from './fixtures/MessagingShellFixture.svelte'
 import { FIXTURE_NAV, nextFrame } from '$lib/components/layout/fixtures/shell-harness'
-import { NAV_CONTROL_SIZE } from '$lib/components/layout/nav-constants'
+import { NAV_CLASS_EXPANDED, NAV_CONTROL_SIZE } from '$lib/components/layout/nav-constants'
 import { TOPBAR_SLOT_BELOW_RAIL } from '$lib/components/layout/topbar-slot'
 import { callStore } from '$lib/stores/call-store.svelte'
 import slot from '$lib/modules/slots/messaging.slot'
@@ -106,6 +108,54 @@ describe('below the rail breakpoint (600 px)', () => {
     const box = bell.getBoundingClientRect()
     expect(box.width).toBeGreaterThanOrEqual(NAV_CONTROL_SIZE.normal)
     expect(box.height).toBeGreaterThanOrEqual(NAV_CONTROL_SIZE.normal)
+  })
+})
+
+describe('the column bar with a call running', () => {
+  const box = (sel: string) => $(sel)!.getBoundingClientRect()
+
+  /** Whole, inside its slot; or moved to the slot's clipped second line. A chip cut through is neither. */
+  function chipState(): 'whole' | 'gone' | 'cut' {
+    const slot = box('[data-topbar-slot="chips"]')
+    const chip = box('[data-topbar-slot="chips"] .mx-chip')
+    if (chip.top >= slot.bottom + 4) return 'gone'
+    const inside = chip.left >= slot.left - 0.5 && chip.right <= slot.right + 0.5
+    return inside && chip.bottom <= slot.bottom + 0.5 ? 'whole' : 'cut'
+  }
+
+  async function running(width: number, menu: 'rail' | 'expanded', instanceState: 'ready' | 'degraded') {
+    document.documentElement.classList.toggle(NAV_CLASS_EXPANDED, menu === 'expanded')
+    await vpage.viewport(width, 800)
+    pageState.data = { counts: COUNTS, instanceState }
+    callStore.status = 'active'
+    render(Fixture, { props: { nav: FIXTURE_NAV, activeHref: '/members', counts: COUNTS } })
+    await vi.waitFor(() => expect($('[data-topbar-slot="liveCall"] .call-live')).not.toBeNull())
+    await nextFrame()
+  }
+
+  afterEach(() => document.documentElement.classList.remove(NAV_CLASS_EXPANDED))
+
+  for (const width of [768, 850, 1024]) {
+    for (const menu of ['rail', 'expanded'] as const) {
+      for (const instanceState of ['ready', 'degraded'] as const) {
+        test(`${width} px, menu ${menu}, instance ${instanceState}: the call is whole, no chip is cut through`, async () => {
+          await running(width, menu, instanceState)
+          const wrapper = box('[data-topbar-slot="liveCall"]')
+          const call = box('[data-topbar-slot="liveCall"] .call-live')
+          expect(call.width, 'the call chip was measured').toBeGreaterThan(50)
+          expect(call.right).toBeLessThanOrEqual(wrapper.right + 0.5)
+          expect(chipState()).not.toBe('cut')
+          expect(box('header.topbar .logout').right).toBeLessThanOrEqual(box('header.topbar').right + 0.5)
+          expect(box('header.topbar .search').width).toBeGreaterThanOrEqual(50)
+          expect(box('header.topbar').height).toBeLessThan(58)
+        })
+      }
+    }
+  }
+
+  test('768 px, menu rail, instance ready: there is room, so the chat chip is shown too', async () => {
+    await running(768, 'rail', 'ready')
+    expect(chipState()).toBe('whole')
   })
 })
 

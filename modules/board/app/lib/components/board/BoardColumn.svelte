@@ -1,12 +1,10 @@
 <script lang="ts">
   import { t } from '$lib/i18n'
-  import { dndzone, setAriaStrings } from 'svelte-dnd-action'
-  import { browser } from '$app/environment'
+  import { dndzone } from 'svelte-dnd-action'
   import { invalidateAll } from '$app/navigation'
   import Icon from '$lib/components/ui/Icon.svelte'
   import Card from './Card.svelte'
   import type { CardView } from './types'
-  import { dragAnnouncements } from './dnd-announcements'
 
   let {
     boardId,
@@ -15,10 +13,6 @@
     onopen,
   }: { boardId: string; stack: { id: string; name: string }; cards: CardView[]; onopen?: (card: CardView) => void } =
     $props()
-
-  // Screen readers hear the drag and drop in the person's language. The library keeps these texts for the whole
-  // document, so they are set in the browser only; the language is fixed for a loaded document.
-  if (browser) setAriaStrings(dragAnnouncements($t))
 
   // A card's status IS the stack it sits in; the terminal stacks get the
   // struck-through / "Erledigt" treatment (matches the v6 prototype).
