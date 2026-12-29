@@ -146,7 +146,7 @@ test('(2) member, keyboard only at 390: trap, Escape returns focus, a route link
   await page.keyboard.press('Enter')
   await page.waitForURL((u) => u.pathname === other)
   await expect(drawer(page)).toHaveCount(0)
-  await expect(page.locator('[aria-current="page"]')).toHaveAttribute('href', other)
+  await expect(page.locator('a[aria-current="page"]')).toHaveAttribute('href', other)
   await expect(hamburger(page)).not.toBeFocused()
   await page.keyboard.press('Tab')
   await expect(page.getByRole('link', { name: 'Zum Inhalt springen' })).toBeFocused()
@@ -223,7 +223,8 @@ test('(6) council admin: exactly one aria-current link on every route in drawer,
       await page.goto(route)
       await expect(page.locator('.app-shell[data-nav-ready]')).toBeAttached()
       if (state === 'drawer') await openDrawer(page)
-      const n = await page.locator('[aria-current="page"]').count()
+      // links only: the top bar's path marks the current page's name too, which is text
+      const n = await page.locator('a[aria-current="page"]').count()
       if (n !== 1) failures.push(`${state} ${route}: ${n} current links`)
       if (state === 'drawer') await page.keyboard.press('Escape')
     }

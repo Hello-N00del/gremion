@@ -454,7 +454,8 @@ describe('(6) exactly one aria-current link on every nav route in every state', 
     test.each(FIXTURE_ROUTES)(`${state}: %s`, async (route) => {
       await mount({ width: w, height: 900, path: route })
       if (state === 'drawer') await openDrawerByKeyboard()
-      const current = $$('[aria-current="page"]')
+      // links only: the top bar's path marks the current page's name too, which is text
+      const current = $$('a[aria-current="page"]')
       expect(current.length).toBe(1)
       expect(current[0].getAttribute('href')).toBe(route)
       expect(visible(current[0])).toBe(true)
@@ -564,7 +565,8 @@ describe('(8) zoom, text size, density and text spacing', () => {
       ...$$('.sb-section'),
       ...$$('[role="dialog"] .sb-item, [role="dialog"] .drawer-action'),
       ...$$('.crumbs'),
-      ...$$('.crumbs > *')
+      ...$$('.crumbs li'),
+      ...$$('.crumbs li > *')
     ]
     expect(els.filter(shown).length).toBeGreaterThan(2)
     expect(overflowing(els)).toEqual([])
