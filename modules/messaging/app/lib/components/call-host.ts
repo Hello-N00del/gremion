@@ -107,6 +107,11 @@ export function createCallHost(deps: CallHostDeps): CallHost {
   // with the whole event; a state event among them updates the window's state.
   let readRoom: string | null = null // the room the window has read: what follows there may be sent
   let loads = 0 // counts the windows: a read that was asked for an earlier one says nothing about this one
+  // The window asks for all state types at once (matrix-js-sdk 3f05dc4d src/embedded.ts:370-388) and puts each
+  // answer in as it comes, so nothing is handed over while one of its reads is still out: an older answer would
+  // undo it.
+  let reading = 0
+  let membersRead = false
   let held: CallEvent[] = []
   // the host grants what the window asks for; until the window has said what that is, the host's own list
   let receives = receivable(ELEMENT_CALL_CAPABILITIES)
@@ -122,6 +127,8 @@ export function createCallHost(deps: CallHostDeps): CallHost {
   function forget(): void {
     loads++
     readRoom = null
+    reading = 0
+    membersRead = false
     held = []
     own = []
     seen.clear()
@@ -361,6 +368,7 @@ export function createCallHost(deps: CallHostDeps): CallHost {
           room_id?: string
         }
         const asked = { load: loads, room: d.room_id ?? deps.roomId() }
+        reading++
         deps.fetch('/api/video/matrix-widget-action', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -379,7 +387,10 @@ export function createCallHost(deps: CallHostDeps): CallHost {
           })
           .catch(() => respond({ events: [] }))
           .finally(() => {
-            if (d.type !== CALL_MEMBER_STATE || asked.load !== loads) return
+            if (asked.load !== loads) return
+            reading--
+            if (d.type === CALL_MEMBER_STATE) membersRead = true
+            if (!membersRead || reading > 0) return
             readRoom = asked.room
             forward(held)
             held = []

@@ -182,10 +182,12 @@ function person(who: string, roomId: string) {
   let credentials: Parameters<Parameters<typeof createCallHost>[0]['setCredentials']>[0] | null = null
   const locals = { auth: async () => ({ accessToken: who }) }
   let answersHeld: Promise<void> | null = null
-  /** The next answers of the server to this page stay on their way until the returned function is called. */
-  function holdAnswers() {
+  let heldType: string | undefined
+  /** The next answers of the server to this page (only those to a read of `type`, if named) stay on their way until the returned function is called. */
+  function holdAnswers(type?: string) {
     let release!: () => void
     answersHeld = new Promise((done) => (release = done))
+    heldType = type
     return release
   }
 
@@ -199,7 +201,8 @@ function person(who: string, roomId: string) {
       const request = new Request(`http://page.test${path}`, init)
       const route = path === '/api/video/openid-token' ? openIdRoute : widgetAction
       const response = await route({ locals, request } as never)
-      await answersHeld
+      const asked = init?.body ? (JSON.parse(init.body as string) as { type?: string }) : {}
+      if (heldType === undefined || asked.type === heldType) await answersHeld
       return response
     }) as typeof fetch,
   })
@@ -288,6 +291,8 @@ function person(who: string, roomId: string) {
     startCallIn: (id: string) => (callRoom = id),
     close: () => ask('io.element.close'),
     host, userId, received, timeline, open, load, reload, read, tick, joinCall, holdAnswers,
+    /** One read of the window, of a type it may receive. */
+    readOne: (type: string) => ask<{ events: CallEvent[] }>('org.matrix.msc2876.read_events', { type, room_ids: [roomId] }),
     inCall: () => members().map((e) => name(e.sender)).toSorted(byName),
     /** The others whose picture and sound the window gets. */
     hears: () =>
@@ -555,6 +560,31 @@ describe('two people press the call button in the same room', () => {
     await anna.reload()
     release()
     await earlier
+    await benJoins()
+    await anna.tick()
+    expect(anna.received).toEqual([])
+  })
+
+  it('one who leaves the room while the window still reads its members is not counted again by that read', async () => {
+    await benJoins()
+    const anna = person('anna', ROOM)
+    await anna.tick()
+    await anna.load()
+    const release = anna.holdAnswers('m.room.member')
+    const reading = anna.read()
+    await new Promise((done) => setTimeout(done))
+    server.leave(ROOM, 'ben')
+    await anna.tick()
+    release()
+    await reading
+    expect(anna.inCall()).toEqual([])
+  })
+
+  it('a read of another type that ends before the window has read the call members does not open the way', async () => {
+    const anna = person('anna', ROOM)
+    await anna.tick()
+    await anna.load()
+    await anna.readOne('m.reaction')
     await benJoins()
     await anna.tick()
     expect(anna.received).toEqual([])
