@@ -37,7 +37,8 @@ describe('LOAD /files layout: the top bar names a unit folder by the unit name',
     h.fails = false
     h.memberFails = false
   })
-  const crumbs = async (path: string) => crumbsFor({ pathname: path, routeId: '/files/[...path]', overrides: (await run(path)).crumbOverrides })
+  const crumbs = async (path: string) =>
+    crumbsFor({ pathname: path, routeId: '/files/[...path]', overrides: (await run(path)).crumbOverrides }).map((crumb) => crumb.name)
 
   it('shows the unit name for the id in the address and keeps the names below it', async () => {
     expect(await crumbs(`/files/${UNIT}/Protokolle`)).toEqual(['Dokumente', 'Vorstand', 'Protokolle'])

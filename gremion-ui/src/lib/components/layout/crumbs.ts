@@ -10,6 +10,10 @@
 //      no name is dropped, so the bar never shows a raw id,
 //   5. the segment itself, URL-decoded (a folder name under /files).
 //
+// A crumb leads somewhere only when the server named the address up to its segment as a page this person may
+// open ($lib/server/crumb-pages), or the page itself says where the name leads (`crumbLinks`, for a name that
+// belongs to another page than its segment). Without either the name is text. The page's own crumb never links.
+//
 // route-titles.test.ts walks every routed page and fails when a route folder has
 // no entry in CRUMB_LABELS.
 import { termFor } from '$lib/terms'
@@ -100,6 +104,17 @@ export function committeesTerm(terms: Record<string, string> | undefined): strin
 /** Per-segment names a page's server load supplies; `null` or '' drops the segment. */
 export type CrumbOverrides = Readonly<Record<string, string | null>>
 
+/** Per-address targets a page's server load supplies, keyed by the path up to the crumb's segment; null: no link. */
+export type CrumbLinks = Readonly<Record<string, string | null>>
+
+export interface Crumb {
+  name: string
+  /** Where the name leads, or null when it is text. */
+  href: string | null
+  /** The crumb of the page itself. No crumb is current when the page's own segment has no name. */
+  current: boolean
+}
+
 export interface CrumbInput {
   pathname: string
   /** The matched route (`page.route.id`), e.g. '/polls/[id]'; null on an unmatched path. */
@@ -107,6 +122,10 @@ export interface CrumbInput {
   /** The route parameters of the current page (`page.params`). */
   params?: Readonly<Record<string, string | undefined>>
   overrides?: CrumbOverrides
+  /** The addresses above the page that are pages this person may open (`page.data.crumbPages`). */
+  pages?: readonly string[]
+  /** What the page says about where a name leads (`page.data.crumbLinks`); it decides before `pages`. */
+  links?: CrumbLinks
   terms?: Record<string, string>
   /** The `$t` of the bar: a route folder's name is looked up as `crumbs.<segment>`; without it, or without that key, the German name. */
   translate?: (key: string) => string
@@ -118,6 +137,11 @@ function decoded(segment: string): string {
   } catch {
     return segment
   }
+}
+
+/** An address with the spelling of its escapes taken out, segment by segment. */
+function plainAddress(address: string): string {
+  return JSON.stringify(address.split('/').map(decoded))
 }
 
 /**
@@ -160,23 +184,43 @@ function idSegments(
   return ids
 }
 
-export function crumbsFor({ pathname, routeId, params = {}, overrides = {}, terms, translate }: CrumbInput): string[] {
+export function crumbsFor({
+  pathname,
+  routeId,
+  params = {},
+  overrides = {},
+  pages = [],
+  links = {},
+  terms,
+  translate,
+}: CrumbInput): Crumb[] {
   const ids = idSegments(routeId, params)
   const named = (seg: string, german: string): string => {
     const key = `crumbs.${seg}`
     const text = translate?.(key)
     return text && text !== key ? text : german
   }
-  return pathname
-    .split('/')
-    .filter(Boolean)
-    .map((seg): string | null => {
-      const override = overrideFor(overrides, seg)
-      if (override.found) return override.value
-      if (seg === 'committees') return committeesTerm(terms) ?? named(seg, CRUMB_LABELS.committees ?? seg)
-      if (Object.hasOwn(CRUMB_LABELS, seg)) return named(seg, CRUMB_LABELS[seg] ?? seg)
-      if (ids.has(seg)) return null
-      return decoded(seg)
-    })
-    .filter((label): label is string => !!label)
+  const nameOf = (seg: string): string | null => {
+    const override = overrideFor(overrides, seg)
+    if (override.found) return override.value
+    if (seg === 'committees') return committeesTerm(terms) ?? named(seg, CRUMB_LABELS.committees ?? seg)
+    if (Object.hasOwn(CRUMB_LABELS, seg)) return named(seg, CRUMB_LABELS[seg] ?? seg)
+    if (ids.has(seg)) return null
+    return decoded(seg)
+  }
+  // Matched by the decoded text, as the overrides are: the server may have seen other escapes than the bar.
+  const linkFor = (address: string): string | null => {
+    const plain = plainAddress(address)
+    const said = Object.keys(links).find((key) => plainAddress(key) === plain)
+    if (said !== undefined) return links[said] ?? null
+    return pages.some((page) => plainAddress(page) === plain) ? address : null
+  }
+  const segments = pathname.split('/').filter(Boolean)
+  return segments.flatMap((seg, i): Crumb[] => {
+    const name = nameOf(seg)
+    if (!name) return []
+    const current = i === segments.length - 1
+    // The address is the path as written up to here, dropped segments included, without the query.
+    return [{ name, href: current ? null : linkFor(`/${segments.slice(0, i + 1).join('/')}`), current }]
+  })
 }
