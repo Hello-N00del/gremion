@@ -5,7 +5,7 @@
   import { themeMode } from '$lib/stores/theme'
   import { t } from '$lib/i18n'
   import { resolveBrand, type Brand } from '$lib/brand'
-  import { committeesTerm, crumbsFor, type CrumbOverrides } from './crumbs'
+  import { committeesTerm, crumbsFor, type CrumbLinks, type CrumbOverrides } from './crumbs'
   import { INSTANCE_STATE_META, instanceReady, type InstanceState } from '$lib/instance-status'
   import CommandPalette from '$lib/components/CommandPalette.svelte'
   import type { NavItem } from './nav-schema'
@@ -68,6 +68,10 @@
     (page.data as { crumbOverrides?: CrumbOverrides }).crumbOverrides ?? {}
   )
 
+  // Where the names lead: the root layout names the pages above this one that the person may open (crumbPages),
+  // and a page says so itself where a name belongs to another page than its segment (crumbLinks).
+  let crumbData = $derived(page.data as { crumbPages?: readonly string[]; crumbLinks?: CrumbLinks })
+
   // #289 (HANDOVER-v8 Part F): the per-tenant term-map (page.data.terms). The
   // 'committees' breadcrumb re-terms (Gremien → Ausschüsse for a Gemeinderat);
   // StuRa tenant #1 has no override so termFor falls back to the literal.
@@ -84,6 +88,9 @@
   let instanceMeta = $derived(INSTANCE_STATE_META[instanceState] ?? INSTANCE_STATE_META.ready)
   let showInstanceBadge = $derived(!instanceReady(instanceState))
 
+  // On the dashboard the start page's name is the current page, so it is no link.
+  let atStart = $derived(page.url.pathname === '/')
+
   // The section names: the folder names in the bar's language (crumbs.<segment>), the page's overrides, and never a
   // raw id (see ./crumbs.ts).
   let crumbs = $derived(
@@ -92,6 +99,8 @@
       routeId: page.route?.id,
       params: page.params,
       overrides,
+      pages: crumbData.crumbPages,
+      links: crumbData.crumbLinks,
       terms,
       translate: $t,
     })
@@ -104,12 +113,32 @@
   <!-- Breadcrumbs (mono / uppercase, per chrome.jsx .crumbs) -->
   <!-- The nav's own label and the section names are chrome (the bar's language, crumbs.<segment>); the brand is a
        product name, marked German where the bar's language differs from the page's. -->
+  <!-- A name is a link only where crumbsFor gives it an address; the links are plain anchors, so the router handles
+       them like any other (a page that warns before leaving still does). -->
   <nav class="crumbs" {lang} aria-label={$t('topbar.breadcrumb')}>
-    <a href="/" class="root" class:last={crumbs.length === 0} lang={lang ? 'de' : undefined}>{brand.product}</a>
-    {#each crumbs as crumb, i (i)}
-      <span class="sep" aria-hidden="true">/</span>
-      <span class:last={i === crumbs.length - 1}>{crumb}</span>
-    {/each}
+    <ol>
+      <li>
+        {#if atStart}
+          <span class="root last" aria-current="page" lang={lang ? 'de' : undefined}>{brand.product}</span>
+        {:else}
+          <a href="/" class="root" lang={lang ? 'de' : undefined}>{brand.product}</a>
+        {/if}
+      </li>
+      {#each crumbs as crumb, i (i)}
+        <li class:mid={i < crumbs.length - 1}>
+          <span class="sep" aria-hidden="true">/</span>
+          {#if crumb.href}
+            <a href={crumb.href} title={crumb.name}>{crumb.name}</a>
+          {:else}
+            <span
+              class="name"
+              class:last={i === crumbs.length - 1}
+              aria-current={crumb.current ? 'page' : undefined}
+              title={crumb.name}>{crumb.name}</span>
+          {/if}
+        </li>
+      {/each}
+    </ol>
   </nav>
 
   {#if bodyContext}
@@ -199,34 +228,70 @@
     letter-spacing: 0.08em;
     text-transform: uppercase;
     color: var(--ink-muted);
+    flex-shrink: 1;
+    min-width: 0;
+  }
+  .crumbs ol {
+    display: flex;
+    align-items: center;
+    /* TASK-208: the names wrap rather than clip (320 px reflow, SC 1.4.12). */
+    flex-wrap: wrap;
+    column-gap: 8px;
+    row-gap: 2px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .crumbs li {
     display: flex;
     align-items: center;
     gap: 8px;
-    flex-shrink: 1;
     min-width: 0;
-    /* TASK-208: crumbs wrap rather than clip (320 px reflow, SC 1.4.12). */
-    flex-wrap: wrap;
-    row-gap: 2px;
     overflow-wrap: anywhere;
+  }
+  /* The path gives way before the search field does. A name between the start page and the last one starts small and
+     grows into the free room, so it is cut with an ellipsis (whole in the title and for screen readers) before
+     anything wraps; a path too deep even for that goes to a second line. */
+  .crumbs li.mid {
+    flex: 1 1 6ch;
+    max-width: max-content;
+  }
+  .crumbs li.mid > :not(.sep) {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* The last name takes the free room first, so the current page stays readable. */
+  .crumbs li:last-child:not(:first-child) {
+    flex: 1000 1 12ch;
+    max-width: max-content;
   }
   .crumbs .sep {
     color: var(--ink-faint);
   }
-  .crumbs .last {
-    color: var(--ink);
-  }
-  .crumbs .root {
+  .crumbs a {
     color: var(--ink-muted);
     text-decoration: none;
     transition: color var(--d-fast) var(--e-out);
   }
-  .crumbs .root:hover {
+  .crumbs a:hover,
+  .crumbs a:focus-visible {
+    color: var(--ink);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .crumbs .last {
     color: var(--ink);
   }
-  /* Phones (below 640 px): the link to the start page (the only crumb left on the overview) is a 44 x 44 touch
-     target (operator rule). The bar is 56 px high, so the taller link does not grow it. */
+  /* The current page differs from a link by its weight too, not by colour alone. */
+  .crumbs [aria-current='page'] {
+    font-weight: 600;
+  }
+  /* Phones (below 640 px): a link in the path is a 44 x 44 touch target (operator rule). The bar is 56 px high, so
+     the taller link does not grow it. */
   @media (max-width: 639.98px) {
-    .crumbs .root {
+    .crumbs a {
       display: inline-flex;
       align-items: center;
       min-height: var(--touch-target-min);
@@ -265,6 +330,7 @@
   }
   .search .k {
     margin-left: auto;
+    flex-shrink: 0;
     font-family: var(--font-mono);
     font-size: 10px;
     padding: 1px 5px;

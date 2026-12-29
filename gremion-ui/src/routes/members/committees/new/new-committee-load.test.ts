@@ -74,6 +74,11 @@ describe('members/committees/new load', () => {
     expect(out.kinds[1]).toMatchObject({ canBeRoot: false, allowedParentKinds: ['council', 'committee'] })
   })
 
+  it('leads the name of the folder above the form to the committees page, which carries that name', async () => {
+    const out = (await load(event([Role.CouncilAdmin]))) as { crumbLinks: Record<string, string> }
+    expect(out.crumbLinks).toEqual({ '/members/committees': '/committees' })
+  })
+
   it('hands over every unit with its kind, groups included', async () => {
     const out = (await load(event([Role.CouncilAdmin]))) as { parents: { id: string; name: string; kind: string }[] }
     expect(out.parents.map((p) => [p.id, p.kind])).toEqual([

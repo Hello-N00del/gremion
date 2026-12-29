@@ -23,10 +23,14 @@ let measured = 0
 
 const inChrome = (el: Element) => el.closest('#main-content') !== null
 
-async function mount(path: string, width: number) {
+const MINUTES_LIST = '/members/committees/c/protokolle'
+const MINUTES = `${MINUTES_LIST}/42`
+
+async function mount(path: string, width: number, data: Record<string, unknown> = {}) {
   await vpage.viewport(width, 800)
   pageState.url = new URL('http://localhost' + path)
-  pageState.data = { instanceState: 'degraded' }
+  // the minutes' own number is dropped here, as the route parameter does it in the app
+  pageState.data = { instanceState: 'degraded', crumbOverrides: { '42': null }, ...data }
   render(ShellFixture, { props: { nav: FIXTURE_NAV, activeHref: path, counts: COUNTS } })
   await nextFrame()
 }
@@ -78,20 +82,22 @@ describe('the shell below 640 px: every control is a 44 x 44 target', () => {
     }
   }
 
-  test('375 px, /: the breadcrumb link to the start page is visible and a 44 x 44 target', async () => {
-    await mount('/', 375)
-    const root = document.querySelector<HTMLElement>('.crumbs a.root')!
-    expect(root.getClientRects().length, 'visible on the overview').toBeGreaterThan(0)
+  test('375 px, a minutes page: the link back to the list of minutes is visible and a 44 x 44 target', async () => {
+    // The minutes have no name of their own, so the last name in the bar is the list above them.
+    await mount(MINUTES, 375, { crumbPages: [MINUTES_LIST] })
+    const link = document.querySelector<HTMLElement>(`.crumbs a[href="${MINUTES_LIST}"]`)!
+    expect(link.getClientRects().length, 'visible on a phone').toBeGreaterThan(0)
     measured++
-    const r = root.getBoundingClientRect()
+    const r = link.getBoundingClientRect()
     expect(r.width).toBeGreaterThanOrEqual(43.99)
     expect(r.height).toBeGreaterThanOrEqual(43.99)
+    expect(document.querySelector('header.topbar')!.getBoundingClientRect().height, 'the taller link does not grow the bar').toBeLessThan(58)
   })
 })
 
 describe('the shell at 1280 px (positive control)', () => {
   test('the compact desktop bar stays compact', async () => {
-    await mount('/', 1280)
+    await mount('/calendar', 1280)
     measured++
     const root = document.querySelector<HTMLElement>('.crumbs a.root')!
     expect(root.getBoundingClientRect().height).toBeLessThan(30)

@@ -32,7 +32,9 @@ export const load: PageServerLoad = async (event) => {
   const kindLabels = [...new Set(units.map((u) => u.kind_label?.trim()).filter((l): l is string => !!l))].sort((a, b) =>
     a.localeCompare(b, 'de')
   )
-  return { kinds, kindLabels, parents: units.map((u) => ({ id: u.id, name: u.name, kind: u.kind })) }
+  // The folder above this form is no page; the name the top bar shows for it is the committees page's.
+  const crumbLinks = { '/members/committees': '/committees' }
+  return { kinds, kindLabels, parents: units.map((u) => ({ id: u.id, name: u.name, kind: u.kind })), crumbLinks }
 }
 
 const MAX_KIND_LABEL = 40
