@@ -71,6 +71,12 @@ describe('poll page load: top-bar section label', () => {
     expect(data.crumbOverrides.polls).toBe('Abstimmungen')
   })
 
+  test('the section name leads to the list it names, /votes, not to its own segment', async () => {
+    getPollWithOptions.mockResolvedValue(poll([0]))
+    const data = (await load(event('1'))) as { crumbLinks: Record<string, string> }
+    expect(data.crumbLinks).toEqual({ '/polls': '/votes' })
+  })
+
   test('a blank title falls back to a neutral label, never the id', async () => {
     getPollWithOptions.mockResolvedValue(poll([0], { title: '   ' }))
     const data = (await load(event('7'))) as { crumbOverrides: Record<string, string | null> }

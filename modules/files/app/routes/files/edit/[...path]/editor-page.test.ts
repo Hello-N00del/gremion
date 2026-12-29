@@ -178,16 +178,3 @@ describe('document editor page', () => {
     await waitFor(() => expect(queryByText('Speichern fehlgeschlagen')).toBeNull())
   })
 })
-
-describe('document editor page: the editor language', () => {
-  afterEach(() => { document.documentElement.lang = '' })
-
-  it.each(['de', 'en'])('opens the editor in the person\'s language, %s', (locale) => {
-    document.documentElement.lang = locale
-    const { container } = mount()
-    const src = new URL((container.querySelector('iframe') as HTMLIFrameElement).getAttribute('src') as string)
-    expect(src.searchParams.getAll('lang')).toEqual([locale])
-    expect(src.searchParams.get('closebutton')).toBe('1')
-    expect(src.searchParams.get('access_token')).toBe('tok')
-  })
-})

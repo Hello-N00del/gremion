@@ -20,6 +20,10 @@ export interface AllowedFile {
 }
 
 export const ALLOWLIST: readonly AllowedFile[] = Object.freeze([
+  {
+    file: 'gremion-ui/src/lib/server/crumb-pages.ts', hits: 1,
+    reason: 'display list: the top bar path links a page only where canAccess over the tenant page-access map would let the person in; the page guard decides the page itself',
+  },
   { file: 'gremion-ui/src/auth.ts', hits: 1, reason: 'session builder: defaults an empty role list to guest' },
   {
     file: 'gremion-ui/src/hooks.server.ts', hits: 2,

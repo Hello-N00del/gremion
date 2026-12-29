@@ -13,7 +13,6 @@ import { provisionOrgUnit, deprovisionOrgUnit, wantedSubsystems } from '$lib/ser
 import { enqueueModulesForCurrentTenant } from '$lib/server/module-gate'
 import { enqueueResources } from '$lib/server/governance/provisioning/ledger'
 import { loadOrgSchema, validateCreatePlacement } from '$lib/server/governance/org-schema'
-import { unitKindLabel } from '$lib/governance/unit-kind-label'
 import { m } from '$lib/i18n/paraglide/messages.js'
 
 export const load: PageServerLoad = async (event) => {
@@ -27,13 +26,15 @@ export const load: PageServerLoad = async (event) => {
   const [units, schema] = await Promise.all([listOrgUnits(), loadOrgSchema()])
   const kinds = Object.values(schema.kinds)
     .sort((a, b) => a.sortOrder - b.sortOrder)
-    .map((k) => ({ key: k.key, label: unitKindLabel({ kind: k.key }, k.label), canBeRoot: k.canBeRoot, allowedParentKinds: [...k.allowedParentKinds] }))
+    .map((k) => ({ key: k.key, label: k.label, canBeRoot: k.canBeRoot, allowedParentKinds: [...k.allowedParentKinds] }))
   // A unit may carry a display label of its own instead of its kind's label (Fachschaft, AG, ...). The
   // labels already in use are offered as suggestions; the field itself takes any text.
   const kindLabels = [...new Set(units.map((u) => u.kind_label?.trim()).filter((l): l is string => !!l))].sort((a, b) =>
     a.localeCompare(b, 'de')
   )
-  return { kinds, kindLabels, parents: units.map((u) => ({ id: u.id, name: u.name, kind: u.kind })) }
+  // The folder above this form is no page; the name the top bar shows for it is the committees page's.
+  const crumbLinks = { '/members/committees': '/committees' }
+  return { kinds, kindLabels, parents: units.map((u) => ({ id: u.id, name: u.name, kind: u.kind })), crumbLinks }
 }
 
 const MAX_KIND_LABEL = 40
@@ -70,10 +71,8 @@ export const actions: Actions = {
     if (kindLabelRaw.length > MAX_KIND_LABEL) {
       return fail(400, { error: m['members.labelMayBeAt']({ v: MAX_KIND_LABEL }) })
     }
-    // The display label only stands in for the kind's label: when it says the same, stored or as the form shows it
-    // in this language, nothing is stored.
-    const same = ['', kindDef.label, unitKindLabel({ kind }, kindDef.label)].includes(kindLabelRaw)
-    const kindLabel = same ? null : kindLabelRaw
+    // The display label only stands in for the kind's label: when it says the same, nothing is stored.
+    const kindLabel = kindLabelRaw === '' || kindLabelRaw === kindDef.label ? null : kindLabelRaw
     // A council must be top-level (design spec §4.2).
     const parentId = kind === 'council' ? null : parentIdRaw
     let parentKind: string | null = null

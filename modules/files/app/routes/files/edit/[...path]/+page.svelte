@@ -1,6 +1,5 @@
 <script lang="ts">
-  import { lang, t } from '$lib/i18n'
-  import { editorAddress } from '$lib/i18n/editor-address'
+  import { t } from '$lib/i18n'
   import PageTitle from '$lib/components/PageTitle.svelte'
   import type { PageData } from './$types'
   import { goto } from '$app/navigation'
@@ -105,7 +104,7 @@
   // Rendered as text only.
   const displayName = $derived(data.fileName)
 
-  const iframeSrc = $derived(`${editorAddress(data.editorUrl, $lang)}&closebutton=1`)
+  const iframeSrc = $derived(`${data.editorUrl}&closebutton=1&lang=de`)
 
   function handleIframeError() {
     iframeError = true
