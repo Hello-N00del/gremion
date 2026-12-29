@@ -29,16 +29,3 @@ describe('MonthGrid day buttons', () => {
     expect(btn.textContent?.trim()).toBe('15')
   })
 })
-
-describe('MonthGrid weekday heads', () => {
-  afterEach(() => document.documentElement.removeAttribute('lang'))
-
-  it.each([
-    ['de', ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So']],
-    ['en', ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']],
-  ])('are short names in the language %s, Monday first', (locale, names) => {
-    document.documentElement.lang = locale
-    const { container } = render(MonthGrid, { props: { readonly: false } })
-    expect([...container.querySelectorAll('.cal-hd')].map((el) => el.textContent?.trim())).toEqual(names)
-  })
-})

@@ -22,6 +22,10 @@ export const NAV_MOTION_MS = 220
 
 /** Upper bound of the drawer panel width, CSS px (it never covers the whole phone). */
 export const NAV_DRAWER_MAX_WIDTH = 320
+/** Below this width the column bar closes up, so that all of its parts fit beside the menu. */
+const TOPBAR_CLOSE_BELOW = 1024
+/** Widest the running-call indicator's slot gets in the column bar, CSS px (its chips are sized in px too). */
+export const TOPBAR_LIVE_MAX_WIDTH = 120
 /** #main-content keeps at least this content-box width at every column width. */
 export const NAV_MAIN_MIN_CONTENT = 390
 
@@ -88,7 +92,7 @@ html.reduce-motion { --nav-motion: 0ms; }
   .nav-col, .nav-column-only { display: none !important; }
   .app-main { padding: 16px; }
   html .topbar { padding: 0 8px; gap: 8px; }
-  html .topbar .crumbs > :not(:last-child) { display: none; }
+  html .topbar .crumbs li:not(:last-child), html .topbar .crumbs li:last-child .sep { display: none; }
   html .topbar .search { flex: 0 0 auto; width: var(--nav-control); height: var(--nav-control); max-width: none; padding: 0; justify-content: center; }
   html .topbar .search > span { display: none; }
   html .topbar .topbar-status.inst { min-width: var(--nav-control); min-height: var(--nav-control); padding: 0; justify-content: center; border-radius: var(--r-sm); }
@@ -98,6 +102,23 @@ html.reduce-motion { --nav-motion: 0ms; }
 }
 @media ${MQ_COLUMN} {
   .nav-drawer-only { display: none !important; }
+  /* Who gives way in a full bar, in this order: a long path, then the module chips, then the search field and the
+     instance badge. The running-call indicator and the bell never do (topbar-slot.ts). A hard floor on the search
+     field would push the bar's last controls out of view, so it has only a preferred width. */
+  html .topbar .crumbs { flex-shrink: 1000000; min-width: 12ch; }
+  html .topbar .search { flex-basis: 180px; }
+  /* A chip is shown whole or not at all: one that no longer fits moves to a second line, which is clipped away. */
+  html .topbar .topbar-chips { flex-shrink: 1000; min-width: 0; flex-wrap: wrap; align-content: flex-start; height: 32px; overflow: clip; overflow-clip-margin: 4px; }
+  html .topbar .topbar-chips::before { content: ''; height: 100%; margin-right: -8px; }
+  /* The call indicator keeps its own width, up to a cap for a long label. */
+  html .topbar .topbar-live { max-width: ${TOPBAR_LIVE_MAX_WIDTH}px; overflow: clip; overflow-clip-margin: 4px; }
+  /* The badge goes no narrower than its icon. The clip margin keeps its focus ring whole. */
+  html .topbar .topbar-status.inst { flex-shrink: 1; min-width: 31px; overflow: clip; overflow-clip-margin: 4px; }
+  html .topbar .inst-txt { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+}
+@media ${MQ_COLUMN} and (max-width: ${TOPBAR_CLOSE_BELOW - 0.02}px) {
+  /* On the right the icon buttons bring their own inset. */
+  html .app-shell .topbar { gap: 8px; padding-right: 12px; }
 }
 @media ${MQ_MID} {
   ${scoped(`html:not(.${NAV_CLASS_EXPANDED})`, RAIL)}

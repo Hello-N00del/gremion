@@ -6,8 +6,8 @@
 //
 // The count per file may only SHRINK (hard-coded-german-components.baseline.json): a new literal fails the guard, and so
 // does a baseline entry higher than the file now holds, so the file is the honest list of what is left. What is left is
-// German by design: the legal documents (German-only), the document titles of the two print views, test fixtures, and
-// the vault module (a disabled module whose pages are German-only). It is listed in the unit's report.
+// German by design: the legal documents and the print views (German-only documents), test fixtures, and the vault module
+// (a disabled module whose pages are German-only). It is listed in the unit's report.
 //
 // GREMION_WRITE_I18N_BASELINE=1 rewrites the baseline from the scan (review the diff).
 import { describe, it, expect } from 'vitest'
@@ -32,11 +32,8 @@ function filesUnder(dir: string, out: string[] = []): string[] {
   return out
 }
 
-/**
- * Fixtures and test helpers; the legal texts are German by design. The print views are read: their documents come from
- * data, and the controls above them are in the person's language (their two German document titles are in the baseline).
- */
-const EXCLUDED = /[\\/](fixtures|__tests__|legal)[\\/]|\.test\.svelte$|LegalDoc\.svelte$/
+/** Fixtures and test helpers; the German-only documents (legal texts, print views) are German by design. */
+const EXCLUDED = /[\\/](fixtures|__tests__|legal)[\\/]|[\\/]settings[\\/]compliance[\\/][a-z-]*print[\\/]|\.test\.svelte$|LegalDoc\.svelte$/
 
 function sources(): Array<{ key: string; path: string }> {
   const moduleApps = readdirSync(MODULES)

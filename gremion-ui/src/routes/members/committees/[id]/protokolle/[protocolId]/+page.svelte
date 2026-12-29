@@ -3,8 +3,7 @@
   import { beforeNavigate } from '$app/navigation'
   import { deleteRequest } from '$lib/auth/sign-in-again'
   import { currentIntlTag } from '$lib/i18n/format'
-  import { lang, t } from '$lib/i18n'
-  import { editorAddress } from '$lib/i18n/editor-address'
+  import { t } from '$lib/i18n'
   import PageTitle from '$lib/components/PageTitle.svelte'
   import type { PageData } from './$types'
   import type { ProtocolActionItem } from '$lib/server/protocols/protocol-db'
@@ -553,7 +552,7 @@
     {/if}
     {#if bodyMode === 'collabora' && data.wopiToken}
       <iframe
-        src="{editorAddress(data.wopiToken.editorUrl, $lang)}&closebutton=1"
+        src="{data.wopiToken.editorUrl}&lang=de&closebutton=1"
         title={$t('members.editMinutes')}
         class="w-full h-[500px] rounded-md border"
         sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-top-navigation"
