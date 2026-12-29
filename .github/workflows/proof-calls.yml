@@ -1,0 +1,396 @@
+name: Proof of group calls
+
+# TEMPORARY, never merged: it lives on the proof/calls branch only. No job of ci.yml runs a chat server, a media
+# server and two browsers at once. This one starts the pooled stack on a scratch engine, creates a customer with
+# committees, adds the chat and call services to it, makes three accounts and drives their browsers
+# (gremion-ui/tests/proof/calls.proof.mjs). Every value is generated on the runner; nothing is uploaded.
+#
+# Scratch deviations from a host: the edge has a self-signed certificate (the browsers accept it, and the chat
+# server reads the realm key from a small file server instead); gremion-services wire is not run, its chat steps
+# are done here one by one (file and office services are not started); the media server announces the runner's
+# own interface address.
+on:
+  push:
+    branches: ['proof/calls']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: proof-calls-${{ github.ref }}
+  cancel-in-progress: true
+
+# `shell: bash` is `bash -eo pipefail`; the implicit shell has no pipefail.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  calls:
+    name: "Proof: group calls on a scratch stack"
+    runs-on: ubuntu-latest
+    timeout-minutes: 170
+    env:
+      POOLED_CUSTOMER: "1"
+      GREMION_EXECUTOR_HOST: proof-runner
+      CUSTOMER_SLUG: proof-z
+      ROOM_NAME: Referat Finanzen
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          node-version: 26
+
+      - name: Name the scratch stack and make room for its images
+        run: |
+          stack="t040-${GITHUB_SHA:0:8}"
+          {
+            echo "POOLED_STACK=${stack}"
+            echo "POOLED_IMAGE_TAG=${stack}"
+            echo "POOLED_OUT=${RUNNER_TEMP}/proof/pooled/${stack}"
+            echo "POOLED_ENV_DIR=${RUNNER_TEMP}/proof/pooled/${stack}/env"
+            echo "PROOF_OUT=${RUNNER_TEMP}/proof/customer/t043-${GITHUB_SHA:0:8}"
+          } >> "$GITHUB_ENV"
+          # The runner's sudo ignores -E, so the settings of this job are named one by one.
+          cat > "$RUNNER_TEMP/asroot" <<'SH'
+          #!/usr/bin/env bash
+          args=()
+          while IFS= read -r name; do args+=("${name}=${!name}"); done < <(compgen -e | grep -E '^(HOME|PATH|RUNNER_TEMP|(POOLED|PROOF|GREMION)_[A-Z0-9_]+)$')
+          exec sudo env "${args[@]}" "$@"
+          SH
+          chmod 755 "$RUNNER_TEMP/asroot"
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gettext-base jq
+          sudo git config --system --add safe.directory "$GITHUB_WORKSPACE"
+          docker version --format 'docker {{.Server.Version}}'
+          docker compose version
+          df -h /
+
+      # Early, so that a failed download shows before the long builds.
+      - name: Install the browser
+        timeout-minutes: 10
+        run: |
+          npm install --prefix "$RUNNER_TEMP/pw" --no-audit --no-fund playwright@1.63.0
+          "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps chromium
+
+      - name: "Pooled stack: prepare"
+        timeout-minutes: 15
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/pooled-stack-proof.sh prepare
+
+      # The pooled stack starts neither the chat server nor the media server nor the call window. The settings a host
+      # has for them are added to the generated env files: the video profile now, the chat profile only once the
+      # realm exists (the chat server does not start without it). The edge moves to port 443 of the loopback, because
+      # the app hands the browser addresses without a port.
+      - name: Settings for chat and calls
+        timeout-minutes: 5
+        run: |
+          state="$POOLED_ENV_DIR/state.env"
+          domain="$(sudo sed -n 's/^PLATFORM_DOMAIN=//p' "$state")"
+          host="rat.${CUSTOMER_SLUG}.${domain}"
+          media_ip="$(hostname -I | tr ' ' '\n' | grep -m1 -E '^[0-9.]+$')"
+          [ -n "$domain" ] && [ -n "$media_ip" ]
+          key="$(openssl rand -hex 16)"; secret="$(openssl rand -hex 32)"
+          echo "::add-mask::${key}"
+          echo "::add-mask::${secret}"
+          overlay="$RUNNER_TEMP/calls.state.yml"
+          cat > "$overlay" <<EOF
+          services:
+            livekit:
+              command: ["--config", "/etc/livekit/livekit.yaml", "--node-ip", "${media_ip}"]
+              ports: !override
+                - "${media_ip}:7881:7881/tcp"
+                - "${media_ip}:45000-45100:45000-45100/udp"
+          EOF
+          sudo sed -i -E \
+            -e 's/^(COMPOSE_PROFILES=.*)$/\1,video/' \
+            -e "s#^COMPOSE_FILE=\"(.*)\"\$#COMPOSE_FILE=\"\\1:${overlay}\"#" \
+            -e 's/^EDGE_HTTPS_PORT=.*/EDGE_HTTPS_PORT=443/' "$state"
+          sudo tee -a "$state" >/dev/null <<EOF
+          PILOT_TENANT_HOST=${host}
+          LIVEKIT_API_KEY=${key}
+          LIVEKIT_API_SECRET=${secret}
+          MESSAGING_PG_PASSWORD=$(openssl rand -hex 24)
+          SYNAPSE_DB_PASSWORD=$(openssl rand -hex 24)
+          SYNAPSE_REGISTRATION_SHARED_SECRET=$(openssl rand -hex 32)
+          EOF
+          for colour in blue green; do
+            printf 'PILOT_TENANT_HOST=%s\nLIVEKIT_API_KEY=%s\nLIVEKIT_API_SECRET=%s\nSYNAPSE_ADMIN_TOKEN=\n' "$host" "$key" "$secret" \
+              | sudo tee -a "$POOLED_ENV_DIR/app-${colour}.env" >/dev/null
+          done
+          # The two files gremion-render writes on a host, from the same templates; the relay stays off.
+          PLATFORM_DOMAIN="$domain" PILOT_TENANT_HOST="$host" envsubst '${PLATFORM_DOMAIN} ${PILOT_TENANT_HOST}' \
+            < docker/element-call/config.json.tmpl > docker/element-call/config.json
+          LIVEKIT_RTC_PORT_END=45100 LIVEKIT_TURN_ENABLED=false LIVEKIT_TURN_DOMAIN=turn.invalid \
+            envsubst '${LIVEKIT_RTC_PORT_END} ${LIVEKIT_TURN_ENABLED} ${LIVEKIT_TURN_DOMAIN}' \
+            < docker/livekit/livekit.yaml.tmpl > docker/livekit/livekit.yaml
+          jq -e .livekit.livekit_service_url docker/element-call/config.json >/dev/null
+          echo "127.0.0.1 ${domain} ${host}" | sudo tee -a /etc/hosts >/dev/null
+          {
+            echo "PLATFORM_DOMAIN=${domain}"
+            echo "APP_HOST=${host}"
+          } >> "$GITHUB_ENV"
+
+      - name: Mask the scratch credentials
+        run: |
+          n=0
+          while IFS= read -r value; do
+            echo "::add-mask::${value}"
+            n=$(( n + 1 ))
+          done < <(sudo sh -c 'cat "$1"/*.env' _ "$POOLED_ENV_DIR" | sed -nE 's/^[A-Z0-9_]*(PASSWORD|SECRET|API_KEY|TOKEN)[A-Z0-9_]*=([^/"].{15,})$/\2/p' | sort -u)
+          echo "masked ${n} value(s)"
+          (( n > 0 ))
+
+      - name: "Pooled stack: names"
+        timeout-minutes: 5
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/pooled-stack-proof.sh names
+
+      - name: Pull the pinned images of the state and mail projects
+        timeout-minutes: 15
+        run: |
+          "$RUNNER_TEMP/asroot" docker compose --env-file "$POOLED_ENV_DIR/state.env" pull --quiet --ignore-buildable
+          "$RUNNER_TEMP/asroot" docker compose --env-file "$POOLED_ENV_DIR/state.env" pull --quiet messaging-postgres
+          cd infra/host/mail || exit 1
+          "$RUNNER_TEMP/asroot" docker compose --env-file "$POOLED_ENV_DIR/mail.env" pull --quiet
+
+      - name: Build the state images and the chat server image
+        timeout-minutes: 25
+        run: |
+          "$RUNNER_TEMP/asroot" docker compose --env-file "$POOLED_ENV_DIR/state.env" build
+          "$RUNNER_TEMP/asroot" docker compose --env-file "$POOLED_ENV_DIR/state.env" build matrix
+
+      - name: Build the app images this proof starts
+        timeout-minutes: 50
+        run: |
+          for service in gremion-ui migrate gremion-public control-panel kernel-api; do
+            echo "::group::build ${service}"
+            "$RUNNER_TEMP/asroot" docker compose --env-file "$POOLED_ENV_DIR/app-blue.env" --profile '*' build "$service"
+            echo "::endgroup::"
+          done
+          df -h /
+
+      - name: "Pooled stack: state-up"
+        timeout-minutes: 10
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/pooled-stack-proof.sh state-up
+
+      - name: "Pooled stack: state-wait"
+        timeout-minutes: 15
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/pooled-stack-proof.sh state-wait
+
+      - name: "Pooled stack: pgbouncer-routed"
+        timeout-minutes: 5
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/pooled-stack-proof.sh pgbouncer-routed
+
+      - name: "Pooled stack: app-up blue"
+        timeout-minutes: 15
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/pooled-stack-proof.sh app-up blue
+
+      - name: "Pooled stack: app-wait blue"
+        timeout-minutes: 10
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/pooled-stack-proof.sh app-wait blue
+
+      - name: "Pooled stack: the mail project"
+        timeout-minutes: 5
+        working-directory: infra/host/mail
+        run: bash "$RUNNER_TEMP/asroot" docker compose --env-file "$POOLED_ENV_DIR/mail.env" up -d --pull never
+
+      - name: "Pooled stack: mail-roles"
+        timeout-minutes: 10
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/pooled-stack-proof.sh mail-roles
+
+      - name: "Pooled stack: mail-realm"
+        timeout-minutes: 5
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/pooled-stack-proof.sh mail-realm
+
+      - name: customer-layout
+        timeout-minutes: 5
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/customer-provision-proof.sh customer-layout
+
+      # The phases below set the stack up. What this proof needs of them is checked right after: the customer is live.
+      - name: customer-before
+        continue-on-error: true
+        timeout-minutes: 5
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/customer-provision-proof.sh customer-before
+
+      - name: customer-init
+        timeout-minutes: 15
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/customer-provision-proof.sh customer-init
+
+      - name: A customer with committees (customer-structure-stop)
+        continue-on-error: true
+        timeout-minutes: 25
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/customer-provision-proof.sh customer-structure-stop
+
+      - name: A customer with committees (customer-structure-repeat)
+        continue-on-error: true
+        timeout-minutes: 25
+        run: bash "$RUNNER_TEMP/asroot" bash test/host/integration/customer-provision-proof.sh customer-structure-repeat
+
+      # What gremion-services wire does for the chat server, step by step: the client secret, the issuer, one start
+      # with registration open for the admin bot, then a start without it, and the app recreated with the bot's token.
+      - name: Connect the chat server to the customer's realm
+        timeout-minutes: 20
+        run: |
+          state="$POOLED_ENV_DIR/state.env"
+          sroot="$POOLED_OUT/root"
+          realm="https://${APP_HOST}/auth/realms/${CUSTOMER_SLUG}"
+          dc() { "$RUNNER_TEMP/asroot" docker compose --env-file "$POOLED_ENV_DIR/$1.env" "${@:2}"; }
+          cid() { docker ps -q --filter "label=com.docker.compose.project=${POOLED_STACK}-$1" --filter "label=com.docker.compose.service=$2" | head -n1; }
+          healthy() {
+            for _ in $(seq 1 120); do
+              [ "$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{end}}' "$(cid "$1" "$2")" 2>/dev/null)" = healthy ] && return 0
+              sleep 3
+            done
+            echo "$2 did not become healthy"
+            return 1
+          }
+          pg="$(cid state postgres)"
+          status="$(docker exec "$pg" psql -U postgres -d control -tAc "SELECT status FROM tenant WHERE slug = '${CUSTOMER_SLUG}'")"
+          echo "customer ${CUSTOMER_SLUG}: ${status}"
+          [ "$status" = active ]
+
+          curl -ksSf --max-time 20 "$realm/.well-known/openid-configuration" | jq -e --arg i "$realm" '.issuer == $i' >/dev/null
+          # the chat server reads one public document of the realm, its key; over the edge it would meet the
+          # self-signed certificate
+          mkdir -p "$RUNNER_TEMP/stub"
+          curl -ksSf --max-time 20 "$realm" > "$RUNNER_TEMP/stub/realm.json"
+          jq -e '.public_key | length > 100' "$RUNNER_TEMP/stub/realm.json" >/dev/null
+          chmod 0755 "$RUNNER_TEMP/stub"; chmod 0644 "$RUNNER_TEMP/stub/realm.json"
+          docker create --name "${POOLED_STACK}-realmkey" --network "${POOLED_STACK}_state" --entrypoint python3 \
+            "ghcr.io/hello-n00del/gremion-synapse:${POOLED_IMAGE_TAG}" -m http.server 8080 --directory /stub >/dev/null
+          docker cp "$RUNNER_TEMP/stub/." "${POOLED_STACK}-realmkey:/stub" >/dev/null
+          docker start "${POOLED_STACK}-realmkey" >/dev/null
+
+          sudo install -d -m 700 "$sroot/etc/secrets/synapse"
+          sudo sh -c 'tr -d "\r\n" < "$1" > "$2" && test -s "$2"' _ \
+            "$sroot/secrets/tenants/tenant_${CUSTOMER_SLUG}_client_synapse" "$sroot/etc/secrets/synapse/oidc_client_secret"
+          sudo sed -i -E 's/^(COMPOSE_PROFILES=.*)$/\1,messaging/' "$state"
+          printf 'SYNAPSE_KEYCLOAK_ISSUER_URL=%s\nSYNAPSE_KEYCLOAK_FETCH_URL=http://%s-realmkey:8080/realm.json\n' "$realm" "$POOLED_STACK" \
+            | sudo tee -a "$state" >/dev/null
+
+          "$RUNNER_TEMP/asroot" SYNAPSE_BOOTSTRAP_MODE=1 docker compose --env-file "$state" up -d matrix
+          healthy state matrix
+          token="$(docker exec "$(cid state matrix)" bash /bootstrap.sh | sed -n 's/^[[:space:]]*SYNAPSE_ADMIN_TOKEN=//p' | head -n1 | tr -d '[:space:]')"
+          [ -n "$token" ]
+          echo "::add-mask::${token}"
+          for f in state app-blue app-green; do
+            sudo sed -i '/^SYNAPSE_ADMIN_TOKEN=/d' "$POOLED_ENV_DIR/$f.env"
+            printf 'SYNAPSE_ADMIN_TOKEN=%s\n' "$token" | sudo tee -a "$POOLED_ENV_DIR/$f.env" >/dev/null
+          done
+          dc state up -d --force-recreate matrix
+          healthy state matrix
+          [ "$(docker exec "$(cid state matrix)" printenv BOOTSTRAP_MODE)" = 0 ]
+          dc app-blue up -d --pull never --force-recreate --no-deps gremion-ui
+          healthy app-blue gremion-ui
+          [ "$(docker exec "$(cid app-blue gremion-ui)" printenv SYNAPSE_ADMIN_TOKEN)" = "$token" ]
+
+          # the committee's room was queued while there was no chat server: make it due again, as wire does
+          id="$(docker exec "$pg" psql -U postgres -d control -tAc "SELECT id FROM tenant WHERE slug = '${CUSTOMER_SLUG}'")"
+          db="t_${id//-/}__kernel"
+          unit="$(docker exec "$pg" psql -U postgres -d "$db" -tAc "SELECT id FROM org_units WHERE name = '${ROOM_NAME}'")"
+          [ -n "$unit" ]
+          docker exec "$pg" psql -U postgres -d "$db" -qc "UPDATE provisioning_resources SET status = 'pending', attempts = 0, next_attempt_at = NULL, first_failed_at = NULL, updated_at = now() WHERE subsystem = 'matrix' AND status <> 'ok'"
+          room=""
+          for _ in $(seq 1 60); do
+            room="$(docker exec "$pg" psql -U postgres -d "$db" -tAc "SELECT external_id FROM provisioning_resources WHERE org_unit_id = '${unit}' AND subsystem = 'matrix' AND status = 'ok'")"
+            [ -n "$room" ] && break
+            sleep 5
+          done
+          [[ "$room" == '!'* ]]
+          curl -ksSf --max-time 20 "https://${PLATFORM_DOMAIN}/_matrix/client/v3/login" | jq -e '[.flows[].type] | index("org.matrix.login.jwt") != null' >/dev/null
+          curl -ksSf --max-time 20 -o /dev/null "https://${APP_HOST}/element-call/room/config.json"
+          {
+            echo "ROOM_ID=${room}"
+            echo "UNIT_ID=${unit}"
+          } >> "$GITHUB_ENV"
+          healthy state livekit
+          healthy state element-call
+          docker ps --format '{{.Names}}\t{{.Status}}'
+
+      # The council administrator invites by the app's own route (fixtures/customer-provision/kernel-token.mjs, as
+      # customer-kernel-token does): A and B into the committee, C into none. The mailed link is not followed here
+      # (customer-invited covers that); the password is set by the realm's admin instead.
+      - name: Three accounts, two of them in the committee
+        timeout-minutes: 15
+        run: |
+          work="$RUNNER_TEMP/calls"
+          mkdir -p "$work"; chmod 700 "$work"
+          state="$POOLED_ENV_DIR/state.env"
+          kc="$(docker ps -q --filter "label=com.docker.compose.project=${POOLED_STACK}-state" --filter "label=com.docker.compose.service=keycloak" | head -n1)"
+          KC_LOGIN_PASSWORD="$(sudo sed -n 's/^KEYCLOAK_ADMIN_PASSWORD=//p' "$state")"
+          export KC_LOGIN_PASSWORD
+          docker exec -e KC_LOGIN_PASSWORD "$kc" sh -c '/opt/keycloak/bin/kcadm.sh config credentials --server http://127.0.0.1:8080/auth --realm master --user "$0" --password "$KC_LOGIN_PASSWORD" >/dev/null' \
+            "$(sudo sed -n 's/^KEYCLOAK_ADMIN=//p' "$state")"
+          kcadm() { docker exec -i "$kc" /opt/keycloak/bin/kcadm.sh "$@"; }
+          user_id() { kcadm get users -r "$CUSTOMER_SLUG" -q "email=$1" -q exact=true --fields id | jq -r '.[0].id // empty'; }
+          set_password() { # <user id> <password file>
+            jq -cn --rawfile p "$2" '{type: "password", temporary: false, value: ($p | sub("\\s+$"; ""))}' \
+              | kcadm update "users/$1/reset-password" -r "$CUSTOMER_SLUG" -n -f - >/dev/null
+          }
+          for who in admin member; do
+            pw="Aa1!$(openssl rand -hex 16)"
+            echo "::add-mask::${pw}"
+            printf '%s\n' "$pw" > "$work/${who}-pw"
+          done
+
+          admin="roles+${CUSTOMER_SLUG}-rat@${PLATFORM_DOMAIN}"
+          uid="$(user_id "$admin")"; [ -n "$uid" ]
+          set_password "$uid" "$work/admin-pw"
+          kcadm update "users/$uid" -r "$CUSTOMER_SLUG" -s 'requiredActions=["CONFIGURE_TOTP"]' -s emailVerified=true >/dev/null
+
+          invite() { # <letter> <jq filter that adds the placement>
+            email="roles+${CUSTOMER_SLUG}-call-$1@${PLATFORM_DOMAIN}"
+            jq -cn --arg e "$email" --arg u "$UNIT_ID" --arg f "Proof" --arg l "Person ${1^^}" \
+              "{firstName: \$f, lastName: \$l, email: \$e, language: \"de\"} $2" > "$work/invite-$1.json"
+            answer="$(node test/host/fixtures/customer-provision/kernel-token.mjs invite --app "https://${APP_HOST}" \
+              --realm-url "https://${APP_HOST}/auth/realms/${CUSTOMER_SLUG}" --resolve "${APP_HOST}=https://127.0.0.1:443" --insecure yes \
+              --user "$admin" --password-file "$work/admin-pw" --totp-secret-file "$work/admin-totp" --body-file "$work/invite-$1.json")"
+            echo "invite ${1}: ${answer}"
+            jq -e '.status == 200 or .status == 201' >/dev/null <<< "$answer"
+            uid="$(user_id "$email")"; [ -n "$uid" ]
+            set_password "$uid" "$work/member-pw"
+            kcadm update "users/$uid" -r "$CUSTOMER_SLUG" -s 'requiredActions=[]' -s emailVerified=true >/dev/null
+            echo "EMAIL_${1^^}=${email}" >> "$GITHUB_ENV"
+          }
+          invite a '+ {unitId: $u, standing: "voting"}'
+          invite b '+ {unitId: $u, standing: "voting"}'
+          invite c ''
+
+      - name: Group calls in three browsers
+        timeout-minutes: 35
+        run: |
+          LIVEKIT_API_KEY="$(sudo sed -n 's/^LIVEKIT_API_KEY=//p' "$POOLED_ENV_DIR/state.env" | tail -n1)" \
+          LIVEKIT_API_SECRET="$(sudo sed -n 's/^LIVEKIT_API_SECRET=//p' "$POOLED_ENV_DIR/state.env" | tail -n1)" \
+          PASSWORD_FILE="$RUNNER_TEMP/calls/member-pw" PW_DIR="$RUNNER_TEMP/pw" \
+            node gremion-ui/tests/proof/calls.proof.mjs
+
+      # Never an environment, never an env file: container states and log tails, with anything that looks like a
+      # credential masked.
+      - name: Containers and log tails
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        run: |
+          set +e
+          mask() {
+            sed -E -e 's#://[^/@[:space:]]+@#://***@#g' \
+                   -e 's/((password|passwd|secret|token|api_?key)[A-Za-z0-9_]*["'\'']?[[:space:]]*[=:][[:space:]]*)[^[:space:],}&]+/\1***/Ig'
+          }
+          echo "::group::docker ps"
+          docker ps -a --format 'table {{.Names}}\t{{.Image}}\t{{.Status}}' | cut -c1-200
+          df -h /
+          free -m
+          echo "::endgroup::"
+          for id in $(docker ps -aq); do
+            state="$(docker inspect -f '{{.Name}} status={{.State.Status}} exit={{.State.ExitCode}} restarts={{.RestartCount}} health={{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$id")"
+            case "$state" in
+              *matrix*|*livekit*|*element-call*|*gremion-ui*) ;;
+              *" status=running "*" restarts=0 health=healthy"|*" status=running "*" restarts=0 health=none") continue ;;
+            esac
+            echo "::group::log tail of ${state}"
+            docker logs --tail 80 "$id" 2>&1 | cut -c1-400 | mask
+            echo "::endgroup::"
+          done
+          exit 0
