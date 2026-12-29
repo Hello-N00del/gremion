@@ -341,6 +341,17 @@ jobs:
           set_password "$uid" "$work/admin-pw"
           kcadm update "users/$uid" -r "$CUSTOMER_SLUG" -s 'requiredActions=["CONFIGURE_TOTP"]' -s emailVerified=true >/dev/null
 
+          # The invite below asks for loa2 at once, and the realm denies loa2 to an account with no second factor yet.
+          # So the administrator signs in at loa1 first: that sign-in runs CONFIGURE_TOTP and keeps the secret.
+          cui="$(kcadm get clients -r "$CUSTOMER_SLUG" -q clientId=gremion-ui --fields id | jq -r '.[0].id // empty')"; [ -n "$cui" ]
+          kcadm get "clients/${cui}/client-secret" -r "$CUSTOMER_SLUG" | jq -r '.value // empty' > "$work/ui-client-secret"
+          [ -s "$work/ui-client-secret" ]
+          node test/host/fixtures/customer-provision/kernel-token.mjs token --app "https://${APP_HOST}" \
+            --realm-url "https://${APP_HOST}/auth/realms/${CUSTOMER_SLUG}" --resolve "${APP_HOST}=https://127.0.0.1:443" --insecure yes \
+            --user "$admin" --password-file "$work/admin-pw" --totp-secret-file "$work/admin-totp" \
+            --client-secret-file "$work/ui-client-secret" --acr loa1 --token-out "$work/admin-token"
+          [ -s "$work/admin-totp" ]
+
           invite() { # <letter> <jq filter that adds the placement>
             email="roles+${CUSTOMER_SLUG}-call-$1@${PLATFORM_DOMAIN}"
             jq -cn --arg e "$email" --arg u "$UNIT_ID" --arg f "Proof" --arg l "Person ${1^^}" \
@@ -349,7 +360,8 @@ jobs:
               --realm-url "https://${APP_HOST}/auth/realms/${CUSTOMER_SLUG}" --resolve "${APP_HOST}=https://127.0.0.1:443" --insecure yes \
               --user "$admin" --password-file "$work/admin-pw" --totp-secret-file "$work/admin-totp" --body-file "$work/invite-$1.json")"
             echo "invite ${1}: ${answer}"
-            jq -e '.status == 200 or .status == 201' >/dev/null <<< "$answer"
+            # 200 is also the answer of a partial invite: A and B must have been placed in the committee
+            jq -e --arg who "$1" '(.status == 200 or .status == 201) and ($who == "c" or .steps.placement == "ok")' >/dev/null <<< "$answer"
             uid="$(user_id "$email")"; [ -n "$uid" ]
             set_password "$uid" "$work/member-pw"
             kcadm update "users/$uid" -r "$CUSTOMER_SLUG" -s 'requiredActions=[]' -s emailVerified=true >/dev/null
@@ -386,7 +398,7 @@ jobs:
           for id in $(docker ps -aq); do
             state="$(docker inspect -f '{{.Name}} status={{.State.Status}} exit={{.State.ExitCode}} restarts={{.RestartCount}} health={{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$id")"
             case "$state" in
-              *matrix*|*livekit*|*element-call*|*gremion-ui*) ;;
+              *matrix*|*livekit*|*element-call*|*gremion-ui*|*keycloak*) ;;
               *" status=running "*" restarts=0 health=healthy"|*" status=running "*" restarts=0 health=none") continue ;;
             esac
             echo "::group::log tail of ${state}"
