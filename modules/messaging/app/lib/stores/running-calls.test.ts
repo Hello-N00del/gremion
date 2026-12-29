@@ -140,6 +140,14 @@ describe('the running calls of a person', () => {
     expect(rooms()).toEqual([])
   })
 
+  it('are not filled again by an answer that comes after the last watcher left', async () => {
+    const answerWith = held()
+    stop = watchRunningCalls()
+    stop()
+    await answerWith(listed(anna(Date.now() + HOUR, Date.now())))
+    expect(rooms()).toEqual([])
+  })
+
   it('are forgotten when nobody watches any more', async () => {
     answer = { rooms: [{ roomId: '!a', name: 'A', members: [{ key: 'k', sender: '@u:m', ts: 1, until: Date.now() + HOUR }] }] }
     stop = watchRunningCalls()

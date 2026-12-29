@@ -63,6 +63,8 @@ function chatServer() {
   // answer to a sync with a position is not kept. A read of a room's state or of the joined rooms is not cached.
   const syncCache = new Map<string, { until: number; body: unknown }>()
   const unreadable = new Set<string>()
+  // rooms the person left after the list of their rooms was read: reading the state is refused
+  const refused = new Set<string>()
 
   function append(room: string, sender: string, type: string, content: Record<string, unknown>, stateKey?: string): CallEvent {
     n++
@@ -122,6 +124,7 @@ function chatServer() {
       const room = rooms.get(id)
       if (!room?.members.has(user)) return forbidden()
       const [verb, type, key] = [path[at + 2], path[at + 3]!, path[at + 4]!]
+      if (verb === 'state' && type === undefined && refused.has(id)) return forbidden()
       if (verb === 'state' && type === undefined) return unreadable.has(id) ? answer({ errcode: 'M_UNKNOWN' }, 500) : answer([...room.state.values()])
       if (verb === 'state') {
         if ((room.levels.events[type] ?? room.levels.state_default) > 0) return forbidden()
@@ -150,7 +153,7 @@ function chatServer() {
       append(d.room, d.sender, d.type, d.content, d.key)
     }
   }
-  return { rooms, addRoom, join, leave, append, handle, fireDelayedLeaves, userOf, unreadable }
+  return { rooms, addRoom, join, leave, append, handle, fireDelayedLeaves, userOf, unreadable, refused }
 }
 let server: ReturnType<typeof chatServer>
 
@@ -641,6 +644,14 @@ describe('a call that is running is announced to the room', () => {
     await annaInCall()
     server.leave(ROOM, 'anna')
     expect(await announced('ben')).toEqual([])
+  })
+
+  it('leaves out a room the person left after the list of their rooms was read', async () => {
+    server.join(OTHER, 'ben')
+    await annaInCall()
+    server.refused.add(OTHER)
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    expect((await ask('ben')).rooms.map((r) => r.roomId)).toEqual([ROOM])
   })
 
   it('still names the other rooms when one cannot be read, and keeps that one in the list', async () => {
