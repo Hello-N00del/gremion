@@ -1,12 +1,13 @@
 import type { LayoutServerLoad } from './$types'
-import { Role } from '$lib/auth'
+import { Role, pageAccessForTenant } from '$lib/auth'
 import { makeAuthHelpers } from '$lib/auth/group-helpers'
 import { capabilitiesForTenant } from '$lib/auth/capabilities'
 import { filterNavForSession, navSchema, retermNav } from '$lib/components/layout/nav-schema'
 import { filterNavByRights } from '$lib/rights/nav'
 import { getDb } from '$lib/server/db'
 import { readConfig, type GremionConfig } from '$lib/server/config'
-import { effectiveModules } from '$lib/server/module-gate'
+import { disabledModuleForPath, effectiveModules } from '$lib/server/module-gate'
+import { openableAncestors } from '$lib/server/crumb-pages'
 import { requireBrand } from '$lib/server/brand'
 import { resolveBrand, type Brand } from '$lib/brand'
 import { getDataProvider } from '$lib/server/modules/runtime-registry'
@@ -96,6 +97,23 @@ async function loadUnread(accessToken: string | null): Promise<number> {
   return provider(accessToken)
 }
 
+// The pages above the current one that the top bar's path may lead to ($lib/server/crumb-pages). A fault here only
+// means names without links.
+async function loadCrumbPages(event: Parameters<LayoutServerLoad>[0], roles: Role[]): Promise<string[]> {
+  try {
+    return await openableAncestors({
+      routeId: event.route?.id,
+      pathname: event.url.pathname,
+      roles,
+      pageAccess: pageAccessForTenant(event.locals.tenant),
+      isOff: async (address) => !!(await disabledModuleForPath(address, undefined, event.locals)),
+    })
+  } catch (e) {
+    console.warn('[shell] the pages above this one could not be determined:', e instanceof Error ? e.message : 'unknown error')
+    return []
+  }
+}
+
 export const load: LayoutServerLoad = async (event) => {
   // Register the unread dependency so the messages page can re-run this load
   // (refreshing the Matrix unread total in `counts`) by calling
@@ -181,7 +199,9 @@ export const load: LayoutServerLoad = async (event) => {
   // in-shell "Modul nicht aktiv" page (module-off-response.ts) before any route resolves. It must NOT be
   // thrown from here: an error() from the ROOT layout load renders SvelteKit's static error template, not
   // +error.svelte inside +layout.svelte (no shell, raw "module-disabled:<id>" text).
-  if (!session) return { session: null, nav, counts: emptyCounts, brand, terms: termsPayload, instanceState, financeEnabled, sourceUrl }
+  // Without a session the path leads nowhere but to the start page.
+  if (!session) return { session: null, nav, counts: emptyCounts, brand, terms: termsPayload, instanceState, financeEnabled, sourceUrl, crumbPages: [] }
+  const crumbPages = await loadCrumbPages(event, [...roles, Role.Guest])
   const { user, expires } = session as { user: typeof session.user; expires: string }
   // Fetch DB-backed badge counts and the Matrix unread total in parallel — the
   // Matrix /sync is independent of the Postgres COUNT(*)s.
@@ -194,5 +214,5 @@ export const load: LayoutServerLoad = async (event) => {
     configRead && modules.messages !== false ? loadUnread(accessToken) : Promise.resolve(0),
   ])
   const counts: Counts = { ...dbCounts, unread }
-  return { session: { user, expires }, nav, counts, brand, terms: termsPayload, instanceState, financeEnabled, sourceUrl }
+  return { session: { user, expires }, nav, counts, brand, terms: termsPayload, instanceState, financeEnabled, sourceUrl, crumbPages }
 }

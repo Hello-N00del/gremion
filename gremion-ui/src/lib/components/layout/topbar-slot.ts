@@ -4,9 +4,11 @@
  * the TopBar renders each part in a fixed place with fixed below-768 rules:
  *
  *  - chips     status chips (e.g. MATRIX · VERBUNDEN). Low priority: hidden
- *              below the rail breakpoint, where the width goes to the page.
- *  - liveCall  the live-call indicator. Kept below the breakpoint; the slot
- *              wrapper caps its width so a long label cannot push the bar wide.
+ *              below the rail breakpoint, where the width goes to the page; above
+ *              it a chip that no longer fits the bar is not shown.
+ *  - liveCall  the live-call indicator. Kept at every width and whole in the
+ *              column bar; the slot wrapper caps its width so a long label
+ *              cannot push the bar wide.
  *  - bell      the notification bell (an icon link or button with its own
  *              accessible name). Kept; below the breakpoint the wrapper makes
  *              its target at least the shell control size (44 CSS px).
