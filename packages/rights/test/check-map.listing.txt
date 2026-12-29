@@ -55,7 +55,8 @@ gremion-ui/src/lib/auth/group-helpers.ts#fn:canApproveBudget:1 | finance | fin.b
 gremion-ui/src/lib/auth/group-helpers.ts#fn:canConfigureFints:1 | finance | fin.config.manage | customer | group (none configured)
 gremion-ui/src/lib/auth/group-helpers.ts#fn:canManageSubOrgs:1 | finance | fin.config.manage | customer | group (none configured)
 gremion-ui/src/routes/+layout.server.ts#layout:load:1 | kernel | idt.public.read | customer | any signed-in caller
-gremion-ui/src/routes/+layout.server.ts#layout:load:2 | finance | fin.expense.approve | customer | group (none configured)
+gremion-ui/src/routes/+layout.server.ts#layout:load:2 | kernel | idt.public.read | customer | any signed-in caller
+gremion-ui/src/routes/+layout.server.ts#layout:load:3 | finance | fin.expense.approve | customer | group (none configured)
 gremion-ui/src/routes/+page.server.ts#load:load:1 | kernel | idt.members.view | customer | hasRole member
 gremion-ui/src/routes/+page.server.ts#load:load:2 | finance | fin.expense.approve | customer | group (none configured)
 gremion-ui/src/routes/+page.server.ts#load:load:3 | finance | fin.ledger.read | customer | group admin

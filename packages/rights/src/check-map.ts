@@ -145,7 +145,8 @@ const rootPage = file(`${UI}routes/+page.server.ts`)
 const rootSvelte = file(`${UI}routes/+page.svelte`)
 const kernelPages: CheckSite[] = [
   rootLayout('layout:load:1', 'kernel', 'idt.public.read', 'customer', GUEST, 'floors the role list at guest for the navigation'),
-  rootLayout('layout:load:2', 'finance', 'fin.expense.approve', 'customer', NO_FINANCE_MANIFEST, 'approval counter in the shell (canApproveAny); ' + NO_FINANCE_NOTE),
+  rootLayout('layout:load:2', 'kernel', 'idt.public.read', 'customer', GUEST, 'floors the role list at guest for the links of the top bar path, as for the navigation'),
+  rootLayout('layout:load:3', 'finance', 'fin.expense.approve', 'customer', NO_FINANCE_MANIFEST, 'approval counter in the shell (canApproveAny); ' + NO_FINANCE_NOTE),
   rootPage('load:load:1', 'kernel', 'idt.members.view', 'customer', MEMBER, 'the unplaced branch of the dashboard'),
   rootPage('load:load:2', 'finance', 'fin.expense.approve', 'customer', NO_FINANCE_MANIFEST, 'canApproveAny; ' + NO_FINANCE_NOTE),
   rootPage('load:load:3', 'finance', 'fin.ledger.read', 'customer', group('admin'), 'the admin group sees every approval; the finance rights are not yet part of a vendor bundle, so this site is not yet aligned'),

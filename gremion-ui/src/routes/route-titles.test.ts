@@ -153,7 +153,7 @@ describe('every routed page has a named section in the top bar', () => {
         params[name] = `raw-id-${name}`
         return params[name]
       })
-      const crumbs = crumbsFor({ pathname, routeId: page.route, params })
+      const crumbs = crumbsFor({ pathname, routeId: page.route, params }).map((c) => c.name)
       if (crumbs.some((c) => c.startsWith('raw-id-'))) leaks.push(`${page.route} -> ${crumbs.join(' / ')}`)
       if (crumbs.length === 0 && page.route !== '/') leaks.push(`${page.route} -> no section name at all`)
     }

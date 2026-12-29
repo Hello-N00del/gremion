@@ -432,3 +432,42 @@ describe('+layout.server load — level 1 (the platform enablement) narrows what
     expect(spy).not.toHaveBeenCalled();
   });
 });
+
+describe('+layout.server load — the pages the top bar path may lead to', () => {
+  const COMMITTEE = '0b0f6c1e-6d0a-4f0e-9a43-0f7f6f1f2a10';
+
+  async function crumbPages(roles: Role[] | null, routeId: string, pathname: string): Promise<string[]> {
+    const event = eventStub(roles, ['mitglied']) as unknown as { url: URL; route: { id: string } };
+    event.url = new URL(`http://localhost${pathname}`);
+    event.route = { id: routeId };
+    return ((await load(event as unknown as Parameters<typeof load>[0])) as unknown as { crumbPages: string[] }).crumbPages;
+  }
+
+  it('names the members page above a committee page', async () => {
+    expect(await crumbPages([Role.Member], '/members/committees/[id]', `/members/committees/${COMMITTEE}`)).toEqual([
+      '/members',
+    ]);
+  });
+
+  it('names nothing this person may not open, and nothing for a request without a session', async () => {
+    mockReadConfig.mockReturnValue({ ...configWithFinance(false), modules: { newsletter: true } });
+    expect(await crumbPages([Role.Member], '/newsletter/lists', '/newsletter/lists')).toEqual([]);
+    expect(await crumbPages([Role.Finance], '/newsletter/lists', '/newsletter/lists')).toEqual(['/newsletter']);
+    expect(await crumbPages(null, '/newsletter/lists', '/newsletter/lists')).toEqual([]);
+  });
+
+  it('names no page of a module that is switched off', async () => {
+    const lists = () => crumbPages([Role.Member], '/content/lists', '/content/lists');
+    mockReadConfig.mockReturnValue({ ...configWithFinance(false), modules: { content: true } });
+    expect(await lists()).toEqual(['/content']);
+    mockReadConfig.mockReturnValue({ ...configWithFinance(false), modules: { content: false } });
+    expect(await lists()).toEqual([]);
+  });
+
+  it('names nothing while the module configuration cannot be read, and still renders the shell', async () => {
+    mockReadConfig.mockImplementation(() => {
+      throw new Error('unreadable');
+    });
+    expect(await crumbPages([Role.Member], '/content/lists', '/content/lists')).toEqual([]);
+  });
+});
