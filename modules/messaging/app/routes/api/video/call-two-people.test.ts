@@ -244,17 +244,27 @@ function person(who: string, roomId: string) {
     await ask('supported_api_versions')
     await ask('content_loaded')
   }
+  // all types at once, each answer put in as it comes (matrix-js-sdk 3f05dc4d src/embedded.ts:370-388, Promise.all)
   async function read() {
-    for (const type of ['m.room.create', 'm.room.name', 'm.room.member', 'm.room.encryption', 'org.matrix.msc3401.call.member']) {
-      const { events } = await ask<{ events: CallEvent[] }>('org.matrix.msc2876.read_events', { type, state_key: true, room_ids: [roomId] })
-      events.forEach(put)
-    }
+    await Promise.all(
+      ['m.room.create', 'm.room.name', 'm.room.member', 'm.room.encryption', 'org.matrix.msc3401.call.member'].map(async (type) => {
+        const { events } = await ask<{ events: CallEvent[] }>('org.matrix.msc2876.read_events', { type, state_key: true, room_ids: [roomId] })
+        events.forEach(put)
+      }),
+    )
     // what the host held for the window goes out just after it answered the last read
     await new Promise((done) => setTimeout(done))
   }
   async function open() {
     await load()
     await read()
+  }
+  /** The frame loads a new window into the same page, as when the language changes during a call; it has not read the room yet. */
+  async function reload() {
+    state.clear()
+    timeline.length = 0
+    received.length = 0
+    await load()
   }
 
   async function joinCall(): Promise<{ error?: { message: string } }> {
@@ -277,7 +287,7 @@ function person(who: string, roomId: string) {
   return {
     startCallIn: (id: string) => (callRoom = id),
     close: () => ask('io.element.close'),
-    host, userId, received, timeline, open, load, read, tick, joinCall, holdAnswers,
+    host, userId, received, timeline, open, load, reload, read, tick, joinCall, holdAnswers,
     inCall: () => members().map((e) => name(e.sender)).toSorted(byName),
     /** The others whose picture and sound the window gets. */
     hears: () =>
@@ -518,6 +528,36 @@ describe('two people press the call button in the same room', () => {
     server.append(OTHER, server.userOf('cara'), 'm.reaction', {})
     await anna.tick()
     expect(anna.received.slice(before)).toEqual([])
+  })
+
+  it('a window loaded again during the call: a leave while it reads the room is not overtaken by that read', async () => {
+    const anna = await annaInCall()
+    const ben = await benJoins()
+    await anna.tick()
+    await anna.reload()
+    const release = anna.holdAnswers()
+    const reading = anna.read()
+    await new Promise((done) => setTimeout(done))
+    await ben.leaveCall()
+    await anna.tick()
+    release()
+    await reading
+    expect(anna.inCall()).toEqual(['anna'])
+  })
+
+  it('a read the earlier window asked for, answered after the window loaded again, does not open the way for the new one', async () => {
+    const anna = person('anna', ROOM)
+    await anna.tick()
+    await anna.load()
+    const release = anna.holdAnswers()
+    const earlier = anna.read()
+    await new Promise((done) => setTimeout(done))
+    await anna.reload()
+    release()
+    await earlier
+    await benJoins()
+    await anna.tick()
+    expect(anna.received).toEqual([])
   })
 
   it('an ordinary member may join: the room the product makes lets them write their membership', async () => {
