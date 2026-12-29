@@ -68,6 +68,16 @@ describe('the running calls of a person', () => {
     expect(rooms()).toEqual([])
   })
 
+  it('take in a room the stream names for the first time without a warning', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    stop = watchRunningCalls()
+    await vi.advanceTimersByTimeAsync(0)
+    leave = joinChatStream({})
+    said({ rooms: [{ roomId: '!new', callEvents: [member('anna', { device_id: 'ECPIP' })] }] })
+    expect(rooms()).toEqual(['!new'])
+    expect(warn).not.toHaveBeenCalled()
+  })
+
   it('drop a membership that ran out', async () => {
     answer = { rooms: [{ roomId: '!a', name: 'A', members: [{ key: 'k', sender: '@u:m', ts: 1, until: Date.now() + 30_000 }] }] }
     stop = watchRunningCalls()

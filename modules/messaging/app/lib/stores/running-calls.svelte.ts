@@ -61,7 +61,8 @@ function note(data: string): void {
 function apply(roomId: string, event: CallEvent): void {
   if (event.state_key === undefined) return
   if (event.type === CALL_MEMBER_STATE) {
-    const room = (state.rooms[roomId] ??= { name: '', members: {} })
+    state.rooms[roomId] ??= { name: '', members: {} }
+    const room = state.rooms[roomId]
     keepNewer(room.members, event.state_key, { sender: event.sender, until: memberUntil(event), ts: event.origin_server_ts })
     return
   }
