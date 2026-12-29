@@ -3,7 +3,6 @@
   import { enhance } from '$app/forms';
   import { untrack } from 'svelte';
   import { lang, t } from '$lib/i18n';
-  import { editorAddress } from '$lib/i18n/editor-address';
   import RichTextComposer from '$lib/components/news/RichTextComposer.svelte';
 
   let { data }: { data: PageData } = $props();
@@ -75,7 +74,7 @@
 
   {#if data.editorUrl}
     <iframe
-      src={editorAddress(data.editorUrl, $lang)}
+      src={data.editorUrl}
       class="flex-1 border-0"
       title={$t('content.collaboraEditor')}
       allow="camera; microphone; clipboard-read; clipboard-write"

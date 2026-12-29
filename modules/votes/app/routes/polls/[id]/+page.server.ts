@@ -28,7 +28,8 @@ export const load: PageServerLoad = async ({ params, locals }) => {
     const title = poll.configuration?.title?.trim() || m['votes.poll']()
     // Closing and deleting are for the people who create polls; the API checks it again on every request.
     const canManage = hasRole(user.roles, Role.CouncilAdmin)
-    return { poll, canManage, crumbOverrides: { polls: m['nav.item.votes'](), [params.id]: title } }
+    // That section name is the votes list's, so it leads there and not to /polls.
+    return { poll, canManage, crumbOverrides: { polls: m['nav.item.votes'](), [params.id]: title }, crumbLinks: { '/polls': '/votes' } }
   } catch (err) {
     // The Polls client throws `Nextcloud Polls <path> → <status>` on a non-2xx
     // response. Map a not-found poll (deleted, or an id that never existed) to a
